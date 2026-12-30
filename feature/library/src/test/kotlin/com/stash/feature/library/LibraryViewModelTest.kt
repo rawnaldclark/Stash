@@ -27,6 +27,10 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
@@ -48,6 +52,8 @@ import org.mockito.kotlin.whenever
  * Dispatchers.setMain/resetMain, runTest{}, mockito-kotlin, runCurrent().
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class LibraryViewModelTest {
     @Test fun `connected SoundCloud likes exclude another accounts retained likes`() = runTest {
         val own = com.stash.core.model.Playlist(id = 7, name = "SoundCloud Liked", source = com.stash.core.model.MusicSource.SOUNDCLOUD,
@@ -475,14 +481,15 @@ class LibraryViewModelTest {
 
     @Test
     fun cascade_summary_message_covers_each_outcome() {
+        val resources = RuntimeEnvironment.getApplication().resources
         fun summary(deleted: Int, kept: Int) =
             MusicRepository.CascadeRemovalSummary(deleted = deleted, keptProtected = kept, keptElsewhere = 0, blacklisted = 0)
-        assertEquals("Deleted 1 song.", cascadeSummaryMessage(summary(1, 0)))
+        assertEquals("Deleted 1 song.", cascadeSummaryMessage(summary(1, 0), resources))
         assertEquals(
             "Playlist deleted. Its 4 songs stay: they're in Liked Songs or other playlists.",
-            cascadeSummaryMessage(summary(0, 4)),
+            cascadeSummaryMessage(summary(0, 4), resources),
         )
-        assertEquals("Playlist deleted.", cascadeSummaryMessage(summary(0, 0)))
+        assertEquals("Playlist deleted.", cascadeSummaryMessage(summary(0, 0), resources))
     }
 
     // ------------------------------------------------------------------
@@ -562,6 +569,7 @@ class LibraryViewModelTest {
         libraryDeepLinkController = com.stash.core.data.navigation.LibraryDeepLinkController(),
         artistImageDao = artistImageDao,
         sharedMixRepository = org.mockito.kotlin.mock { on { observeActiveFollowedIds() }.thenReturn(kotlinx.coroutines.flow.flowOf(emptyList())) },
+        context = RuntimeEnvironment.getApplication(),
         connectivityMonitor = connectivityMonitor,
         libraryScopePreference = libraryScopePreference,
     )

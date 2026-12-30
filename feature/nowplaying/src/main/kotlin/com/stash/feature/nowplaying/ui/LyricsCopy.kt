@@ -109,7 +109,7 @@ internal fun tidy(lines: List<String>): String {
  */
 internal fun copyLyricsToClipboard(context: Context, text: String, toastRes: Int) {
     context.getSystemService(ClipboardManager::class.java)
-        ?.setPrimaryClip(ClipData.newPlainText("Lyrics", text)) ?: return
+        ?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.np_lyrics_clipboard_label), text)) ?: return
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         Toast.makeText(context, context.getString(toastRes), Toast.LENGTH_SHORT).show()
     }

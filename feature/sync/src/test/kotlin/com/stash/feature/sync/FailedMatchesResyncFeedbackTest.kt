@@ -45,6 +45,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /**
  * #143 — "resync button does nothing". A resync that finds no candidates is
@@ -52,6 +56,8 @@ import org.junit.Test
  * completed. These tests pin the completion feedback.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class FailedMatchesResyncFeedbackTest {
 
     private val musicRepository: MusicRepository = mockk(relaxed = true)
@@ -126,6 +132,7 @@ class FailedMatchesResyncFeedbackTest {
             downloadQueueDao, swapCoordinator, blocklistGuard,
             mockk(relaxed = true) { every { acceptDownloadOrDelete(any()) } returns true },
             trackIdentityEvents, albumMatchExecutor, mockk(relaxed = true),
+            RuntimeEnvironment.getApplication(),
         )
     }
 

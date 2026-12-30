@@ -169,4 +169,741 @@
     <string name="edit_song_original_is_back">The original is back</string>
     <string name="edit_song_original_file_later">The original is back. The file follows once this song isn\'t playing or up next.</string>
     <string name="edit_song_original_file_failed">The original is back in Stash, but the file couldn\'t be changed.</string>
+
+    <!-- Common counts & navigation -->
+    <string name="library_back">Back</string>
+    <string name="library_cancel">Cancel</string>
+    <string name="library_open">Open</string>
+    <string name="library_play">Play</string>
+    <string name="library_download">Download</string>
+    <plurals name="library_songs_count">
+        <item quantity="one">%d song</item>
+        <item quantity="other">%d songs</item>
+    </plurals>
+    <plurals name="library_tracks_count">
+        <item quantity="one">%d track</item>
+        <item quantity="other">%d tracks</item>
+    </plurals>
+
+    <!-- Paste Link Dialog -->
+    <string name="paste_link_title">Add from a link</string>
+    <string name="paste_link_body">A Spotify, YouTube, Deezer, SoundCloud or ListenBrainz link.</string>
+    <string name="paste_link_placeholder">Paste a link</string>
+    <string name="paste_link_invalid">That isn\'t a supported music link</string>
+
+    <!-- Link Import Screen & ViewModel -->
+    <string name="link_import_kind_format">%1$s %2$s</string>
+    <string name="link_kind_playlist">playlist</string>
+    <string name="link_kind_album">album</string>
+    <string name="link_kind_song">song</string>
+    <string name="link_import_previews_note">Previews are marked in your library and cannot be downloaded.</string>
+    <plurals name="link_import_partial_spotify">
+        <item quantity="one">Only the first %d song could be read. Connect Spotify in Settings to add the whole playlist.</item>
+        <item quantity="other">Only the first %d songs could be read. Connect Spotify in Settings to add the whole playlist.</item>
+    </plurals>
+    <plurals name="link_import_partial">
+        <item quantity="one">Only the first %d song could be read.</item>
+        <item quantity="other">Only the first %d songs could be read.</item>
+    </plurals>
+    <string name="link_import_add_whole_playlist">Add the whole playlist instead</string>
+    <string name="link_import_download_song_desc">Keep songs from links on this phone</string>
+    <string name="link_import_download_list_desc">Keep these songs on this phone</string>
+    <plurals name="link_import_adding_progress">
+        <item quantity="one">Adding… %1$d of %2$d song</item>
+        <item quantity="other">Adding… %1$d of %2$d songs</item>
+    </plurals>
+    <plurals name="link_import_added_songs">
+        <item quantity="one">Added %d song to your library</item>
+        <item quantity="other">Added %d songs to your library</item>
+    </plurals>
+    <string name="link_import_already_downloading">In your library already. Downloading</string>
+    <string name="link_import_already_in_library">In your library already</string>
+    <string name="link_import_all_in_library">Already all in your library</string>
+    <string name="link_import_open_in_library">Open in your library</string>
+    <string name="link_import_add_whats_new">Add what\'s new</string>
+    <string name="link_import_add_to_library">Add to library</string>
+    <string name="link_import_err_add">Couldn\'t add this. Try again.</string>
+
+    <!-- Share Mix Sheet & ViewModel -->
+    <string name="share_mix_title">Share mix</string>
+    <string name="share_mix_name_label">Name</string>
+    <string name="share_mix_display_name_label">Show my name as (optional)</string>
+    <string name="share_mix_keep_updated">Keep it updated for followers</string>
+    <string name="share_mix_creating_link">Creating link…</string>
+    <string name="share_mix_create_link">Create link</string>
+    <string name="share_mix_post_community">Post to Community</string>
+    <string name="share_mix_share_again">Share again</string>
+    <string name="share_mix_copy_link">Copy link</string>
+    <string name="share_mix_stop_sharing_confirm">Tap again to stop sharing</string>
+    <string name="share_mix_stop_sharing">Stop sharing</string>
+    <string name="share_mix_export_title">Export</string>
+    <string name="share_mix_export_desc">A text file with a song a line, \"Artist - Title\". Other apps and playlist converters can read it.</string>
+    <string name="share_mix_saving">Saving…</string>
+    <string name="share_mix_save_text_file">Save as text file</string>
+    <string name="share_mix_clipboard_label">Stash mix</string>
+    <string name="share_mix_chooser_title">Share “%s”</string>
+    <plurals name="share_mix_send_text">
+        <item quantity="one">%1$s: %2$d track on Stash · %3$s</item>
+        <item quantity="other">%1$s: %2$d tracks on Stash · %3$s</item>
+    </plurals>
+    <string name="share_mix_err_load_link">Couldn\'t load this mix\'s link.</string>
+    <string name="share_mix_err_create_link">Couldn\'t create the link.</string>
+    <string name="share_mix_err_auto_update">Couldn\'t change that setting.</string>
+    <string name="share_mix_err_stop_sharing">Couldn\'t stop sharing. Check your connection.</string>
+
+    <!-- Playlist File & YouTube Music Export -->
+    <plurals name="playlist_export_saved">
+        <item quantity="one">Saved %d song.</item>
+        <item quantity="other">Saved %d songs.</item>
+    </plurals>
+    <string name="playlist_export_empty">This playlist has no songs to save.</string>
+    <string name="playlist_export_failed">Couldn\'t save the file.</string>
+    <string name="youtube_export_add_another">Add another copy to YouTube Music</string>
+    <string name="youtube_export_add">Add to YouTube Music</string>
+    <string name="youtube_export_finding_progress">Finding songs %1$d of %2$d…</string>
+    <string name="youtube_export_adding">Adding…</string>
+    <string name="youtube_export_open">Open in YouTube Music</string>
+    <string name="youtube_export_missing_header">%1$s (%2$d):</string>
+    <plurals name="youtube_export_and_more">
+        <item quantity="one">and %d more</item>
+        <item quantity="other">and %d more</item>
+    </plurals>
+    <string name="youtube_export_copy_list">Copy the list</string>
+    <string name="youtube_export_clipboard_label">Songs not added</string>
+    <string name="youtube_export_empty">This playlist has no songs to add.</string>
+    <plurals name="youtube_export_created">
+        <item quantity="one">Added %d song to a private playlist on YouTube Music.</item>
+        <item quantity="other">Added %d songs to a private playlist on YouTube Music.</item>
+    </plurals>
+    <string name="youtube_export_not_signed_in">Sign in to YouTube in Stash\'s settings to add playlists there.</string>
+    <string name="youtube_export_unreachable">Couldn\'t reach YouTube Music. Check your connection and try again.</string>
+    <string name="youtube_export_nothing_matched">None of these songs were found on YouTube Music, so no playlist was made.</string>
+    <string name="youtube_export_failed">YouTube Music didn\'t make the playlist. Try again later.</string>
+    <plurals name="youtube_export_reason_refused">
+        <item quantity="one">YouTube Music didn\'t take %d other song.</item>
+        <item quantity="other">YouTube Music didn\'t take %d other songs.</item>
+    </plurals>
+    <plurals name="youtube_export_reason_failed">
+        <item quantity="one">%d song couldn\'t be looked up or added just now.</item>
+        <item quantity="other">%d songs couldn\'t be looked up or added just now.</item>
+    </plurals>
+    <plurals name="youtube_export_reason_past_limit">
+        <item quantity="one">%d song didn\'t fit: a playlist there holds 5,000.</item>
+        <item quantity="other">%d songs didn\'t fit: a playlist there holds 5,000.</item>
+    </plurals>
+    <string name="youtube_export_missing_not_found">Not found on YouTube Music</string>
+    <string name="youtube_export_missing_not_added">Not added</string>
+
+    <!-- Shared Mix Screen & ViewModel -->
+    <string name="shared_mix_shared_by">Shared by %s</string>
+    <string name="shared_mix_shared_playlist">Shared playlist</string>
+    <string name="shared_mix_updated_just_now">updated just now</string>
+    <string name="shared_mix_updated_ago">updated %s</string>
+    <string name="shared_mix_your_mix">This is your mix</string>
+    <string name="shared_mix_following">Following</string>
+    <string name="shared_mix_follow">Follow</string>
+    <string name="shared_mix_cd_save_copy">Save a copy</string>
+    <string name="shared_mix_unfollow_confirm">Tap again to unfollow</string>
+    <string name="shared_mix_unfollow">Unfollow</string>
+    <string name="shared_mix_err_update_stash">Update Stash to open this mix.</string>
+    <string name="shared_mix_err_gone">This mix is no longer shared.</string>
+    <string name="shared_mix_err_not_found">This link doesn\'t point to a mix.</string>
+    <string name="shared_mix_err_retry">Couldn\'t load this mix. Check your connection.</string>
+    <string name="shared_mix_err_play">Couldn\'t play this mix. Try again.</string>
+    <string name="shared_mix_err_follow">Couldn\'t follow this mix. Try again.</string>
+    <string name="shared_mix_err_save">Couldn\'t save this mix. Try again.</string>
+    <string name="shared_mix_err_unfollow">Couldn\'t unfollow this mix. Try again.</string>
+
+    <!-- Shared Track Screen & ViewModel -->
+    <string name="shared_track_shared_song">Shared song</string>
+    <string name="shared_track_in_library">In your library</string>
+    <string name="shared_track_err_expired">This link has expired. Open it again.</string>
+    <string name="shared_track_err_not_found">This song link doesn\'t exist.</string>
+    <string name="shared_track_err_retry">Couldn\'t load this song. Check your connection and try again.</string>
+    <string name="shared_track_err_play">Couldn\'t play this song. Try again.</string>
+    <string name="shared_track_err_add">Couldn\'t add this song. Try again.</string>
+
+    <!-- All Songs (On this device) -->
+    <string name="allsongs_share_title">Share</string>
+    <string name="allsongs_default_folder_name">Folder</string>
+    <string name="allsongs_subtitle_no_folders">Songs from folders you choose</string>
+    <string name="allsongs_folders_btn">Folders</string>
+    <string name="allsongs_no_match">No songs match “%s”</string>
+    <string name="allsongs_clear_search">Clear search</string>
+    <string name="allsongs_empty_no_folders">Pick the folders to scan for music</string>
+    <string name="allsongs_empty_with_folders">No songs found in your folders</string>
+    <string name="allsongs_choose_folders">Choose folders</string>
+    <string name="allsongs_manage_folders">Manage folders</string>
+    <string name="allsongs_folders_dialog_title">Scan folders</string>
+    <string name="allsongs_folders_dialog_empty">No folders yet. Songs in the folders you add (and their subfolders) show up here.</string>
+    <string name="allsongs_cd_remove_folder">Remove %s</string>
+    <string name="allsongs_rescan_now">Rescan now</string>
+    <!-- A switch under the folders: a playlist's song plays from the listener's own file when there is one. -->
+    <string name="allsongs_play_first">Play these first</string>
+    <string name="allsongs_play_first_body">A playlist\'s song plays from your file when you have it, so it isn\'t streamed or downloaded.</string>
+    <string name="allsongs_add_folder">Add folder</string>
+    <string name="allsongs_done">Done</string>
+    <string name="allsongs_action_play_next">Play next</string>
+    <string name="allsongs_action_add_queue">Add to queue</string>
+    <string name="allsongs_action_share">Share</string>
+    <string name="allsongs_action_delete">Delete</string>
+    <string name="allsongs_msg_share_capped">Sharing the first %1$d of %2$d</string>
+    <string name="allsongs_msg_share_failed">Couldn\'t open the share sheet</string>
+    <plurals name="allsongs_delete_dialog_title">
+        <item quantity="one">Delete %d song?</item>
+        <item quantity="other">Delete %d songs?</item>
+    </plurals>
+    <string name="allsongs_delete_dialog_body">The files are deleted from your phone. This can\'t be undone.</string>
+    <string name="allsongs_msg_no_access">Couldn\'t get access to that folder</string>
+    <string name="allsongs_msg_already_added_rescan">Already added. Scanning it again.</string>
+    <string name="allsongs_msg_already_added">That folder is already added</string>
+    <string name="allsongs_conflict_download_folder">That\'s where Stash saves its downloads. Those songs are already in your Library.</string>
+    <string name="allsongs_conflict_inside_added">That folder is inside “%s”, which is already added.</string>
+    <string name="allsongs_conflict_contains_added">“%s” is already added and is inside that folder. Remove it first to add this one.</string>
+    <string name="allsongs_msg_playing_next">Playing %d next</string>
+    <string name="allsongs_msg_added_to_queue">Added %d to the queue</string>
+    <string name="allsongs_msg_deleting">Deleting %d…</string>
+    <string name="allsongs_msg_deleted_with_failed">Deleted %1$d. Couldn\'t delete %2$d (add the folder again to allow deleting).</string>
+    <string name="allsongs_msg_deleted">Deleted %d</string>
+    <plurals name="allsongs_scan_failed_folders">
+        <item quantity="one">%d folder couldn\'t be read (moved, or access lost?). Add it again to restore access.</item>
+        <item quantity="other">%d folders couldn\'t be read (moved, or access lost?). Add them again to restore access.</item>
+    </plurals>
+    <string name="allsongs_scan_incomplete">Some subfolders couldn\'t be read; their songs were kept.</string>
+    <string name="allsongs_scan_summary">Added %1$d, updated %2$d, removed %3$d</string>
+
+    <!-- Mix Builder -->
+    <string name="mix_builder_tab_most_played">Most played</string>
+    <string name="mix_builder_tab_recent">Recent</string>
+    <string name="mix_builder_tab_liked">Liked</string>
+    <string name="mix_builder_step_genre">Genre</string>
+    <string name="mix_builder_step_feel">Feel</string>
+    <string name="mix_builder_step_when">When</string>
+    <string name="mix_builder_step_songs">Songs</string>
+    <string name="mix_builder_q_genre">Which genre?</string>
+    <string name="mix_builder_q_feel">How should it feel?</string>
+    <string name="mix_builder_q_when">From when?</string>
+    <string name="mix_builder_q_songs">Start from songs?</string>
+    <string name="mix_builder_share_mostly_yours">Mostly yours</string>
+    <string name="mix_builder_share_half_and_half">Half and half</string>
+    <string name="mix_builder_share_mostly_new">Mostly new</string>
+    <string name="mix_builder_save">Save</string>
+    <string name="mix_builder_make_now">Make now</string>
+    <string name="mix_builder_new_mix">New mix</string>
+    <string name="mix_builder_cd_rename">Rename</string>
+    <string name="mix_builder_say_placeholder">Say it: shoegaze from the 80s</string>
+    <string name="mix_builder_not_understood">Not understood: %s</string>
+    <string name="mix_builder_all_genres">All genres</string>
+    <string name="mix_builder_all_genres_hint">Pick one or two. A third takes the place of the first.</string>
+    <string name="mix_builder_done">Done</string>
+    <string name="mix_builder_pick_one_or_two">Pick one or two</string>
+    <string name="mix_builder_leans_this_way">The mix leans this way</string>
+    <string name="mix_builder_when_hint">A second decade stretches to it</string>
+    <string name="mix_builder_exact_years">Exact years</string>
+    <string name="mix_builder_any_time">Any time</string>
+    <string name="mix_builder_classic_no_songs">A classic mix doesn\'t start from songs. Switch Classic off to pick some.</string>
+    <string name="mix_builder_yours_or_new">Yours or new</string>
+    <string name="mix_builder_nothing_here_yet">Nothing here yet.</string>
+    <string name="mix_builder_skip">Skip</string>
+    <string name="mix_builder_pick_anything">Pick anything on the way to make a mix</string>
+    <string name="mix_builder_fit_classic">Classic: new songs are found when you save</string>
+    <string name="mix_builder_fit_counting">Counting your songs…</string>
+    <string name="mix_builder_fit_no_library">Its songs are found when you make it</string>
+    <string name="mix_builder_fit_none">None of yours fit yet, so it finds new ones</string>
+    <plurals name="mix_builder_fit_both">
+        <item quantity="one">%d of your songs are both</item>
+        <item quantity="other">%d of your songs are both</item>
+    </plurals>
+    <plurals name="mix_builder_fit_turns">
+        <item quantity="one">%d of yours fit, taking turns</item>
+        <item quantity="other">%d of yours fit, taking turns</item>
+    </plurals>
+    <plurals name="mix_builder_fit_plain">
+        <item quantity="one">%d of your songs fits</item>
+        <item quantity="other">%d of your songs fit</item>
+    </plurals>
+    <string name="mix_builder_next_step">Next: %s</string>
+    <string name="mix_builder_save_mix">Save the mix</string>
+    <string name="mix_builder_make_mix">Make the mix</string>
+    <string name="mix_builder_classic_mix">Classic mix</string>
+    <string name="mix_builder_classic_desc">Picks songs the way it always has</string>
+    <string name="mix_builder_tile_none">None of yours</string>
+    <plurals name="mix_builder_tile_yours">
+        <item quantity="one">%d of yours</item>
+        <item quantity="other">%d of yours</item>
+    </plurals>
+    <string name="mix_builder_ask_stash_bot">Ask Stash Bot</string>
+
+    <!-- Made For You (Stash Bot) -->
+    <string name="madeforyou_title">Made for you</string>
+    <string name="madeforyou_balance_mine">Mine</string>
+    <string name="madeforyou_balance_blend">Blend</string>
+    <string name="madeforyou_balance_new">New</string>
+    <string name="madeforyou_stop">Stop</string>
+    <string name="madeforyou_refill_note">A few of those didn\'t hold up. Finding others.</string>
+    <!-- How long a playlist is, with the thousands set apart: "1,027 songs". -->
+    <plurals name="madeforyou_songs_count">
+        <item quantity="one">%,d song</item>
+        <item quantity="other">%,d songs</item>
+    </plurals>
+    <string name="madeforyou_tally_of">%1$d of %2$d</string>
+    <string name="madeforyou_looking_artists">Looking up songs by %s.</string>
+    <string name="madeforyou_looking_artists_more">Looking up songs by %1$s and %2$d more.</string>
+    <string name="madeforyou_opus_lapsed">Your last donation covered Opus playlists until %s. Until you give again, you have the free ones.</string>
+    <string name="madeforyou_opus_reclaim">To get your supporter playlists back, tap “I already support Stash” and enter your Ko-fi email once more.</string>
+    <string name="madeforyou_opus_unknown">Stash couldn\'t confirm your support just now, so these are the free ones.</string>
+    <string name="madeforyou_max_around">That\'s as many as it can build around.</string>
+    <string name="madeforyou_reading_stats">Reading %1$s likes and %2$s plays.</string>
+    <string name="madeforyou_starting_from">Starting from the %1$s in %2$s.</string>
+    <string name="madeforyou_did_format">“%1$s”: %2$s</string>
+    <string name="madeforyou_did_done">done</string>
+    <string name="madeforyou_err_supporter_unconfirmed">Stash could not confirm your support on this phone. Enter your Ko-fi email again.</string>
+    <string name="madeforyou_err_weekly_changes_used">That\'s all the changes for this week. More on %s.</string>
+    <string name="madeforyou_err_monthly_used">You\'ve used this month\'s playlists. More on %s.</string>
+    <string name="madeforyou_err_month_full">This month\'s playlists are used up for everyone. They come back on the 1st.</string>
+    <string name="madeforyou_err_slow_down">Give it a moment, then try again.</string>
+    <string name="madeforyou_err_unreachable">Can\'t reach Stash right now. Check your connection and try again.</string>
+    <string name="madeforyou_err_generic">That didn\'t work. Try again.</string>
+    <string name="madeforyou_err_save">Couldn\'t save the playlist.</string>
+    <string name="madeforyou_err_delete">Couldn\'t delete the playlist.</string>
+    <string name="madeforyou_deleted">Deleted “%s”.</string>
+    <string name="madeforyou_claim_code_sent">If that email has supported Stash, a code is on its way.</string>
+    <string name="madeforyou_claim_bad_email">That doesn\'t look like an email address.</string>
+    <string name="madeforyou_claim_bad_code">That code didn\'t work. Check it, or send a new one.</string>
+    <string name="madeforyou_claim_rate_limited">Too many tries. Wait a little and try again.</string>
+    <string name="madeforyou_claim_unreachable">Can\'t reach Stash right now. Try again in a moment.</string>
+    <string name="madeforyou_reset_first">the 1st</string>
+
+    <!-- Made For You Screen -->
+    <string name="madeforyou_change_longer">Longer</string>
+    <string name="madeforyou_change_more_new">More new songs</string>
+    <string name="madeforyou_change_only_mine">Only songs I have</string>
+    <string name="madeforyou_change_slower_end">Slower at the end</string>
+    <string name="madeforyou_allowance_free_week">%1$d of %2$d free this week</string>
+    <string name="madeforyou_allowance_free_left">%d free left</string>
+    <string name="madeforyou_allowance_month_left">%d left this month</string>
+    <string name="madeforyou_allowance_left">%d left</string>
+    <string name="madeforyou_allowance_cd_free_week">%d free playlists left this week</string>
+    <string name="madeforyou_allowance_cd_month">%d playlists left this month</string>
+    <string name="madeforyou_supporter_signin">Supporter sign-in</string>
+    <string name="madeforyou_supporter_signin_cd">Sign in as a supporter</string>
+    <string name="madeforyou_cd_delete_playlist">Delete this playlist</string>
+    <string name="madeforyou_take_out">Take out of this playlist</string>
+    <string name="madeforyou_offer_kick_supporters">Stash Bot · for supporters</string>
+    <string name="madeforyou_offer_title">Playlists made from how you listen</string>
+    <string name="madeforyou_offer_body">Say what you want to hear, or let it choose. Stash Bot reads your likes, plays, skips and playlists, builds from them, and finds new songs that fit.</string>
+    <string name="madeforyou_offer_note">Supporters get about 40 playlists a month.</string>
+    <string name="madeforyou_limit_kick">%1$d of %2$d used this week</string>
+    <!-- The week's playlists as a word, for the two lines below: the first item is 1. A higher number is written in digits. Use digits here too if the word would change with the sentence. -->
+    <string-array name="madeforyou_limit_numbers">
+        <item>one</item>
+        <item>two</item>
+        <item>three</item>
+        <item>four</item>
+        <item>five</item>
+        <item>six</item>
+    </string-array>
+    <!-- %s = how many playlists, from madeforyou_limit_numbers: "That's this week's three." -->
+    <string name="madeforyou_limit_title">That\'s this week\'s %s.</string>
+    <!-- %1$s = the same number, with a capital: "Three more on January 5." %2$s = the day. -->
+    <string name="madeforyou_limit_body">%1$s more on %2$s. The ones you made are in your Library, and they play as often as you like.</string>
+    <string name="madeforyou_supporting_kick">Supporting Stash</string>
+    <string name="madeforyou_supporting_title">About 40 playlists a month</string>
+    <string name="madeforyou_supporting_body">Made by Claude Opus 5.5, which reads more into what you play.</string>
+    <string name="madeforyou_support_cta">Support Stash</string>
+    <string name="madeforyou_already_support">I already support Stash</string>
+    <string name="madeforyou_claim_email_hint">The email you used on Ko-fi</string>
+    <string name="madeforyou_claim_code_hint">The 6-digit code from the email</string>
+    <string name="madeforyou_claim_unlock">Unlock</string>
+    <string name="madeforyou_claim_send_code">Email me a code</string>
+    <string name="madeforyou_claim_resend">Send a new code</string>
+    <string name="madeforyou_turn_on_kick">Stash Bot is off</string>
+    <string name="madeforyou_turn_on_title">Turn on Stash Bot?</string>
+    <string name="madeforyou_turn_on_body">It makes playlists from how you listen. Each time you ask for one, or change one, Stash sends this to Claude, Anthropic\'s AI:</string>
+    <string name="madeforyou_sent_1">Songs, artists and genres you play most, with counts</string>
+    <string name="madeforyou_sent_2">What you liked, skipped and played lately, and when you listen</string>
+    <string name="madeforyou_sent_3">Your last few Stash Bot playlists, and any playlist you build around</string>
+    <string name="madeforyou_sent_4">The words you type</string>
+    <string name="madeforyou_sent_never">Never your name, logins, files, where you are, or songs only in your cloud storage</string>
+    <string name="madeforyou_turn_on_privacy">Stash\'s server passes it on and keeps no copy. Anthropic deletes it within 30 days, with a few exceptions. You can turn Stash Bot off again in Settings, under Library &amp; Storage.</string>
+    <string name="madeforyou_turn_on_cta">Turn on</string>
+    <string name="madeforyou_not_now">Not now</string>
+    <string name="madeforyou_cd_sent">Sent</string>
+    <string name="madeforyou_cd_never_sent">Never sent</string>
+    <string name="madeforyou_bot_kick_free">Stash Bot</string>
+    <string name="madeforyou_bot_kick_opus">Stash Bot · Claude Opus 5.5</string>
+    <string name="madeforyou_ask_title">What do you want to hear?</string>
+    <string name="madeforyou_ask_cd">Say what you want to hear</string>
+    <string name="madeforyou_ask_hint">Say it in your own words</string>
+    <string name="madeforyou_thin_listening">Play and like a little more first: there isn\'t enough listening yet to make one from.</string>
+    <string name="madeforyou_thin_cloud_note">" Songs from your cloud storage don\'t count, because Stash Bot never sees them."</string>
+    <string name="madeforyou_surprise_title">Surprise me</string>
+    <string name="madeforyou_surprise_body">It reads what you play, like and skip, then decides.</string>
+    <string name="madeforyou_tray_around">Build it around</string>
+    <string name="madeforyou_tray_around_cd">Choose artists and playlists</string>
+    <string name="madeforyou_around_anything">Anything</string>
+    <string name="madeforyou_tray_length">Length</string>
+    <string name="madeforyou_cd_fewer_songs">Fewer songs</string>
+    <string name="madeforyou_cd_more_songs">More songs</string>
+    <string name="madeforyou_tray_songs">Songs</string>
+    <string name="madeforyou_make_it">Make it</string>
+    <string name="madeforyou_about_free">About %s</string>
+    <string name="madeforyou_about_opus">About %s · curated by Claude Opus 5.5</string>
+    <string name="madeforyou_picker_close_cd">Close</string>
+    <string name="madeforyou_picker_hint_artist">Any artist</string>
+    <string name="madeforyou_picker_hint_playlist">One of your playlists</string>
+    <string name="madeforyou_picker_tab_artists">Artists</string>
+    <string name="madeforyou_picker_tab_playlists">Your playlists</string>
+    <!-- Under an artist's name that was typed and isn't in the library. -->
+    <string name="madeforyou_picker_not_in_stash">Not in your Stash yet</string>
+    <string name="madeforyou_picker_empty_artists">No artists here yet.</string>
+    <string name="madeforyou_picker_empty_playlists">No playlists by that name.</string>
+    <string name="madeforyou_building_changing">Changing the playlist</string>
+    <string name="madeforyou_building_reading">Reading your Stash</string>
+    <string name="madeforyou_building_ready">Ready · %d songs</string>
+    <string name="madeforyou_building_choosing">Choosing songs</string>
+    <string name="madeforyou_building_swapping">Swapping a few</string>
+    <string name="madeforyou_building_looking">Looking up songs</string>
+    <string name="madeforyou_building_thinking">Thinking it through</string>
+    <string name="madeforyou_cd_jump_latest">Jump to the newest line</string>
+    <string name="madeforyou_latest">Latest</string>
+    <plurals name="madeforyou_thoughts_waiting">
+        <item quantity="one">%d more thought waiting</item>
+        <item quantity="other">%d more thoughts waiting</item>
+    </plurals>
+    <string name="madeforyou_thought_waiting_more">More of this thought waiting</string>
+    <string name="madeforyou_show_now_cd">Show the waiting thoughts now</string>
+    <string name="madeforyou_show_now">Show now</string>
+    <string name="madeforyou_the_playlist">The playlist</string>
+    <string name="madeforyou_new_to_you">%d new to you</string>
+    <string name="madeforyou_open_playlist">Open the playlist</string>
+    <string name="madeforyou_new_badge">NEW</string>
+    <string name="madeforyou_off_title">Want it longer, or slower?</string>
+    <string name="madeforyou_off_body">Turn on Stash Bot to ask for changes.</string>
+    <string name="madeforyou_ask_change_hint">Ask Stash Bot for a change</string>
+    <string name="madeforyou_changing_it">Changing it…</string>
+    <string name="madeforyou_cd_send">Send</string>
+    <string name="madeforyou_opus_kick">Claude Opus 5.5</string>
+    <string name="madeforyou_saved">Saved</string>
+    <string name="madeforyou_save">Save</string>
+    <string name="madeforyou_shuffle">Shuffle</string>
+    <string name="madeforyou_saved_hint">"On Home and in your Library. "</string>
+    <string name="madeforyou_show_me">Show me</string>
+    <string name="madeforyou_saving_hint">Saving to your Library</string>
+    <string name="madeforyou_undo">Undo</string>
+    <string name="madeforyou_cd_more_for">More for %s</string>
+    <string name="madeforyou_cd_new_to_you">New to you</string>
+    <string name="madeforyou_cd_take_out">Take out %s</string>
+    <string name="madeforyou_span_hours">%1$d h %2$02d</string>
+    <string name="madeforyou_span_mins">%d min</string>
+
+    <!-- Library sort & filter sheet -->
+    <string name="library_filter_all">All</string>
+    <string name="library_filter_youtube">YouTube</string>
+    <string name="library_filter_spotify">Spotify</string>
+    <string name="library_filter_flac">FLAC</string>
+    <string name="library_filter_flac_unknown">unknown-rate FLAC</string>
+    <string name="library_filter_flac_rate">%1$s FLAC</string>
+    <string name="library_filter_non_flac">Non-FLAC</string>
+    <string name="library_filter_downloaded">Downloaded</string>
+    <string name="library_filter_not_downloaded">Not downloaded</string>
+    <string name="library_filter_cloud">Cloud</string>
+    <string name="library_sort_show_only">SHOW ONLY</string>
+    <string name="library_sort_show">SHOW</string>
+    <string name="library_sort_show_everything">Everything</string>
+    <string name="library_sort_show_in_library">In your library</string>
+
+    <!-- Library active filter chips & no-match empty states -->
+    <string name="library_chip_showing_not_downloaded">Showing songs that aren\'t downloaded</string>
+    <string name="library_chip_showing_flac_unknown">Showing FLAC with no known sample rate</string>
+    <string name="library_chip_showing_filter">Showing %1$s only</string>
+    <string name="library_no_match_songs_online_query">No songs that aren\'t downloaded match “%1$s”</string>
+    <string name="library_no_match_songs_online">No songs in your library that aren\'t downloaded</string>
+    <string name="library_no_match_songs_filter_query">No %1$s songs match “%2$s”</string>
+    <string name="library_no_match_songs_filter">No %1$s songs in your library</string>
+    <string name="library_no_match_songs_query">No songs match “%1$s”</string>
+    <string name="library_no_match_liked_songs_query">No liked songs match “%1$s”</string>
+    <string name="library_no_match_playlists_query">No playlists match “%1$s”</string>
+    <string name="library_no_match_artists_query">No artists match “%1$s”</string>
+    <string name="library_no_match_albums_query">No albums match “%1$s”</string>
+
+    <!-- Library offline playback messages -->
+    <string name="library_song_needs_connection">No internet connection, and this song isn\'t downloaded.</string>
+    <string name="library_artist_needs_connection">None of this artist\'s songs are downloaded. Connect to play them.</string>
+    <string name="library_album_needs_connection">None of this album\'s songs are downloaded. Connect to play them.</string>
+
+    <!-- Library detail screens & shared batch actions -->
+    <plurals name="library_queued_songs_for_download">
+        <item quantity="one">Queued %d song for download.</item>
+        <item quantity="other">Queued %d songs for download.</item>
+    </plurals>
+    <plurals name="library_removed_downloads_for_songs">
+        <item quantity="one">Removed downloads for %d song.</item>
+        <item quantity="other">Removed downloads for %d songs.</item>
+    </plurals>
+    <string name="library_already_on_phone">Already on your phone.</string>
+    <string name="library_queued_for_download">Queued for download.</string>
+    <string name="library_download_removed">Download removed.</string>
+    <plurals name="library_removed_from_liked_songs">
+        <item quantity="one">Removed %d song from Liked Songs.</item>
+        <item quantity="other">Removed %d songs from Liked Songs.</item>
+    </plurals>
+    <string name="library_liked_songs_title">Liked Songs</string>
+    <string name="library_liked_songs_spotify">Liked Songs • Spotify</string>
+    <string name="library_liked_songs_youtube">Liked Songs • YouTube</string>
+    <string name="library_no_songs_yet">No songs in your library yet</string>
+    <string name="library_no_matching_songs">No matching songs</string>
+    <string name="library_action_add_to_queue">Add to queue</string>
+    <string name="library_action_add_to_playlist">Add to playlist</string>
+    <string name="library_action_remove_download">Remove download</string>
+    <string name="library_action_delete">Delete</string>
+    <string name="library_action_play_next">Play next</string>
+    <string name="library_action_play_all">Play All</string>
+    <string name="library_action_shuffle">Shuffle</string>
+    <string name="library_cd_filter_tracks">Filter tracks</string>
+    <string name="library_cd_album_artwork">%1$s artwork</string>
+    <string name="library_liked_empty_title">No liked songs yet</string>
+    <string name="library_liked_empty_subtitle">Sync your library to get started</string>
+    <plurals name="library_liked_remove_dialog_title">
+        <item quantity="one">Remove %d song from Liked Songs?</item>
+        <item quantity="other">Remove %d songs from Liked Songs?</item>
+    </plurals>
+    <plurals name="library_liked_remove_dialog_body">
+        <item quantity="one">Removes the song from Liked Songs.</item>
+        <item quantity="other">Removes the songs from Liked Songs.</item>
+    </plurals>
+    <string name="library_remove">Remove</string>
+
+    <!-- Playlist detail screen & ViewModel -->
+    <string name="playlist_download_downloaded">Downloaded</string>
+    <string name="playlist_download_more">Download %d more</string>
+    <string name="playlist_downloading_progress">Downloading %1$d of %2$d</string>
+    <string name="playlist_err_reorder">Couldn\'t change the order. Try again.</string>
+    <string name="playlist_err_song_missing">That song is no longer in this playlist.</string>
+    <string name="playlist_err_change_download">Couldn\'t change that. Try again.</string>
+    <string name="playlist_download_stopped">Stopped. Downloaded songs stay on your phone.</string>
+    <plurals name="playlist_downloading_count">
+        <item quantity="one">Downloading %d song</item>
+        <item quantity="other">Downloading %d songs</item>
+    </plurals>
+    <string name="playlist_download_all_on_phone">Every song is already on your phone.</string>
+    <string name="playlist_download_nothing_more">Nothing more to download.</string>
+    <string name="playlist_err_unfollow">Couldn\'t unfollow this mix. Try again.</string>
+    <string name="playlist_err_queue_download">Couldn\'t queue download.</string>
+    <string name="playlist_deleted_from_library">Deleted from your library.</string>
+    <string name="playlist_removed_kept_protected_single">Removed from this playlist. Kept on disk (also in Liked Songs or a custom playlist).</string>
+    <string name="playlist_removed_kept_elsewhere_single">Removed from this playlist. Kept on disk (in other playlists).</string>
+    <string name="playlist_deleted_and_blocked_single">Deleted and blocked from future syncs.</string>
+    <string name="playlist_deleted_from_device_single">Deleted from your device.</string>
+    <string name="playlist_removed_single">Removed.</string>
+    <plurals name="playlist_deleted_from_library_count">
+        <item quantity="one">Deleted %d song from your library.</item>
+        <item quantity="other">Deleted %d songs from your library.</item>
+    </plurals>
+    <plurals name="playlist_removed_kept_protected_count">
+        <item quantity="one">Removed %d song. Kept on disk (also in Liked Songs or a custom playlist).</item>
+        <item quantity="other">Removed %d songs. Kept on disk (also in Liked Songs or a custom playlist).</item>
+    </plurals>
+    <plurals name="playlist_removed_kept_elsewhere_count">
+        <item quantity="one">Removed %d song. Kept on disk (in other playlists).</item>
+        <item quantity="other">Removed %d songs. Kept on disk (in other playlists).</item>
+    </plurals>
+    <plurals name="playlist_removed_blocked_count">
+        <item quantity="one">Removed %d song. Blocked from future syncs.</item>
+        <item quantity="other">Removed %d songs. Blocked from future syncs.</item>
+    </plurals>
+    <plurals name="playlist_deleted_from_device_count">
+        <item quantity="one">Deleted %d song from your device.</item>
+        <item quantity="other">Deleted %d songs from your device.</item>
+    </plurals>
+    <plurals name="playlist_removed_count">
+        <item quantity="one">Removed %d song.</item>
+        <item quantity="other">Removed %d songs.</item>
+    </plurals>
+    <string name="playlist_err_rename">Couldn\'t rename this playlist. Try again.</string>
+    <string name="playlist_following_from">Following · from %1$s</string>
+    <string name="playlist_following_friend">a friend</string>
+    <string name="playlist_unfollow_confirm">Tap again to unfollow</string>
+    <string name="playlist_unfollow">Unfollow</string>
+    <string name="playlist_order_drag_hint">Drag ≡ to move a song</string>
+    <string name="playlist_order_done">Done</string>
+    <string name="playlist_order_edit">Edit order</string>
+    <string name="playlist_mix_building_title">Building your mix…</string>
+    <string name="playlist_mix_building_body">Finding fresh tracks from your genres — this can take a moment.</string>
+    <string name="playlist_mix_empty_title">Couldn\'t find tracks</string>
+    <string name="playlist_mix_empty_body">Try editing this mix with different genres or moods.</string>
+    <string name="playlist_cd_move_song">Move %1$s</string>
+    <string name="playlist_a11y_move_up">Move up</string>
+    <string name="playlist_a11y_move_down">Move down</string>
+    <string name="playlist_a11y_move_beginning">Move to beginning</string>
+    <string name="playlist_a11y_move_end">Move to end</string>
+    <plurals name="playlist_delete_library_dialog_title">
+        <item quantity="one">Delete %d song from library?</item>
+        <item quantity="other">Delete %d songs from library?</item>
+    </plurals>
+    <plurals name="playlist_remove_playlist_dialog_title">
+        <item quantity="one">Remove %d song from this playlist?</item>
+        <item quantity="other">Remove %d songs from this playlist?</item>
+    </plurals>
+    <string name="playlist_delete_library_dialog_body">These tracks will be deleted from your library and their audio files removed from disk.</string>
+    <string name="playlist_remove_playlist_dialog_body">Removes the songs from this playlist. If any are also in Liked Songs or an in-app playlist, the file stays so those lists keep playing.</string>
+    <!-- The same question with "Also block these songs" ticked: a blocked song goes from everywhere. -->
+    <string name="playlist_remove_playlist_dialog_body_block">Removes the songs from every playlist and Liked Songs, and deletes their downloads.</string>
+    <!-- One song: its question, with "Also block this song" off and on. -->
+    <string name="playlist_delete_library_song_dialog_title">Delete from library?</string>
+    <string name="playlist_delete_library_song_dialog_body">This track will be deleted from your library and the audio file removed from disk.</string>
+    <string name="playlist_remove_song_dialog_title">Delete %1$s?</string>
+    <string name="playlist_remove_song_dialog_body">Removes the song from this playlist. If it\'s also in Liked Songs or an in-app playlist, the file stays so those lists keep playing.</string>
+    <string name="playlist_remove_song_dialog_body_block">Removes the song from every playlist and Liked Songs, and deletes its download.</string>
+    <string name="playlist_block_future_syncs">Also block these songs from future syncs</string>
+    <string name="playlist_block_future_syncs_hint">Blocked songs never re-download. Unblock in Settings later.</string>
+    <string name="playlist_delete_and_block">Delete &amp; Block</string>
+    <string name="playlist_reset_order_title">%1$s?</string>
+    <string name="playlist_reset_order_body">Your order for this playlist is replaced. Songs keep downloading and playing as before.</string>
+    <string name="playlist_reset_order_confirm">Replace</string>
+    <string name="playlist_order_original">Use original order</string>
+    <string name="playlist_order_mix">Use mix order</string>
+    <string name="playlist_order_album">Use album order</string>
+    <string name="playlist_order_spotify">Use Spotify order</string>
+    <string name="playlist_order_youtube">Use YouTube order</string>
+    <string name="playlist_album_label">Album</string>
+    <string name="playlist_album_by">Album • %1$s</string>
+    <string name="playlist_cd_share_mix">Share mix</string>
+    <string name="playlist_cd_set_cover">Set cover image</string>
+    <string name="playlist_state_on">On</string>
+    <string name="playlist_state_off">Off</string>
+    <string name="playlist_download_turn_off">Turn off</string>
+
+    <!-- Library ViewModel messages -->
+    <string name="library_err_remove_download">Couldn\'t remove the download for “%1$s”.</string>
+    <plurals name="library_deleted_songs_count">
+        <item quantity="one">Deleted %d song.</item>
+        <item quantity="other">Deleted %d songs.</item>
+    </plurals>
+    <plurals name="library_upgrading_flac_count">
+        <item quantity="one">Upgrading %d song to FLAC — watch the notification.</item>
+        <item quantity="other">Upgrading %d songs to FLAC — watch the notification.</item>
+    </plurals>
+    <string name="library_err_start_flac_upgrade">Couldn\'t start the FLAC upgrade.</string>
+    <string name="library_shuffle_empty">Nothing downloaded to shuffle yet — download some songs first.</string>
+    <string name="library_cascade_deleted_and_kept">Deleted %1$s. Kept %2$s that are in Liked Songs or other playlists.</string>
+    <plurals name="library_cascade_kept_only">
+        <item quantity="one">Playlist deleted. Its %d song stays: it\'s in Liked Songs or other playlists.</item>
+        <item quantity="other">Playlist deleted. Its %d songs stay: they\'re in Liked Songs or other playlists.</item>
+    </plurals>
+    <string name="library_cascade_playlist_deleted">Playlist deleted.</string>
+
+    <!-- LibraryScreen UI -->
+    <string name="library_undo_remove_download">“%1$s” removed from downloads</string>
+    <string name="library_undo">Undo</string>
+    <plurals name="library_confirm_download_title">
+        <item quantity="one">Download %d song?</item>
+        <item quantity="other">Download %d songs?</item>
+    </plurals>
+    <plurals name="library_confirm_download_body">
+        <item quantity="one">This queues %d download and can use a lot of data and storage.</item>
+        <item quantity="other">This queues %d downloads and can use a lot of data and storage.</item>
+    </plurals>
+    <string name="library_action_upgrade_flac">Upgrade to FLAC</string>
+    <plurals name="library_batch_delete_title">
+        <item quantity="one">Delete %d song?</item>
+        <item quantity="other">Delete %d songs?</item>
+    </plurals>
+    <plurals name="library_batch_delete_body_disk">
+        <item quantity="one">%d song will be removed from your library and deleted from disk.</item>
+        <item quantity="other">%d songs will be removed from your library and deleted from disk.</item>
+    </plurals>
+    <plurals name="library_batch_delete_body">
+        <item quantity="one">%d song will be removed from your library.</item>
+        <item quantity="other">%d songs will be removed from your library.</item>
+    </plurals>
+    <string name="library_flac_dialog_title">Upgrade to FLAC?</string>
+    <plurals name="library_flac_dialog_summary">
+        <item quantity="one">Upgrade %1$d track to FLAC? Roughly ~%2$s of downloads. Originals are replaced.</item>
+        <item quantity="other">Upgrade %1$d tracks to FLAC? Roughly ~%2$s of downloads. Originals are replaced.</item>
+    </plurals>
+    <plurals name="library_flac_dialog_skipped">
+        <item quantity="one">%d already-FLAC or not-downloaded track will be skipped.</item>
+        <item quantity="other">%d already-FLAC or not-downloaded tracks will be skipped.</item>
+    </plurals>
+    <string name="library_flac_dialog_space_warning">Heads up: that\'s close to (or beyond) your free space (%1$s available).</string>
+    <string name="library_flac_dialog_confirm">Upgrade</string>
+    <string name="library_cd_on_device">On this device</string>
+    <string name="library_shuffle_liked">Shuffle liked songs</string>
+    <string name="library_shuffle_device">Shuffle songs on this device</string>
+    <string name="library_shuffle_all">Shuffle library</string>
+    <string name="library_cd_add_music">Add music</string>
+    <string name="library_add_from_link">Add from a link</string>
+    <string name="library_import_audio_files">Import audio files</string>
+    <string name="library_cd_search">Search library</string>
+    <string name="library_cd_sort_filter">Sort and filter</string>
+    <string name="library_chip_showing_library_only">Showing your library only</string>
+    <string name="library_cd_clear_filter">Clear filter</string>
+    <string name="library_recently_downloaded">RECENTLY DOWNLOADED</string>
+    <string name="library_liked_source_stash">Stash</string>
+    <string name="library_liked_source_soundcloud">SoundCloud</string>
+    <string name="library_liked_empty_hint">No liked songs yet — tap the heart on a track to like it</string>
+    <string name="library_delete_track_title">Delete “%1$s”?</string>
+    <string name="library_delete_track_body_disk">“%1$s” by %2$s will be removed from your library and deleted from disk.</string>
+    <string name="library_delete_track_body">“%1$s” by %2$s will be removed from your library.</string>
+    <string name="library_block_single_song">Also block this song from future syncs</string>
+    <string name="library_search_hint">Search library...</string>
+    <string name="library_cd_search_icon">Search</string>
+    <string name="library_cd_clear_search">Clear search</string>
+    <string name="library_importing_progress">Importing %1$d of %2$d…</string>
+    <plurals name="library_imported_tracks">
+        <item quantity="one">Imported %d track</item>
+        <item quantity="other">Imported %d tracks</item>
+    </plurals>
+    <string name="library_imported_with_failures">%1$s • %2$d failed</string>
+    <string name="library_dismiss">Dismiss</string>
+    <string name="library_import_failed">Import failed</string>
+    <string name="library_playlists_empty_connected">Sync your playlists to see them here</string>
+    <string name="library_playlists_empty_disconnected">Connect a service in Settings to see your playlists</string>
+    <string name="library_cd_pinned">Pinned</string>
+    <string name="library_playlist_unpin">Unpin Playlist</string>
+    <string name="library_playlist_pin">Pin Playlist</string>
+    <string name="library_playlist_remove_favorites">Remove from favorites</string>
+    <string name="library_playlist_favorite">Favorite</string>
+    <string name="library_playlist_remove_home">Remove from Home</string>
+    <string name="library_playlist_show_home">Show on Home</string>
+    <string name="library_action_add_to_queue_caps">Add to Queue</string>
+    <string name="library_playlist_change_image">Change Image</string>
+    <string name="library_playlist_add_image">Add Image</string>
+    <string name="library_playlist_remove_image">Remove Image</string>
+    <string name="library_playlist_remove">Remove Playlist</string>
+    <string name="library_playlist_delete_and_songs">Delete Playlist &amp; Songs</string>
+    <string name="library_remove_playlist_title">Remove “%1$s”?</string>
+    <string name="library_remove_playlist_body">The playlist is removed from your library; its songs stay. If you shared it, its link stops working for everyone who follows it. This cannot be undone.</string>
+    <string name="library_delete_playlist_title">Delete “%1$s”?</string>
+    <string name="library_delete_playlist_body">“%1$s” is removed, and its songs are deleted from your device, except songs that are also in Liked Songs or another playlist. This cannot be undone.</string>
+    <!-- The same question with "Also block these songs" ticked. -->
+    <string name="library_delete_playlist_body_block">“%1$s” is removed, and its songs are deleted from your device, except songs that are also in Liked Songs or another playlist. Those stay and aren\'t blocked. This cannot be undone.</string>
+    <string name="library_delete_playlist_only_here_note">It stops mirroring here; your other devices keep their copy.</string>
+    <string name="library_delete_playlist_everywhere">Everywhere — on all your linked devices</string>
+    <string name="library_delete_playlist_only_here">Only here — and stop mirroring it</string>
+    <string name="library_artists_empty_connected">Sync your library to see artists here</string>
+    <string name="library_artists_empty_disconnected">Connect a service in Settings to see your artists</string>
+    <string name="library_hide_single_track_artists">Hide single-track artists</string>
+    <plurals name="library_single_track_artists_count">
+        <item quantity="one">%d artist with 1 track</item>
+        <item quantity="other">%d artists with 1 track</item>
+    </plurals>
+    <string name="library_artist_play_all">Play All by Artist</string>
+    <string name="library_artist_delete_all">Delete All by Artist</string>
+    <string name="library_artist_delete_all_title">Delete all by %1$s?</string>
+    <plurals name="library_artist_delete_all_body">
+        <item quantity="one">This will delete the 1 downloaded song by this artist from your device.</item>
+        <item quantity="other">This will delete all %d downloaded songs by this artist from your device.</item>
+    </plurals>
+    <!-- Library > Albums with no saved album. The first is for Offline mode, where only albums that are whole on the phone show ("Online" is the other mode's name). -->
+    <string name="library_albums_empty_download_mode">Albums show here once every song is on your phone. Save an album and download it, or switch to Online to see them all.</string>
+    <string name="library_albums_empty">Albums you save show here, every song in order. Tap Save on any album, or sync your saved albums from YouTube Music.</string>
+    <string name="library_cd_play_album">Play %1$s</string>
+    <string name="library_album_tracks_dot">· %1$d</string>
+    <string name="library_album_play">Play Album</string>
+    <string name="library_album_remove">Remove from Library</string>
+    <string name="library_album_remove_body">The album leaves your library. Its songs stay, and downloaded ones stay on your phone.</string>
+    <string name="library_show_everything">Show everything</string>
+    <string name="library_cd_stash_bot">Stash Bot</string>
 </resources>
