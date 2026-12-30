@@ -11,9 +11,9 @@ import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.mix.GenreCatalog
 import com.stash.core.data.mix.MixGenerator
 import com.stash.core.data.mix.MixRecipeForm
-import com.stash.core.data.mix.MoodTagMap
 import com.stash.core.data.mix.v2.SayIt
 import com.stash.core.data.mix.v2.Seed
+import com.stash.core.data.recs.ArtistKey
 import com.stash.core.data.recs.SongKey
 import com.stash.core.data.prefs.DownloadNetworkPreference
 import com.stash.core.data.repository.MusicRepository
@@ -33,71 +33,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** A genre the library has songs of: its picture tile. [covers] are art paths or URLs of a few of those songs. */
-data class GenreTile(val tag: String, val songs: Int, val covers: List<String>)
-
-/** Where the songs offered under "Sounds like these songs" come from. */
-enum class SeedTab(val label: String) { MostPlayed("Most played"), Recent("Recent"), Liked("Liked") }
-
-/** One of the listener's songs offered as a "sounds like" pick. */
-data class SeedSong(val artist: String, val title: String, val cover: String?) {
-    val seed: Seed get() = Seed(artist, title)
-
-    /** The loose key picking compares ([songKey]): a card is picked when a pick has the same key. */
-    val key: String = SongKey.of(artist, title)
-}
-
-/** One song for comparing picks: "Song", "SONG" and "Song (Remastered)" by the same artist are one pick. */
-private fun Seed.songKey(): String = SongKey.of(artist, title)
-
-/** How two genres are mixed: decided by Stash from how many songs are both. */
-enum class FitMode { Plain, Both, Turns }
-
-/** What the library has for the recipe so far: counted on the phone as the recipe changes. */
-data class LibraryFit(val count: Int, val covers: List<String>, val mode: FitMode = FitMode.Plain)
-
-/** The four questions, in the order they are asked. */
-enum class MixStep(val label: String) { Genre("Genre"), Feel("Feel"), When("When"), Songs("Songs") }
-
-data class MixBuilderUiState(
-    val form: MixRecipeForm = MixRecipeForm(),
-    val families: List<GenreCatalog.Family> = GenreCatalog.FAMILIES,
-    val moods: List<String> = MoodTagMap.ALL_MOODS,
-    val isEditing: Boolean = false,
-    /** The "Say it" line as typed. */
-    val say: String = "",
-    /** Words of [say] that Stash could not place. */
-    val unknown: List<String> = emptyList(),
-    val tiles: List<GenreTile> = emptyList(),
-    /** Null while nothing is picked or the count is not in yet. */
-    val fit: LibraryFit? = null,
-    /** True when the recipe was made by the first engine (the "Classic" switch is offered). */
-    val wasClassic: Boolean = false,
-    /** True when the phone has no song Stash can read a genre for (nothing downloaded, or nothing tagged yet). */
-    val noLibrary: Boolean = false,
-    val seedTab: SeedTab = SeedTab.MostPlayed,
-    /** The songs offered on each tab, once read. */
-    val seedSongs: Map<SeedTab, List<SeedSong>> = emptyMap(),
-    /** Covers of the listener's songs that fit each feel (feel key), once read; a feel without one has no entry. */
-    val moodCovers: Map<String, List<String>> = emptyMap(),
-    /** Covers of the listener's songs from each decade (its first year), once read. */
-    val decadeCovers: Map<Int, List<String>> = emptyMap(),
-    /** The question on screen. */
-    val step: MixStep = MixStep.Genre,
-    /** What is typed in the "Start from songs?" search box; while it has text, results take the tabs' place. */
-    val seedQuery: String = "",
-    /** The listener's songs that match [seedQuery], once searched; null before the first answer, or with too little typed. */
-    val seedResults: List<SeedSong>? = null,
-) {
-    val canSave: Boolean get() = form.isValid
-
-    /** True when [MixRecipeForm.MAX_SEEDS] songs are picked: one must come out before another goes in. */
-    val seedsFull: Boolean get() = form.seeds.size >= MixRecipeForm.MAX_SEEDS
-
-    /** The picks' keys, the same ones picking compares: a card is picked when its [SeedSong.key] is here. */
-    val pickedKeys: Set<String> get() = form.seeds.mapTo(HashSet()) { it.songKey() }
-}
-
 @HiltViewModel
 class MixBuilderViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
@@ -106,12 +41,14 @@ class MixBuilderViewModel @Inject constructor(
     private val downloadNetworkPreference: DownloadNetworkPreference,
     private val mixGenerator: MixGenerator,
     private val trackDao: TrackDao,
+    private val making: MixMaking,
     @ApplicationContext private val context: Context,
-) : ViewModel() {
+) : ViewModel(), MixBuilderActions {
 
-    private val recipeId: Long? = savedStateHandle.get<Long>("recipeId")
+    /** The mix being edited, or the one just made here: saving again changes it instead of making another. */
+    private var recipeId: Long? = savedStateHandle.get<Long>("recipeId")
 
-    private val _uiState = MutableStateFlow(MixBuilderUiState(isEditing = recipeId != null))
+    private val _uiState = MutableStateFlow(MixBuilderUiState(form = if (recipeId == null) NEW_MIX else MixRecipeForm(), isEditing = recipeId != null))
     val uiState: StateFlow<MixBuilderUiState> = _uiState.asStateFlow()
 
     private val _saved = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -125,7 +62,6 @@ class MixBuilderViewModel @Inject constructor(
     init {
         recipeId?.let { loadExisting(it) }
         loadTiles()
-        loadEraAndFeelCovers()
         loadSeedSongs(SeedTab.MostPlayed)
     }
 
@@ -151,13 +87,13 @@ class MixBuilderViewModel @Inject constructor(
         }
     }
 
-    fun setSeedTab(tab: SeedTab) {
+    override fun setSeedTab(tab: SeedTab) {
         _uiState.value = _uiState.value.copy(seedTab = tab)
         loadSeedSongs(tab)
     }
 
     /** Adds one of the listener's songs to "sounds like", or takes it out. At most [MixRecipeForm.MAX_SEEDS]. */
-    fun toggleSeed(seed: Seed) = update { form ->
+    override fun toggleSeed(seed: Seed) = update { form ->
         val key = seed.songKey()
         val without = form.seeds.filterNot { it.songKey() == key }
         when {
@@ -168,7 +104,7 @@ class MixBuilderViewModel @Inject constructor(
     }
 
     /** Takes a pick out (its chip's remove), wherever it was picked from; never adds one. */
-    fun removeSeed(seed: Seed) = update { form ->
+    override fun removeSeed(seed: Seed) = update { form ->
         val key = seed.songKey()
         form.copy(seeds = form.seeds.filterNot { it.songKey() == key })
     }
@@ -179,7 +115,7 @@ class MixBuilderViewModel @Inject constructor(
      * [MIN_SEARCH] characters are typed, for at most [SEARCH_RESULTS] songs (the limit is in the query: libraries of
      * tens of thousands of songs exist). The last answer stays on screen until the next one lands.
      */
-    fun setSeedQuery(text: String) {
+    override fun setSeedQuery(text: String) {
         searching?.cancel()
         val query = text.trim()
         if (query.length < MIN_SEARCH) {
@@ -222,40 +158,57 @@ class MixBuilderViewModel @Inject constructor(
         }
     }
 
-    /** Pictures for the feel and decade tiles: the covers of the listener's own songs that fit them. */
-    private fun loadEraAndFeelCovers() {
-        viewModelScope.launch {
-            val moods = runCatching { mixGenerator.libraryMoods(MoodTagMap.ALL_MOODS) }.getOrNull()
-                ?.mapValues { (_, songs) -> songs.mapNotNull { it.cover() }.distinct().take(COVERS_PER_TILE) }
-                ?.filterValues { it.isNotEmpty() }
-            val decades = runCatching { mixGenerator.libraryDecades(TilePalette.DECADE_STARTS) }.getOrNull()
-                ?.mapValues { (_, songs) -> songs.mapNotNull { it.cover() }.distinct().take(COVERS_PER_TILE) }
-                ?.filterValues { it.isNotEmpty() }
-            _uiState.value = _uiState.value.copy(
-                moodCovers = moods ?: _uiState.value.moodCovers,
-                decadeCovers = decades ?: _uiState.value.decadeCovers,
-            )
-        }
-    }
-
     private fun update(block: (MixRecipeForm) -> MixRecipeForm) {
         _uiState.value = _uiState.value.copy(form = block(_uiState.value.form))
         recount()
     }
-    fun setName(name: String) { _uiState.value = _uiState.value.copy(form = _uiState.value.form.copy(name = name)) }
-    fun toggleGenre(tag: String) = update { it.copy(genreTags = it.genreTags.toggle(tag).lastTwo()) }
-    fun toggleMood(key: String) = update { it.copy(moodKeys = it.moodKeys.toggle(key)) }
-    fun setEra(startYear: Int?, endYear: Int?) = update { it.copy(eraStartYear = startYear, eraEndYear = endYear) }
-    fun setDiscoveryRatio(value: Float) = update { it.copy(discoveryRatio = value) }
+    override fun setName(name: String) { _uiState.value = _uiState.value.copy(form = _uiState.value.form.copy(name = name)) }
+    override fun toggleGenre(tag: String) = update { it.copy(genreTags = it.genreTags.toggle(tag).lastTwo()) }
+    override fun toggleMood(key: String) = update { it.copy(moodKeys = it.moodKeys.toggle(key)) }
+    override fun setEra(startYear: Int?, endYear: Int?) = update { it.copy(eraStartYear = startYear, eraEndYear = endYear) }
+    override fun setDiscoveryRatio(value: Float) = update { it.copy(discoveryRatio = value) }
+    override fun fewer() = length(-MixRecipeForm.LENGTH_STEP)
+    override fun more() = length(MixRecipeForm.LENGTH_STEP)
+
+    /** Longer or shorter by a step, onto the steps: a mix of 42 goes to 45, not to 47. */
+    private fun length(by: Int) {
+        val now = _uiState.value.form.targetLength
+        val step = MixRecipeForm.LENGTH_STEP
+        val next = if (by > 0) (now / step + 1) * step else ((now + step - 1) / step - 1) * step
+        // How many songs fit doesn't change with it, so nothing is counted again.
+        _uiState.value = _uiState.value.copy(form = _uiState.value.form.copy(targetLength = next.coerceIn(MixRecipeForm.MIN_LENGTH, MixRecipeForm.MAX_LENGTH)))
+    }
+
+    /** Leaves [artist] out of the mix, or lets them back in. */
+    override fun toggleLeaveOut(artist: String) = update { form ->
+        val key = ArtistKey.of(artist)
+        val without = form.leaveOut.filterNot { ArtistKey.of(it) == key }
+        when {
+            without.size < form.leaveOut.size -> form.copy(leaveOut = without)
+            form.leaveOut.size >= MixRecipeForm.MAX_LEAVE_OUT -> form
+            else -> form.copy(leaveOut = form.leaveOut + artist.trim())
+        }
+    }
+
+    /** The listener's artists, to leave some out of. */
+    override fun loadArtists() {
+        if (_uiState.value.artists.isNotEmpty()) return
+        viewModelScope.launch {
+            val all = runCatching { musicRepository.getAllArtists().first() }.getOrNull().orEmpty().filter { it.artist.isNotBlank() }
+            _uiState.value = _uiState.value.copy(
+                artists = all.sortedByDescending { it.trackCount }.take(ARTISTS).map { LibraryArtist(it.artist, it.artUrl) }.distinctBy { ArtistKey.of(it.name) },
+            )
+        }
+    }
 
     // -- The questions ------------------------------------------------------
-    fun goTo(step: MixStep) { _uiState.value = _uiState.value.copy(step = step) }
+    override fun goTo(step: MixStep) { _uiState.value = _uiState.value.copy(step = step) }
 
     /** Next and Skip both move on: what was not picked stays out of the recipe. */
-    fun next() { MixStep.entries.getOrNull(_uiState.value.step.ordinal + 1)?.let(::goTo) }
+    override fun next() { MixStep.entries.getOrNull(_uiState.value.step.ordinal + 1)?.let(::goTo) }
 
     /** Back to the previous question; false when already on the first (the screen should then close). */
-    fun back(): Boolean {
+    override fun back(): Boolean {
         val previous = MixStep.entries.getOrNull(_uiState.value.step.ordinal - 1) ?: return false
         goTo(previous)
         return true
@@ -265,7 +218,7 @@ class MixBuilderViewModel @Inject constructor(
      * A decade was tapped. The first tap picks it; a second decade stretches the years to reach it; a decade at
      * an end of the years comes off; the only decade picked, tapped again, takes the years out.
      */
-    fun tapDecade(start: Int) = update { f ->
+    override fun tapDecade(start: Int) = update { f ->
         val end = start + 9
         val a = f.eraStartYear
         val b = f.eraEndYear ?: a
@@ -280,14 +233,14 @@ class MixBuilderViewModel @Inject constructor(
             else -> f.copy(eraStartYear = start, eraEndYear = end)
         }
     }
-    fun setClassic(classic: Boolean) = update { it.copy(classic = classic) }
+    override fun setClassic(classic: Boolean) = update { it.copy(classic = classic) }
 
     /**
      * The "Say it" line changed: what the old words asked for comes out of the recipe and what the new ones ask
      * goes in. Picks made with the tiles and sliders stay. The state is set before this returns (a text field
      * that waits for a coroutine drops keystrokes).
      */
-    fun setSay(text: String) {
+    override fun setSay(text: String) {
         val read = SayIt.read(text)
         val before = said
         said = read
@@ -348,23 +301,29 @@ class MixBuilderViewModel @Inject constructor(
                 form = if (mode != FitMode.Plain && now.genreTags == form.genreTags) now.copy(blend = mode == FitMode.Turns) else now,
                 fit = LibraryFit(
                     count = songs.size,
-                    covers = songs.mapNotNull { it.cover() }.distinct().take(DOCK_COVERS),
+                    covers = songs.mapNotNull { it.cover() }.distinct().take(RECORD_COVERS),
                     mode = mode,
                 ),
             )
         }
     }
 
-    fun save() {
-        if (!_uiState.value.form.isValid) return
-        viewModelScope.launch {
+    override fun save() {
+        // A second tap while it is being saved doesn't make a second mix.
+        if (!_uiState.value.form.isValid || saving?.isActive == true) return
+        saving = viewModelScope.launch {
             // Settled here too, so a mix made before the count landed still gets the right way of mixing.
             var form = _uiState.value.form
             if (form.genreTags.size == 2 && !form.classic) {
                 fitAndMode(form)?.let { (_, mode) -> form = form.copy(blend = mode == FitMode.Turns) }
             }
-            val recipe = form.toRecipe(existingId = recipeId)
-            val id = if (recipeId != null) { recipeDao.update(recipe); recipeId } else recipeDao.insert(recipe)
+            val editing = recipeId
+            val before = editing?.let { id -> recipeDao.getById(id) }
+            val recipe = form.toRecipe(existingId = editing).let { r ->
+                // An edit keeps what the form doesn't know: the playlist the mix already has, above all.
+                before?.let { old -> r.copy(playlistId = old.playlistId, createdAt = old.createdAt, lastRefreshedAt = old.lastRefreshedAt) } ?: r
+            }
+            val id = if (editing != null) { recipeDao.change(recipe); editing } else recipeDao.insert(recipe)
             // Fire-and-forget materialization + discovery. The refresh worker
             // materializes the playlist and FILLS the discovery queue, but it
             // does NOT drain it — so we must also kick StashDiscoveryWorker
@@ -375,12 +334,43 @@ class MixBuilderViewModel @Inject constructor(
             // enqueue: a not-yet-initialized WorkManager (unit-test JVM) throws,
             // and that must never sink the save the user already committed.
             runCatching {
-                StashMixRefreshWorker.enqueueOneTime(context, id)
-                StashDiscoveryWorker.enqueueOneTime(context, downloadNetworkPreference.current())
+                StashMixRefreshWorker.enqueueOneTime(context, id, making = !_uiState.value.isEditing, atOnce = true)
+                // A mix of their own songs alone has nothing to look for, and without a connection its page would wait for this.
+                if (recipe.discoveryRatio > 0f) {
+                    StashDiscoveryWorker.enqueueOneTime(context, downloadNetworkPreference.current(), making = id.takeIf { !_uiState.value.isEditing })
+                }
             }
-            _saved.tryEmit(Unit)
+            if (_uiState.value.isEditing) {
+                _saved.tryEmit(Unit)
+            } else {
+                // A new mix stays on screen and starts to play; its record fills as its songs come in.
+                recipeId = id
+                making.follow(MadeMix(recipeId = id, name = recipe.name, moods = form.moodKeys.toList(), length = form.targetLength), since = before?.lastRefreshedAt)
+                show(id)
+            }
         }
     }
+
+    private var saving: Job? = null
+    private var showing: Job? = null
+
+    /** The page of the mix just made, for as long as it is that mix which is followed. */
+    private fun show(id: Long) {
+        showing?.cancel()
+        showing = viewModelScope.launch {
+            making.made.collect { m -> _uiState.value = _uiState.value.copy(made = m?.takeIf { it.recipeId == id }) }
+        }
+    }
+
+    /** From the page of the mix just made, back to its questions: making it again changes that mix. */
+    override fun changeMade() {
+        showing?.cancel()
+        _uiState.value = _uiState.value.copy(made = null, step = MixStep.Genre)
+    }
+
+    override fun playOrPause() { viewModelScope.launch { making.playOrPause() } }
+    override fun shuffleMade() { viewModelScope.launch { making.shuffle() } }
+    override fun playMade(song: MadeSong) { viewModelScope.launch { making.playFrom(song.id) } }
 
     private fun TrackEntity.cover(): String? = albumArtPath?.takeIf { it.isNotBlank() } ?: albumArtUrl?.takeIf { it.isNotBlank() }
     private fun SongCardRow.cover(): String? = albumArtPath?.takeIf { it.isNotBlank() } ?: albumArtUrl?.takeIf { it.isNotBlank() }
@@ -395,8 +385,9 @@ class MixBuilderViewModel @Inject constructor(
         const val MAX_GENRES = 2
         const val TILES = 8
         const val TILE_COVERS = 4
-        const val DOCK_COVERS = 5
-        const val COVERS_PER_TILE = 4
+        /** Covers a record takes its colors from: enough for bands, few enough to read at once. */
+        const val RECORD_COVERS = 16
+        const val ARTISTS = 400
         const val COUNT_AFTER_MS = 250L
         const val SEED_CHOICES = 9
 

@@ -295,6 +295,10 @@ fun StashScaffold(
                     // An add-on's link shared to Stash: Add from a link, at its preview. Nothing is added by this.
                     val link = pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_ADDON_LINK_PREFIX)
                     navController.navigate(SettingsAddonAddRoute(link = link)) { launchSingleTop = true }
+                } else if (pendingDeepLink.startsWith(com.stash.app.MainActivity.DEEP_LINK_STASH_BOT_PREFIX)) {
+                    val id = pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_STASH_BOT_PREFIX).toLongOrNull() ?: 0
+                    // In place of Stash Bot's page if that is what is open: Back then leads where it led.
+                    navController.navigate(MadeForYouRoute(playlistId = id)) { popUpTo<MadeForYouRoute> { inclusive = true } }
                 } else if (pendingDeepLink.startsWith(com.stash.app.MainActivity.DEEP_LINK_WEB_LINK_PREFIX)) {
                     val link = pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_WEB_LINK_PREFIX)
                     navController.navigate(WebLinkRoute(link))

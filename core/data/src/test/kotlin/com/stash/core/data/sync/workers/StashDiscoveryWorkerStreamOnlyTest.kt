@@ -1,7 +1,9 @@
 package com.stash.core.data.sync.workers
 
 import android.content.Context
+import androidx.work.Data
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.stash.core.data.blocklist.BlocklistGuard
 import com.stash.core.data.db.dao.DiscoveryQueueDao
 import com.stash.core.data.db.dao.StashMixRecipeDao
@@ -13,8 +15,11 @@ import com.stash.core.data.sync.SyncNotificationManager
 import com.stash.core.data.sync.TrackMatcher
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.runs
 import io.mockk.slot
 import io.mockk.unmockkObject
 import io.mockk.verify
@@ -74,13 +79,39 @@ class StashDiscoveryWorkerStreamOnlyTest {
         unmockkObject(DiscoveryDownloadWorker.Companion)
     }
 
-    private fun newWorker(): StashDiscoveryWorker {
-        val params: WorkerParameters = mockk(relaxed = true)
+    private fun newWorker(data: Data = Data.EMPTY): StashDiscoveryWorker {
+        val params: WorkerParameters = mockk(relaxed = true) { every { inputData } returns data }
         return StashDiscoveryWorker(
             appContext, params,
             discoveryQueueDao, trackDao, recipeDao,
             trackMatcher, blocklistGuard, syncNotificationManager,
         )
+    }
+
+    // ── A search that brought nothing ─────────────────────────────────────
+    // A mix that is still short is put together once more, so the listener's own songs can take the places left.
+
+    private suspend fun nothingFound(short: Boolean, data: Data = Data.EMPTY, check: () -> Unit) {
+        mockkObject(StashMixRefreshWorker.Companion)
+        try {
+            every { StashMixRefreshWorker.enqueueOneTime(any(), any<Boolean>(), any()) } just runs
+            coEvery { discoveryQueueDao.getRecipesWithPending(any()) } returns emptyList()
+            coEvery { recipeDao.anyShortOfItsLength() } returns short
+            newWorker(data).doWork()
+            check()
+        } finally {
+            unmockkObject(StashMixRefreshWorker.Companion)
+        }
+    }
+
+    @Test fun `with a mix short of its length, a search that brought nothing puts it together again`() = runTest {
+        nothingFound(short = true, data = workDataOf("making_recipe_id" to 7L)) {
+            verify(exactly = 1) { StashMixRefreshWorker.enqueueOneTime(any(), true, 7L) }
+        }
+    }
+
+    @Test fun `with every mix whole, it does not`() = runTest {
+        nothingFound(short = false) { verify(exactly = 0) { StashMixRefreshWorker.enqueueOneTime(any(), any<Boolean>(), any()) } }
     }
 
     @Test fun `mix recipe discovery inserts streamable stub and skips download_queue`() = runTest {

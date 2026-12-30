@@ -1,7 +1,5 @@
 package com.stash.feature.library.madeforyou
 
-import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.viewModelScope
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.dao.ArtistImageDao
 import com.stash.core.data.madeforyou.Allowance
@@ -25,7 +23,6 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -68,9 +65,9 @@ class StashBotOnOffTest {
     private val player = mockk<PlayerRepository>(relaxed = true)
 
     /** The page, as Home opens it for a playlist saved earlier ([opened]), or to make one. */
-    private fun page(bot: StashBotPreference, opened: SavedPlaylist? = null, pass: OpusPass = OpusPass.None): MadeForYouViewModel {
+    private fun page(bot: StashBotPreference, opened: SavedPlaylist? = null, pass: OpusPass = OpusPass.None): BotSession {
         coEvery { supporter.opusPass(any(), any()) } returns pass
-        return MadeForYouViewModel(
+        return BotSession(
             made = made,
             summary = mockk<ListeningSummary> { coEvery { read(any()) } returns listening },
             supporter = supporter,
@@ -84,7 +81,7 @@ class StashBotOnOffTest {
             },
             player = player,
             bot = bot,
-            savedState = SavedStateHandle(if (opened != null) mapOf("playlistId" to 7L) else emptyMap()),
+            scope = pageScope(), opening = if (opened != null) 7L else null,
         )
     }
 
@@ -94,7 +91,7 @@ class StashBotOnOffTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private suspend fun MadeForYouViewModel.until(condition: (MadeForYouUiState) -> Boolean) = withTimeout(60_000L) { state.first(condition) }
+    private suspend fun BotSession.until(condition: (MadeForYouUiState) -> Boolean) = withTimeout(60_000L) { state.first(condition) }
 
     private fun nothingAsked() {
         coVerify(exactly = 0) { supporter.opusPass(any(), any()) }
@@ -111,7 +108,7 @@ class StashBotOnOffTest {
         val again = page(bot)
         assertThat(again.until { it.stage != Stage.Loading }.stage).isEqualTo(Stage.TurnOn)
         nothingAsked()
-        again.viewModelScope.cancel() // left, as the app leaves it
+        again.close() // left, as the app leaves it
 
         page.turnOn()
         val on = page.until { it.stage == Stage.Ask && !it.turningOn }

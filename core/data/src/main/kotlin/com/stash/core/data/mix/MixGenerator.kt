@@ -123,6 +123,9 @@ class MixGenerator @Inject constructor(
     companion object {
         private const val TAG = "StashMixRefresh"
 
+        /** How long a song found for a mix isn't offered to it again. */
+        const val FOUND_TTL_MS = 30L * 24 * 60 * 60 * 1000
+
         /** Recency window for affinity. Decay half-life is what controls "current"-ness. */
         private const val AFFINITY_WINDOW_MS = 180L * 24 * 60 * 60 * 1000
 
@@ -171,11 +174,14 @@ class MixGenerator @Inject constructor(
      * [taste]: Your record's taste ([com.stash.core.data.record.RecordMixTaste], read once per run), or null. With one, the songs
      * it keeps out leave the pool, and a song's affinity is the larger of its own and its taste weight's (stash-player
      * `discover/mix.ts` `librarySlice`). Null: exactly as before.
+     *
+     * [offline]: made with no connection, so the songs that play without one come first.
      */
     suspend fun generate(
         recipe: StashMixRecipeEntity,
         excludeIds: Set<Long> = emptySet(),
         taste: MixTaste? = null,
+        offline: Boolean = false,
     ): List<TrackEntity> {
         // Library slots: what the recommendations leave of targetLength (MixSlots); see Step 7.
         val librarySlots = MixSlots.of(recipe).library
@@ -184,7 +190,7 @@ class MixGenerator @Inject constructor(
         // skip scoring the whole library ("Recommended by Last.fm" at 1.0, and
         // custom mixes at the "Discover" end of the slider).
         if (librarySlots == 0 && recipe.discoveryRatio >= 0.5f) return emptyList()
-        return poolGate.withLock { whole(pick(recipe, excludeIds, taste, librarySlots)) }
+        return poolGate.withLock { whole(pick(recipe, excludeIds, taste, librarySlots, offline)) }
     }
 
     /** [generate]'s choosing, on the pool's five columns ([MixPoolTrack]). Runs under [poolGate]. */
@@ -193,13 +199,14 @@ class MixGenerator @Inject constructor(
         excludeIds: Set<Long>,
         taste: MixTaste?,
         librarySlots: Int,
+        offline: Boolean,
     ): List<MixPoolTrack> {
 
         // Step 1: candidate pool — start from every downloaded,
         // non-blacklisted track in the library. v0.9.20: filter through
         // excludeIds first (cheap O(n) set lookup, before any other filtering).
         val rawPool = library()
-        val pool00 = if (excludeIds.isEmpty()) rawPool else rawPool.filter { it.id !in excludeIds }
+        val pool00 = LeftOut.of(recipe).keep(if (excludeIds.isEmpty()) rawPool else rawPool.filter { it.id !in excludeIds }) { it.artist }
         // Your record's taste: the songs it keeps out (hidden on Spotify, always skipped) never enter the pool
         val pool0 = if (taste == null || taste.avoid.isEmpty()) {
             pool00
@@ -295,7 +302,14 @@ class MixGenerator @Inject constructor(
         // (MixSlots), but if we ran out of library candidates we fill up to
         // targetLength.
         // Avoid back-to-back same-artist within the first stretch.
-        val ordered = scored.sortedByDescending { it.second }.map { it.first }
+        val best = scored.sortedByDescending { it.second }.map { it.first }
+        // In Stream only the library holds songs that can't play without a connection; in Download every one can.
+        val ordered = if (offline && streamingPreference.enabled.first()) {
+            val here = trackDao.getMixPoolDownloaded().mapTo(HashSet()) { it.id }
+            best.sortedByDescending { it.id in here }
+        } else {
+            best
+        }
 
         val picked = pickWithArtistSpread(
             candidates = ordered,
@@ -310,7 +324,9 @@ class MixGenerator @Inject constructor(
         // A sparser-but-honest mix is better than a deceptively library-filled
         // one. Library-only recipes (ratio == 0) and lightly-discovery recipes
         // (< 0.5) still get the original full-fill behavior.
-        if (recipe.discoveryRatio < 0.5f) {
+        // A mix that keeps its length gets the rest of its songs too, after the library's own places: the refresh worker takes
+        // them only once the search is over and found fewer songs than there were places for.
+        if (recipe.discoveryRatio < 0.5f || recipe.keepsItsLength) {
             val shortfall = recipe.targetLength - picked.size
             if (shortfall > 0 && picked.size < pool.size) {
                 val taken = picked.mapTo(HashSet(picked.size)) { it.id }
@@ -571,39 +587,9 @@ class MixGenerator @Inject constructor(
      * the recipe is being put together. Reads only what is on the phone.
      */
     suspend fun fitsInLibrary(recipe: StashMixRecipeEntity): List<TrackEntity> = poolGate.withLock {
-        val pool = library()
+        val pool = LeftOut.of(recipe).keep(library()) { it.artist }
         val fitOf = fitting(pool, recipe)
         whole(inYears(pool.filter { it.id in fitOf }, recipe).sortedByDescending { fitOf[it.id] })
-    }
-
-    /**
-     * For each of [moods], the library songs that fit it by themselves (a mood-only mix), best fit first: the
-     * pictures on the mix builder's feel tiles. Feels the library has nothing for are left out.
-     */
-    suspend fun libraryMoods(moods: Collection<String>): Map<String, List<TrackEntity>> {
-        val out = LinkedHashMap<String, List<TrackEntity>>()
-        for (mood in moods) {
-            val songs = fitsInLibrary(StashMixRecipeEntity(name = "", moodKeysCsv = mood, algo = 2))
-            if (songs.isNotEmpty()) out[mood] = songs
-        }
-        return out
-    }
-
-    /**
-     * For each decade (given by its first year), the library songs the tags date to it: the pictures on the mix
-     * builder's decade tiles. A song is dated by its decade tag (tracks carry no year of their own). Decades with
-     * no song are left out.
-     */
-    suspend fun libraryDecades(starts: Collection<Int>): Map<Int, List<TrackEntity>> = poolGate.withLock {
-        val pool = library()
-        if (pool.isEmpty()) return@withLock emptyMap()
-        val out = LinkedHashMap<Int, List<MixPoolTrack>>()
-        for (start in starts) {
-            val ids = trackTagDao.getTrackIdsByTags(listOf(RecipeTagResolver.decadeTag(start))).toSet()
-            val songs = pool.filter { it.id in ids }
-            if (songs.isNotEmpty()) out[start] = songs
-        }
-        wholeEach(out)
     }
 
     /**
@@ -721,7 +707,9 @@ class MixGenerator @Inject constructor(
     ) {
         if (similarArtistSuggestions.isEmpty()) return
         var avoided = 0
+        val leftOut = LeftOut.of(recipe)
         val toInsert = similarArtistSuggestions.mapNotNull { cand ->
+            if (cand.artist in leftOut) return@mapNotNull null
             // Your record's taste never offers a song it keeps out (mix.ts `discoveryWindow`)
             if (taste != null && taste.avoids(cand.title, cand.artist)) {
                 avoided++
@@ -739,7 +727,7 @@ class MixGenerator @Inject constructor(
             // v0.9.16: 30-day TTL on dedup so candidates that failed download
             // or were skipped/blocked previously can re-enter the funnel after
             // a month — keeps the discovery surface fresh.
-            val dedupSinceMs = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+            val dedupSinceMs = System.currentTimeMillis() - FOUND_TTL_MS
             val exists = discoveryQueueDao.existsForRecipeSince(
                 recipe.id, cand.artist, cand.title, dedupSinceMs,
             )

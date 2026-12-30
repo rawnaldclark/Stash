@@ -58,6 +58,15 @@ data class MixPicks(
             seeds.forEach { s -> add(buildJsonObject { put("artist", s.artist); put("title", s.title) }) }
         }.toString()
 
+        /** The artists a recipe leaves out, as they were picked; none when it can't be read. */
+        fun leaveOutOf(json: String): List<String> = runCatching {
+            Json.parseToJsonElement(json).jsonArray.mapNotNull { it.jsonPrimitive.content.trim().ifEmpty { null } }
+        }.getOrDefault(emptyList())
+
+        /** [artists] as a recipe stores them. */
+        fun leaveOutJson(artists: List<String>): String =
+            if (artists.isEmpty()) "" else buildJsonArray { artists.forEach { add(it) } }.toString()
+
         /** What a stored recipe asks for. */
         fun of(recipe: StashMixRecipeEntity): MixPicks {
             fun list(csv: String) = csv.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }

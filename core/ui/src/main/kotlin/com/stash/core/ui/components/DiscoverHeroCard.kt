@@ -71,6 +71,7 @@ import com.stash.core.ui.theme.StashTheme
  * @param onLongPress Optional long-press on the card body (the pager's Your-mix pages use it to open
  *   the mix action sheet).
  * @param loading  When true, render a shimmer skeleton instead of the card body.
+ * @param picture  Drawn in the cover's place (a mix's record); the card still takes its colour from [artUrl].
  */
 @Composable
 fun DiscoverHeroCard(
@@ -84,6 +85,7 @@ fun DiscoverHeroCard(
     onLongPress: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     loading: Boolean = false,
+    picture: (@Composable () -> Unit)? = null,
 ) {
     if (loading) {
         ShimmerPlaceholder(
@@ -100,7 +102,8 @@ fun DiscoverHeroCard(
         onClick = onOpen,
         onLongClick = onLongPress,
     ) { roles ->
-        Box(
+        if (picture != null) Box(Modifier.size(DiscoverHeroCoverSize), contentAlignment = Alignment.Center) { picture() }
+        else Box(
             modifier = Modifier
                 .size(DiscoverHeroCoverSize)
                 .clip(DiscoverHeroCoverShape)
