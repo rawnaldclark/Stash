@@ -141,13 +141,16 @@ class StashMixRefreshWorkerStockTest {
         val song = "Music Sounds Better With You"
         coEvery { trackDao.getLibraryCanonicalKeys() } returns listOf(SongKey.of("Modjo", "Lady - Radio Edit"))
         coEvery { pool.firstFew(any(), any(), any(), any()) } coAnswers { arg<suspend (MixPool.Built) -> Unit>(3)(MixPool.Built(listOf(MixPool.Song("Stardust", song, 1f)), 1)) }
-        finds(MixPool.Built(listOf("Stardust" to "$song - Radio Edit", "Stardust" to "$song - Bob Sinclar Remix", "Modjo" to "Lady", "Modjo" to "Chillin'").map { MixPool.Song(it.first, it.second, 1f) }, 4))
+        // An artist comes again only after five others.
+        val others = (1..5).map { "Artist $it" to "Song $it" }
+        val came = listOf("Stardust" to "$song - Radio Edit", "Modjo" to "Lady") + others + listOf("Stardust" to "$song - Bob Sinclar Remix", "Modjo" to "Chillin'")
+        finds(MixPool.Built(came.map { MixPool.Song(it.first, it.second, 1f) }, came.size))
         val queued = ArrayList<String>()
         coEvery { generator.queueDiscoveryCandidates(any(), any(), any()) } answers { queued += secondArg<List<MixGenerator.DiscoveryCandidate>>().map { it.title } }
 
         refresh(byHand = true)
 
-        assertThat(queued).containsExactly(song, "$song - Bob Sinclar Remix", "Chillin'")
+        assertThat(queued).containsExactlyElementsIn(listOf(song, "$song - Bob Sinclar Remix", "Chillin'") + others.map { it.second })
         assertThat(asked.single().known).containsAtLeast("modjo|lady - radio edit", "modjo|lady")
     }
 
