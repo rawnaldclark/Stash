@@ -24,4 +24,8 @@
         <item quantity="many">%d músicas baixadas</item>
         <item quantity="other">Nakapag-download ng %d kanta</item>
     </plurals>
+    <string name="auto_backup_channel">Mga awtomatikong pag-backup</string>
+    <string name="auto_backup_problem_title">Hindi na-save ang iyong backup</string>
+    <string name="auto_backup_folder_gone_text">Hindi mabuksan ng Stash ang backup folder. Piliin itong muli sa Mga Setting, sa ilalim ng Library at Storage.</string>
+    <string name="auto_backup_not_saved_text">Tiyaking may espasyo sa backup folder. Susubukan muli ng Stash kapag nakatakda na ang susunod.</string>
 </resources>
