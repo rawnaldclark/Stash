@@ -58,13 +58,7 @@ in that account's settings on Discogs, which ends every signature made with it. 
 
 Nothing. The server uses the IP address only to limit how much one network asks, and doesn't store or log anything.
 
-For the privacy page, the day an app that uses this is out, in place of its Discogs line:
-
-> **Discogs** (`api.discogs.com`, `i.discogs.com`): back covers and inside pages the Cover Art Archive doesn't have. It's
-> asked by album number, with a signature that is the same Discogs account for everyone, never yours, and gets nothing else
-> about you. Like any server, it sees your IP address. The signature comes from `covers.stashfm.app`, a Worker the project
-> runs, because Discogs only answers apps with a key. That one gets the same album number, uses your IP address only to limit requests, and keeps nothing. On by default; turn off "Discogs
-> art" in Settings › Appearance to stop it.
+The privacy page (`web/src/content/privacy.md`, under Discogs) says so too: change both together.
 
 ## Set up (owner)
 

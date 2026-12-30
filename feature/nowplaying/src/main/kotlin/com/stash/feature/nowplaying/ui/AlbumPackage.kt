@@ -18,6 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -28,6 +31,9 @@ import androidx.compose.ui.unit.sp
 
 /** Up to this many pages the indicator is a row of dots; past it, a slim track with the page's place on it. */
 private const val MAX_DOTS = 10
+
+/** How far below the art's edge the Discogs credit sits: in the gap above the title. */
+internal val CreditDrop = 14.dp
 
 /**
  * The back of the album held in the hand: its cover and then the pages inside (booklet, gatefold
@@ -67,23 +73,32 @@ internal fun AlbumPackage(
         ) { index ->
             page(index)
         }
-        val discogs = credit(pagerState.currentPage)
+        // A page half swiped in shows its picture too, so its credit is up from the first of it.
+        val discogs by remember(pagerState, credit, pageCount) {
+            derivedStateOf {
+                val current = pagerState.currentPage
+                val offset = pagerState.currentPageOffsetFraction
+                val beside = if (offset > 0f) current + 1 else if (offset < 0f) current - 1 else current
+                credit(current) ?: beside.takeIf { it in 0 until pageCount }?.let(credit)
+            }
+        }
+        val discogsPage = discogs
         if (pageCount > 1) {
             // Moved to the start while a credit takes the end.
             PageIndicator(
                 count = pageCount,
                 current = pagerState.currentPage,
                 modifier = Modifier
-                    .align(if (discogs != null) Alignment.BottomStart else Alignment.BottomCenter)
-                    .offset(x = if (discogs != null) 4.dp else 0.dp, y = 10.dp),
+                    .align(if (discogsPage != null) Alignment.BottomStart else Alignment.BottomCenter)
+                    .offset(x = if (discogsPage != null) 4.dp else 0.dp, y = 10.dp),
             )
         }
-        if (discogs != null) {
+        if (discogsPage != null) {
             DiscogsCredit(
-                page = discogs,
+                page = discogsPage,
                 modifier = Modifier
                     .align(if (pageCount > 1) Alignment.BottomEnd else Alignment.BottomCenter)
-                    .offset(y = 14.dp),
+                    .offset(y = CreditDrop),
             )
         }
     }
