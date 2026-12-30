@@ -38,7 +38,7 @@ import org.robolectric.annotation.GraphicsMode
  * art was out, and at the largest text size it broke in two and the page dots lay on it.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "xxhdpi")
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi") // a phone: Robolectric's own screen is 320 dp wide, too narrow for the art
 @GraphicsMode(GraphicsMode.Mode.NATIVE) // the credit at its real width
 class AlbumPackageCreditTest {
 
