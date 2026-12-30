@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.util.AtomicFile
 import com.stash.core.media.PlaybackResumer
@@ -13,6 +14,7 @@ import com.stash.core.media.widget.WidgetCoverPolicy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -93,6 +95,16 @@ class NowPlayingWidgetStore @Inject constructor(
     private var coverBitmap: Bitmap? = null
 
     /**
+     * Vestigial fields of the old cover hand-over hold (rama `configuracion`): since the
+     * widgets-and-system surfaces went direct-update (punto 5 — the widget, the
+     * floating island, the control centre and KLWP all take each new cover at once, no hold,
+     * no transition), nothing fills them any more. [GlanceNowPlayingWidgetSink] still calls
+     * the hold APIs, so they stay — always reporting "nothing held".
+     */
+    private var heldCover: Bitmap? = null
+    private var holdUntilMs = 0L
+
+    /**
      * A cover URL that failed for good in this process (a 404, not a picture): not retried on every
      * update. A timeout or a lost connection is never recorded here, so the next update tries again.
      */
@@ -105,13 +117,20 @@ class NowPlayingWidgetStore @Inject constructor(
     suspend fun current(): WidgetModel = locked { emit() }
 
     /**
-     * Stores [state] and shows it at once, before any cover fetch: a new song's title replaces the
-     * old one now, over the placeholder until its cover lands ([refreshCover]). Returns whether
-     * anything the widget draws changed.
+     * Stores [state] and shows it at once, before any cover fetch: a new song's title replaces
+     * the old one now, with the placeholder until its cover lands ([refreshCover]) — the cover
+     * updates DIRECTLY, no hold and no transition between songs (punto 5). Returns
+     * whether anything the widget draws changed.
      */
     suspend fun publish(state: NowPlayingWidgetState): Boolean = locked {
         val before = stored!!
         if (before.state == state) return@locked false
+        if (before.state?.artUrl != state.artUrl && state.artUrl != null) {
+            // Punto 5: sin relevo ni espera — cada portada entra en cuanto la trae
+            // refreshCover, sin retener la anterior en pleno cambio de canción.
+            heldCover = null
+            holdUntilMs = 0L
+        }
         stored = before.copy(state = state)
         save()
         emit()
@@ -148,6 +167,34 @@ class NowPlayingWidgetStore @Inject constructor(
         RECEIVERS.any { manager.getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
     } catch (e: Exception) {
         false // no widget service on this device (some TV / car builds)
+    }
+
+    /** Milliseconds left on a running cover hold, or 0 when none. */
+    suspend fun holdRemainingMs(): Long = locked {
+        if (heldCover == null) 0L else (holdUntilMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+    }
+
+    /** Drops a finished hold and re-emits: the fetched cover (already in hand — the sink fetches through the hold) takes its place at once, with no placeholder between the two. */
+    suspend fun expireHold(): Boolean = locked {
+        if (heldCover == null) return@locked false
+        heldCover = null
+        holdUntilMs = 0L
+        emit()
+        true
+    }
+
+    /**
+     * Waits out a running cover hold and drops it. The sink fetches the new song's cover FIRST,
+     * while the old one still holds (the hold outranks a fetched cover in [emit]), then calls
+     * this — so the loaded cover takes the held one's place at the exact moment the blend is
+     * over, and nothing placeholder-shaped shows between the two. Returns at once when nothing
+     * is held.
+     */
+    suspend fun awaitHoldExpiry() {
+        val remaining = holdRemainingMs()
+        if (remaining <= 0L) return
+        delay(remaining)
+        expireHold()
     }
 
     private suspend fun <T> locked(block: suspend () -> T): T = withContext(Dispatchers.IO) {
@@ -194,10 +241,19 @@ class NowPlayingWidgetStore @Inject constructor(
     private fun emit(): WidgetModel {
         val s = stored!!
         val coverIsCurrent = s.coverKey != null && s.coverKey == s.state?.artUrl
+        val holding = heldCover != null && SystemClock.elapsedRealtime() < holdUntilMs
         val next = WidgetModel(
             state = s.state,
-            cover = if (coverIsCurrent) coverBitmap else null,
-            accents = if (coverIsCurrent) s.accents ?: WidgetAccents.Brand else WidgetAccents.Brand,
+            cover = when {
+                // The hold outranks a fetched cover: the blend is still running, so the old
+                // cover stays up even though the new one is already in hand — fetched through
+                // the hold by the sink, it takes over the instant the hold drops, with no
+                // placeholder gap between the two.
+                holding -> heldCover
+                coverIsCurrent -> coverBitmap
+                else -> null
+            },
+            accents = if (holding || coverIsCurrent) s.accents ?: WidgetAccents.Brand else WidgetAccents.Brand,
         )
         model.value = next
         return next

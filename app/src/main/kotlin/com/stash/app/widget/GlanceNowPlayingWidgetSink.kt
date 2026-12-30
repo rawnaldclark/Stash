@@ -102,15 +102,34 @@ class GlanceNowPlayingWidgetSink @Inject constructor(
         false
     }
 
-    /** Fetches the song's cover for placed widgets; again while the song changes under a fetch. */
+    /**
+     * Fetches the song's cover for placed widgets; again while the song changes under a fetch.
+     * The cover hand-over (rama `configuracion`, hardened): the new song's cover is FETCHED
+     * FIRST, while the old one still holds through the blend — the store's hold outranks a
+     * fetched cover, so the fetch lands unseen — and when the hold expires the loaded cover
+     * takes its place at once. No placeholder gap between the old cover and the new one, and
+     * no white flash on a burst of rapid skips: the widget keeps the first held cover through
+     * the whole burst, then swaps to the cover of the song that stuck.
+     */
     private suspend fun refreshCover() {
         try {
             if (!store.hasPlacedWidgets()) return
             while (true) {
                 when (store.refreshCover()) {
-                    CoverRefresh.LOADED -> return redraw()
+                    CoverRefresh.LOADED -> {
+                        // The hold (when one runs) drops here, on the loaded cover's clock:
+                        // the blend waited out, the fetched cover takes the held one's place.
+                        store.awaitHoldExpiry()
+                        return redraw()
+                    }
                     CoverRefresh.STALE -> continue
-                    CoverRefresh.UP_TO_DATE, CoverRefresh.UNAVAILABLE -> return
+                    CoverRefresh.UP_TO_DATE -> {
+                        // Nothing to fetch; a hold still drops on its own clock, so the widget
+                        // never sits on a stale held cover past the blend.
+                        store.awaitHoldExpiry()
+                        return
+                    }
+                    CoverRefresh.UNAVAILABLE -> return
                 }
             }
         } catch (e: CancellationException) {

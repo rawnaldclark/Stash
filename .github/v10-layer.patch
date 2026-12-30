@@ -1,0 +1,755 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 89569b2..80e6285 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -175,8 +175,11 @@ android {
+         applicationId = "com.stash.app"
+         minSdk = 26
+         targetSdk = 35
+-        versionCode = 162
+-        versionName = "0.9.126"
++        // v10 verification build: one past the planned v9 (164), above v8's 163, so it
++        // installs over both on the test phone. The name carries the verification tag;
++        // the next upstream release overwrites both back to its own numbering.
++        versionCode = 165
++        versionName = "0.9.126-v10"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+         // Cloud storage sign-in. OneDrive redirects to `${applicationId}://oauth/onedrive` (the
+         // data:cloud manifest declares it, so debug and release each get their own); Dropbox to
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index fab126e..0e7efb7 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -280,5 +280,24 @@
+                 android:name="android.support.FILE_PROVIDER_PATHS"
+                 android:resource="@xml/file_paths" />
+         </provider>
++        <!--
++            Read-only bridge for the system's media surfaces (#928): the media
++            notification, Android Auto and any other ContentResolver client cannot
++            open an "embedded:" cover address (a picture inside the row's own audio
++            file — only the app's image loader understands that convention). The
++            media-session builders swap such an address for
++            content://<applicationId>.embeddedart/art/<trackId> and the bytes are
++            served from here. The authority follows the build's real package name
++            (${applicationId}), so the debug APK and the official app can be
++            installed side by side — a fixed authority made the two fight over one
++            provider (INSTALL_FAILED_CONFLICTING_PROVIDER). Exported because those
++            surfaces run in other processes; it answers with one downloaded row's own
++            embedded picture and nothing else — no listing, no arbitrary paths,
++            strictly read-only.
++        -->
++        <provider
++            android:name=".EmbeddedArtProvider"
++            android:authorities="${applicationId}.embeddedart"
++            android:exported="true" />
+     </application>
+ </manifest>
+diff --git a/app/src/main/kotlin/com/stash/app/CoilConfiguration.kt b/app/src/main/kotlin/com/stash/app/CoilConfiguration.kt
+index e64268e..7d38c3f 100644
+--- a/app/src/main/kotlin/com/stash/app/CoilConfiguration.kt
++++ b/app/src/main/kotlin/com/stash/app/CoilConfiguration.kt
+@@ -30,12 +30,17 @@ import okio.Path.Companion.toOkioPath
+  *  - [EmbeddedArtFetcher]: the `embedded:<audio path>` cover addresses the
+  *    "read from audio files" storage modes record (#928), drawn from the
+  *    picture inside each downloaded file.
++ *  - [EmbeddedArtFallbackInterceptor]: an `embedded:` address whose audio
++ *    file has gone (moved, renamed, SAF grant revoked) falls to the row's
++ *    remote URL, so the mode that records embedded addresses still shows a
++ *    cover when only the file-side half of the address died (#928).
+  */
+ object CoilConfiguration {
+     fun build(
+         context: PlatformContext,
+         okHttp: OkHttpClient,
+         embeddedArtReader: EmbeddedPictureReader,
++        embeddedArtFallback: EmbeddedArtFallbackInterceptor,
+     ): ImageLoader =
+         ImageLoader.Builder(context)
+             .memoryCache {
+@@ -50,6 +55,10 @@ object CoilConfiguration {
+                     .build()
+             }
+             .components {
++                // The embedded fallback first: it can re-point a dead
++                // `embedded:` address at the row's remote URL, and the sized
++                // variant interceptor then treats that URL as any other.
++                add(embeddedArtFallback)
+                 add(EmbeddedArtFetcher.Factory(embeddedArtReader))
+                 add(
+                     ArtSizeInterceptor(
+diff --git a/app/src/main/kotlin/com/stash/app/StashApplication.kt b/app/src/main/kotlin/com/stash/app/StashApplication.kt
+index c3d37cd..aaceffe 100644
+--- a/app/src/main/kotlin/com/stash/app/StashApplication.kt
++++ b/app/src/main/kotlin/com/stash/app/StashApplication.kt
+@@ -23,6 +23,7 @@ import com.stash.core.data.lastfm.LastFmScrobbler
+ import com.stash.core.data.youtube.YouTubeHistoryScrobbler
+ import com.stash.core.data.mix.StashMixDefaults
+ import com.stash.core.data.prefs.DownloadNetworkPreference
++import com.stash.core.model.EmbeddedArtSource
+ import com.stash.core.media.listening.ListeningRecorder
+ import com.stash.core.data.repository.MusicRepositoryImpl
+ import com.stash.core.data.sync.SyncNotificationManager
+@@ -56,6 +57,7 @@ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.SupervisorJob
+ import kotlinx.coroutines.async
+ import kotlinx.coroutines.delay
++import kotlinx.coroutines.flow.combine
+ import kotlinx.coroutines.flow.distinctUntilChanged
+ import kotlinx.coroutines.flow.drop
+ import kotlinx.coroutines.flow.first
+@@ -141,6 +143,14 @@ class StashApplication : Application(), Configuration.Provider {
+     @Inject
+     lateinit var trackDao: TrackDao
+ 
++    /** The cover-copies cleanup's live state: its Done step is what purges Coil's caches (#928). */
++    @Inject
++    lateinit var downloadedCoverCleanupManager: com.stash.data.download.files.DownloadedCoverCleanupManager
++
++    /** The Album cover storage choice: a switch rewrites cover addresses, so the caches go too. */
++    @Inject
++    lateinit var albumCoverStoragePreference: com.stash.core.data.prefs.AlbumCoverStoragePreference
++
+     @Inject
+     lateinit var swapCoordinator: com.stash.data.download.files.SwapCoordinator
+ 
+@@ -429,6 +439,11 @@ class StashApplication : Application(), Configuration.Provider {
+ 
+     override fun onCreate() {
+         super.onCreate()
++        // The embedded-art provider's authority follows the build's real package
++        // name (#928): the manifest registers `${applicationId}.embeddedart` and
++        // the media-session builders address the same string. Recorded before
++        // anything can build one of those addresses.
++        EmbeddedArtSource.setSystemArtPackageName(packageName)
+         // First thing after super: install the crash-to-file handler so any
+         // exception thrown by the init steps below still produces a report
+         // the user can share from Settings → Diagnostics. The handler
+@@ -443,7 +458,16 @@ class StashApplication : Application(), Configuration.Provider {
+         // Install the app-wide Coil ImageLoader synchronously so it is ready
+         // for the first Compose frame (and any AsyncImage composed before any
+         // async startup work completes).
+-        SingletonImageLoader.setSafe { ctx -> CoilConfiguration.build(ctx, okHttpClient, embeddedPictureReader) }
++        SingletonImageLoader.setSafe { ctx ->
++            CoilConfiguration.build(
++                ctx,
++                okHttpClient,
++                embeddedPictureReader,
++                EmbeddedArtFallbackInterceptor { address ->
++                    trackDao.remoteArtUrlForAlbumArtPath(address)
++                },
++            )
++        }
+         syncNotificationManager.createChannels()
+         // Foreground/background work: ProcessLifecycle rather than an Activity,
+         // so rotation/recreation doesn't count as leaving. Registered here
+@@ -531,6 +555,32 @@ class StashApplication : Application(), Configuration.Provider {
+                 Log.w("StashStartup", "applying the restored library folder failed", e)
+             }
+         }
++        // The cover copies the cleanup deletes — and the addresses a storage-mode
++        // switch rewrites — must not resurface from Coil's caches: a deleted
++        // cover drawn back out of the memory or disk cache offline was the
++        // "it came back after I deleted it" report (#928). Purge both when a
++        // cleanup run finishes, and whenever the Album cover storage mode
++        // changes. Best-effort: a purge that throws only logs.
++        applicationScope.launch {
++            val imageLoader = SingletonImageLoader.get(applicationContext)
++            var lastState = downloadedCoverCleanupManager.state.value
++            var lastMode = albumCoverStoragePreference.mode.first()
++            combine(downloadedCoverCleanupManager.state, albumCoverStoragePreference.mode) { state, mode ->
++                state to mode
++            }.collect { (state, mode) ->
++                val cleanupJustFinished = lastState is com.stash.data.download.files.CoverCleanupState.Running &&
++                    state is com.stash.data.download.files.CoverCleanupState.Done
++                val modeChanged = mode != lastMode
++                lastState = state
++                lastMode = mode
++                if (cleanupJustFinished || modeChanged) {
++                    runCatching {
++                        imageLoader.memoryCache?.clear()
++                        imageLoader.diskCache?.clear()
++                    }.onFailure { Log.w("StashStartup", "cover cache purge failed", it) }
++                }
++            }
++        }
+         // YouTube PO tokens: learn a visitor id and boot BotGuard now, so the
+         // first play's InnerTube URL passes the GVS wall instead of falling to
+         // yt-dlp (13.8 s measured 2026-09-06). Best-effort; failures log only.
+diff --git a/core/data/src/main/kotlin/com/stash/core/data/db/dao/TrackDao.kt b/core/data/src/main/kotlin/com/stash/core/data/db/dao/TrackDao.kt
+index 8548e39..b4ff7ed 100644
+--- a/core/data/src/main/kotlin/com/stash/core/data/db/dao/TrackDao.kt
++++ b/core/data/src/main/kotlin/com/stash/core/data/db/dao/TrackDao.kt
+@@ -1860,6 +1860,53 @@ interface TrackDao {
+         includeChecked: Boolean = false,
+     ): List<TrackEntity>
+ 
++    /**
++     * How many downloaded rows still lack a cover address under the mode in
++     * force — the same set [getTracksNeedingDownloadedArt] drains (NULL rows,
++     * plus the `""` checked-and-none sentinel, which a mode switch or a new
++     * release resets back to NULL). Library Health's "Download missing
++     * covers" row reads it as the count and as the run's live progress: the
++     * number goes down as the sweep stamps each row (#928).
++     */
++    @Query(
++        """
++        SELECT COUNT(*) FROM tracks
++        WHERE is_downloaded = 1
++          AND file_path IS NOT NULL
++          AND (album_art_path IS NULL OR album_art_path = '')
++        """
++    )
++    suspend fun countTracksMissingCoverAddress(): Int
++
++    /**
++     * The remote cover URL of the row whose `album_art_path` is [address],
++     * when it carries one. The embedded-art display fallback (#928) asks for
++     * it when the address's own audio file is gone: the request is re-pointed
++     * at the URL so the row still shows a cover online instead of its
++     * placeholder. `NULL` when the row has no URL — the placeholder stands.
++     */
++    @Query(
++        """
++        SELECT album_art_url FROM tracks
++        WHERE album_art_path = :address
++          AND album_art_url IS NOT NULL
++          AND album_art_url != ''
++        LIMIT 1
++        """
++    )
++    suspend fun remoteArtUrlForAlbumArtPath(address: String): String?
++
++    /**
++     * Clears one row's `album_art_path` back to NULL — the "needs deriving"
++     * state, not the `""` checked-and-none sentinel. Used when the address
++     * died WITH its reason: removing a download takes the embedded file away
++     * with it, so the row must be free to re-derive on its next download or
++     * sweep, not sit stamped as "checked and none" until the next release
++     * resets the sentinel (#928).
++     */
++    @Query("UPDATE tracks SET album_art_path = NULL WHERE id = :trackId")
++    suspend fun clearAlbumArtPathForTrack(trackId: Long)
++
+     // ── Lyrics fetch (v0.9.36) ──────────────────────────────────────────
+ 
+     /**
+diff --git a/core/data/src/main/kotlin/com/stash/core/data/repository/MusicRepositoryImpl.kt b/core/data/src/main/kotlin/com/stash/core/data/repository/MusicRepositoryImpl.kt
+index c4fedef..fdcdbd9 100644
+--- a/core/data/src/main/kotlin/com/stash/core/data/repository/MusicRepositoryImpl.kt
++++ b/core/data/src/main/kotlin/com/stash/core/data/repository/MusicRepositoryImpl.kt
+@@ -918,12 +918,15 @@ class MusicRepositoryImpl @Inject constructor(
+         val entity = trackDao.getById(trackId) ?: return
+         entity.filePath?.let { deleteTrackAudio(trackId, it) }
+         // An "embedded:" cover address (#928 storage modes) pointed into the
+-        // file that just went: clear it, and the row falls back to its
+-        // remote URL until a future download re-stamps it. Durable copies
+-        // stay, as ever — the row still shows them. Best-effort: a failed
+-        // clear leaves a stale address the next download overwrites anyway.
++        // file that just went: clear it back to NULL — the "needs deriving"
++        // state, not the "" checked-and-none sentinel. The sentinel would sit
++        // on the row until the next release's sweep re-checked it, and a
++        // re-download or sweep must be free to re-derive immediately.
++        // Durable copies stay, as ever — the row still shows them.
++        // Best-effort: a failed clear leaves a stale address the next
++        // download overwrites anyway.
+         if (EmbeddedArtSource.isEmbedded(entity.albumArtPath)) {
+-            runCatching { trackDao.setAlbumArtPath(trackId, "") }
++            runCatching { trackDao.clearAlbumArtPathForTrack(trackId) }
+         }
+         // Drop pending/in-flight queue entries so a fresh download can't
+         // immediately repopulate the file we just removed.
+diff --git a/core/data/src/test/kotlin/com/stash/core/data/db/dao/TrackDaoCoverSentinelTest.kt b/core/data/src/test/kotlin/com/stash/core/data/db/dao/TrackDaoCoverSentinelTest.kt
+new file mode 100644
+index 0000000..3f53943
+--- /dev/null
++++ b/core/data/src/test/kotlin/com/stash/core/data/db/dao/TrackDaoCoverSentinelTest.kt
+@@ -0,0 +1,144 @@
++package com.stash.core.data.db.dao
++
++import androidx.room.Room
++import androidx.test.core.app.ApplicationProvider
++import com.stash.core.data.db.StashDatabase
++import com.stash.core.data.db.entity.TrackEntity
++import kotlinx.coroutines.test.runTest
++import org.junit.After
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Before
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++
++/**
++ * The `album_art_path` conventions the offline-cover work runs on (#928):
++ * NULL is "needs deriving", a real path is a durable copy, an
++ * `embedded:` address is the audio file's own picture, and `""` is the
++ * backfill's checked-and-none sentinel — "no cover found under the mode
++ * that was in force", not "no cover, ever".
++ *
++ * Under test, against a real Room database: the sweep's query keeps the
++ * sentinel out until a mode switch asks for the checked rows again (the
++ * error-2 fix — a song that had no cover under one mode must not keep none
++ * under the next); the count Library Health's "Download missing covers" row
++ * reads; the display fallback's URL lookup; and the per-row clear that
++ * un-stamps an address whose file went away with its reason.
++ */
++@RunWith(RobolectricTestRunner::class)
++@Config(manifest = Config.NONE, sdk = [33])
++class TrackDaoCoverSentinelTest {
++
++    private lateinit var db: StashDatabase
++    private lateinit var dao: TrackDao
++
++    @Before fun setUp() {
++        db = Room.inMemoryDatabaseBuilder(
++            ApplicationProvider.getApplicationContext(),
++            StashDatabase::class.java,
++        ).allowMainThreadQueries().build()
++        dao = db.trackDao()
++    }
++
++    @After fun tearDown() = db.close()
++
++    private fun row(id: Long, albumArtPath: String?, albumArtUrl: String? = null) = TrackEntity(
++        id = id,
++        title = "T$id",
++        artist = "A$id",
++        durationMs = 0L,
++        isDownloaded = true,
++        filePath = "/music/$id.flac",
++        isStreamable = false,
++        albumArtUrl = albumArtUrl,
++        albumArtPath = albumArtPath,
++    )
++
++    @Test fun `the checked-and-none sentinel keeps a row out of the sweep`() = runTest {
++        dao.insert(row(1L, albumArtPath = ""))
++        dao.insert(row(2L, albumArtPath = null))
++
++        val sweep = dao.getTracksNeedingDownloadedArt(
++            limit = 10, offset = 0, includeEmbedded = false, includeChecked = false,
++        )
++
++        // The NULL row is swept; the sentinel row is not — it was checked.
++        assertEquals(listOf(2L), sweep.map { it.id })
++    }
++
++    @Test fun `a mode switch asks for the checked rows again`() = runTest {
++        dao.insert(row(1L, albumArtPath = ""))
++
++        val sweep = dao.getTracksNeedingDownloadedArt(
++            limit = 10, offset = 0, includeEmbedded = false, includeChecked = true,
++        )
++
++        assertEquals(listOf(1L), sweep.map { it.id })
++    }
++
++    @Test fun `durable addresses never re-enter, embedded ones only for a copy-writing mode`() = runTest {
++        dao.insert(row(1L, albumArtPath = "/data/downloaded_art/cover_abc.jpg"))
++        dao.insert(row(2L, albumArtPath = "embedded:/music/1.flac"))
++        dao.insert(row(3L, albumArtPath = null))
++
++        val withoutEmbedded = dao.getTracksNeedingDownloadedArt(
++            limit = 10, offset = 0, includeEmbedded = false, includeChecked = false,
++        )
++        val forCopyMode = dao.getTracksNeedingDownloadedArt(
++            limit = 10, offset = 0, includeEmbedded = true, includeChecked = false,
++        )
++
++        // A durable copy is already the shape every mode wants; an
++        // "embedded:" row re-enters only when the mode in force writes
++        // copies and must re-derive it.
++        assertEquals(listOf(3L), withoutEmbedded.map { it.id })
++        assertEquals(listOf(2L, 3L), forCopyMode.map { it.id })
++    }
++
++    @Test fun `the missing-covers count is the rows without a working address`() = runTest {
++        dao.insert(row(1L, albumArtPath = null))
++        dao.insert(row(2L, albumArtPath = ""))
++        dao.insert(row(3L, albumArtPath = "/data/downloaded_art/cover_abc.jpg"))
++        dao.insert(row(4L, albumArtPath = "embedded:/music/4.flac"))
++        dao.insert(row(5L, albumArtPath = null).copy(isDownloaded = false))
++
++        // NULL and the sentinel count — the sweep drains exactly them.
++        // A durable copy, an embedded picture, and a row that is not a
++        // download any more do not.
++        assertEquals(2, dao.countTracksMissingCoverAddress())
++    }
++
++    @Test fun `the fallback answers the row's remote URL, and null without one`() = runTest {
++        dao.insert(row(1L, albumArtPath = "embedded:/music/1.flac", albumArtUrl = "https://i.scdn.co/image/1.jpg"))
++        dao.insert(row(2L, albumArtPath = "embedded:/music/2.flac"))
++
++        assertEquals(
++            "https://i.scdn.co/image/1.jpg",
++            dao.remoteArtUrlForAlbumArtPath("embedded:/music/1.flac"),
++        )
++        assertNull(dao.remoteArtUrlForAlbumArtPath("embedded:/music/2.flac"))
++        // An address no row carries answers null, not another row's URL.
++        assertNull(dao.remoteArtUrlForAlbumArtPath("embedded:/music/gone.flac"))
++    }
++
++    @Test fun `clearing a row's address puts it back in the sweep`() = runTest {
++        dao.insert(row(1L, albumArtPath = "embedded:/music/1.flac"))
++        assertEquals(0, dao.countTracksMissingCoverAddress())
++
++        dao.clearAlbumArtPathForTrack(1L)
++
++        val cleared = dao.getById(1L)
++        assertTrue(cleared != null)
++        assertNull(cleared?.albumArtPath)
++        assertEquals(1, dao.countTracksMissingCoverAddress())
++        val sweep = dao.getTracksNeedingDownloadedArt(
++            limit = 10, offset = 0, includeEmbedded = false, includeChecked = false,
++        )
++        assertFalse(sweep.none { it.id == 1L })
++    }
++}
+diff --git a/core/media/src/main/kotlin/com/stash/core/media/PlayerRepositoryImpl.kt b/core/media/src/main/kotlin/com/stash/core/media/PlayerRepositoryImpl.kt
+index 1db183d..c5e2e71 100644
+--- a/core/media/src/main/kotlin/com/stash/core/media/PlayerRepositoryImpl.kt
++++ b/core/media/src/main/kotlin/com/stash/core/media/PlayerRepositoryImpl.kt
+@@ -3667,11 +3667,18 @@ class PlayerRepositoryImpl @Inject constructor(
+                             .setAlbumTitle(track.album)
+                             .setArtworkUri(
+                                 // A blank album_art_path is the downloaded-art
+-                                // backfill's "" sentinel (#928), not an address, and an
++                                // backfill's "" sentinel (#928), not an address. An
+                                 // "embedded:" one is a picture inside the row's own audio
+-                                // file, which the system's loader cannot read: fall
+-                                // through to the URL, as a null would.
+-                                (track.albumArtPath?.takeIf { it.isNotBlank() && !EmbeddedArtSource.isEmbedded(it) } ?: track.albumArtUrl)?.let { Uri.parse(it) }
++                                // file, which no system loader can open — it goes to the
++                                // system through the app's read-only EmbeddedArtProvider,
++                                // which serves those bytes to any ContentResolver client.
++                                track.albumArtPath?.takeIf { it.isNotBlank() }?.let { path ->
++                                    if (EmbeddedArtSource.isEmbedded(path)) {
++                                        Uri.parse(EmbeddedArtSource.systemArtUriFor(track.id))
++                                    } else {
++                                        Uri.parse(path)
++                                    }
++                                } ?: track.albumArtUrl?.let { Uri.parse(it) }
+                             )
+                             .setExtras(Bundle().apply {
+                                 putLong(EXTRA_TRACK_ID, track.id)
+@@ -3755,10 +3762,18 @@ class PlayerRepositoryImpl @Inject constructor(
+             betterArt
+         } else {
+             // Blank album_art_path is the downloaded-art backfill's ""
+-            // sentinel (#928), not an address, and an "embedded:" one is a
+-            // picture inside the row's own audio file, which the system's
+-            // loader cannot read: the URL is the art then, or null.
+-            track.albumArtPath?.takeIf { it.isNotBlank() && !EmbeddedArtSource.isEmbedded(it) } ?: currentArt
++            // sentinel (#928), not an address. An "embedded:" one is a
++            // picture inside the row's own audio file, which no system
++            // loader can open: the streaming path now serves it through the
++            // app's read-only EmbeddedArtProvider too, the same rule the
++            // session builders follow — one artwork rule across the surfaces.
++            track.albumArtPath?.takeIf { it.isNotBlank() }?.let { path ->
++                if (EmbeddedArtSource.isEmbedded(path)) {
++                    EmbeddedArtSource.systemArtUriFor(track.id)
++                } else {
++                    path
++                }
++            } ?: currentArt
+         }
+ 
+         return StreamRoutingResult.Item(
+@@ -5125,7 +5140,17 @@ class PlayerRepositoryImpl @Inject constructor(
+             .setArtist(artist)
+             .setAlbumTitle(album)
+             .setArtworkUri(
+-                (albumArtPath ?: albumArtUrl)?.toUri()
++                // The mapper already neutralised the "" sentinel; an
++                // "embedded:" address reaches the system through the app's
++                // read-only EmbeddedArtProvider instead — no system loader
++                // can open it as-is.
++                albumArtPath?.let { path ->
++                    if (EmbeddedArtSource.isEmbedded(path)) {
++                        Uri.parse(EmbeddedArtSource.systemArtUriFor(id))
++                    } else {
++                        path.toUri()
++                    }
++                } ?: albumArtUrl?.toUri()
+             )
+             .setExtras(Bundle().apply {
+                 putLong(EXTRA_TRACK_ID, id)
+diff --git a/core/media/src/main/kotlin/com/stash/core/media/service/AutoBrowse.kt b/core/media/src/main/kotlin/com/stash/core/media/service/AutoBrowse.kt
+index a2ebb92..982f787 100644
+--- a/core/media/src/main/kotlin/com/stash/core/media/service/AutoBrowse.kt
++++ b/core/media/src/main/kotlin/com/stash/core/media/service/AutoBrowse.kt
+@@ -158,10 +158,17 @@ internal fun TrackEntity.toAutoMediaItem(
+                 .setArtworkUri(
+                     (if (tileArt) autoTileArtUri(albumArtUrl) else albumArtUrl?.toUri())
+                         // Blank album_art_path is the downloaded-art backfill's
+-                        // "" sentinel (#928), not an address; an "embedded:" one
+-                        // is a picture inside the row's own audio file, which the
+-                        // system's loader cannot read either.
+-                        ?: albumArtPath?.takeIf { it.isNotBlank() && !EmbeddedArtSource.isEmbedded(it) }?.toUri(),
++                        // "" sentinel (#928), not an address. An "embedded:" one
++                        // is a picture inside the row's own audio file, which no
++                        // system loader can open — the app's read-only
++                        // EmbeddedArtProvider serves it instead.
++                        ?: albumArtPath?.takeIf { it.isNotBlank() }?.let { path ->
++                            if (EmbeddedArtSource.isEmbedded(path)) {
++                                Uri.parse(EmbeddedArtSource.systemArtUriFor(id))
++                            } else {
++                                path.toUri()
++                            }
++                        },
+                 )
+                 .setIsPlayable(true)
+                 .setIsBrowsable(false)
+diff --git a/data/download/src/test/kotlin/com/stash/data/download/files/DownloadedCoverCleanupManagerTest.kt b/data/download/src/test/kotlin/com/stash/data/download/files/DownloadedCoverCleanupManagerTest.kt
+index 93f70aa..4e25bb5 100644
+--- a/data/download/src/test/kotlin/com/stash/data/download/files/DownloadedCoverCleanupManagerTest.kt
++++ b/data/download/src/test/kotlin/com/stash/data/download/files/DownloadedCoverCleanupManagerTest.kt
+@@ -257,6 +257,47 @@ class DownloadedCoverCleanupManagerTest {
+         assertThat(done.filesDeleted).isEqualTo(1)
+         assertThat(done.bytesFreed).isEqualTo(50L)
+     }
++
++    @Test
++    fun `a delete that fails is counted, not swallowed, and the file stays`() = runBlocking {
++        // No row points into the store — the deletes fail on their own: the
++        // directory went read-only (a synced or locked folder, a volume the
++        // system holds). The run must still finish, still say true, and its
++        // ending must say what stayed instead of reporting a clean sweep.
++        val first = cover("cover_aaa.jpg")
++        val second = cover("cover_bbb.jpg", bytes = 150)
++        coEvery { trackDao.distinctAlbumArtPaths() } returnsMany listOf(
++            listOf(first.absolutePath, second.absolutePath),
++            emptyList(),
++        )
++        coEvery { trackDao.clearAlbumArtPath(any()) } returns Unit
++        check(storeDir.setWritable(false, false)) { "could not make the store read-only" }
++
++        val completed = try {
++            manager().runOnce()
++        } finally {
++            // Give TemporaryFolder's cleanup its write bit back.
++            storeDir.setWritable(true, true)
++        }
++
++        assertThat(completed).isTrue()
++        // Both files are still there — the space was NOT freed — and the
++        // rows were still cleared first, so no song points at a missing file.
++        assertThat(first.exists()).isTrue()
++        assertThat(second.exists()).isTrue()
++        val done = lastDone()
++        assertThat(done.filesDeleted).isEqualTo(0)
++        assertThat(done.filesKept).isEqualTo(2)
++        assertThat(done.bytesFreed).isEqualTo(0L)
++        // The walk the screens watch still lands: every file processed,
++        // the ending honest about what stayed.
++        assertThat(stateStore.recorded).containsExactly(
++            CoverCleanupState.Running(processed = 0, total = 0),
++            CoverCleanupState.Running(processed = 1, total = 2),
++            CoverCleanupState.Running(processed = 2, total = 2),
++            CoverCleanupState.Done(filesDeleted = 0, bytesFreed = 0L, filesKept = 2),
++        ).inOrder()
++    }
+ }
+ 
+ /**
+diff --git a/feature/settings/src/main/kotlin/com/stash/feature/settings/libraryhealth/LibraryHealthScreen.kt b/feature/settings/src/main/kotlin/com/stash/feature/settings/libraryhealth/LibraryHealthScreen.kt
+index 6728083..f0355c4 100644
+--- a/feature/settings/src/main/kotlin/com/stash/feature/settings/libraryhealth/LibraryHealthScreen.kt
++++ b/feature/settings/src/main/kotlin/com/stash/feature/settings/libraryhealth/LibraryHealthScreen.kt
+@@ -67,6 +67,7 @@ fun LibraryHealthScreen(
+     flacViewModel: FlacUpgradeViewModel = hiltViewModel(),
+     duplicatesViewModel: PossibleDuplicatesViewModel = hiltViewModel(),
+     cleanupViewModel: CoverCleanupViewModel = hiltViewModel(),
++    missingCoversViewModel: MissingCoversViewModel = hiltViewModel(),
+ ) {
+     val state by viewModel.state.collectAsStateWithLifecycle()
+     val duplicates by duplicatesViewModel.state.collectAsStateWithLifecycle()
+@@ -79,6 +80,8 @@ fun LibraryHealthScreen(
+     val flacState by flacViewModel.state.collectAsStateWithLifecycle()
+     val cleanupState by cleanupViewModel.state.collectAsStateWithLifecycle()
+     val cleanupMode by cleanupViewModel.mode.collectAsStateWithLifecycle()
++    val missingCovers by missingCoversViewModel.missing.collectAsStateWithLifecycle()
++    val missingCoversStart by missingCoversViewModel.startCount.collectAsStateWithLifecycle()
+ 
+     Column(
+         modifier = Modifier
+@@ -161,6 +164,12 @@ fun LibraryHealthScreen(
+             onStart = cleanupViewModel::startCleanup,
+         )
+ 
++        MissingCoversSection(
++            missing = missingCovers,
++            startCount = missingCoversStart,
++            onDownload = missingCoversViewModel::downloadMissing,
++        )
++
+         Spacer(Modifier.height(40.dp))
+     }
+ }
+@@ -791,7 +800,8 @@ private fun CoverCleanupSection(
+                     val total = state.total.coerceAtLeast(1)
+                     Text(
+                         text = stringResource(
+-                            R.string.settings_library_health_cleanup_progress,
++                            R.string.settings_library_health_cleanup_progress_pct,
++                            state.processed * 100 / total,
+                             state.processed,
+                             total,
+                         ),
+@@ -857,6 +867,64 @@ private fun CoverCleanupOffer(mode: AlbumCoverStorageMode, onStart: () -> Unit)
+     }
+ }
+ 
++/**
++ * The "Download missing covers" row (#928): downloaded songs whose row still
++ * has no cover address that works without internet. The count is both the
++ * offer and the run's live progress — a press starts the cover sweep and the
++ * polled count goes down as the sweep stamps each row.
++ */
++@Composable
++private fun MissingCoversSection(
++    missing: Int,
++    startCount: Int,
++    onDownload: () -> Unit,
++) {
++    if (missing <= 0) return
++    SectionHeader(title = stringResource(R.string.settings_library_health_missing_covers_header))
++    GlassCard {
++        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
++            val running = startCount > 0 && missing < startCount
++            if (running) {
++                val downloaded = startCount - missing
++                Text(
++                    text = stringResource(
++                        R.string.settings_library_health_missing_covers_progress,
++                        downloaded * 100 / startCount,
++                        downloaded,
++                        startCount,
++                    ),
++                    style = MaterialTheme.typography.bodyMedium,
++                    color = MaterialTheme.colorScheme.onSurface,
++                )
++                Spacer(Modifier.height(8.dp))
++                LinearProgressIndicator(
++                    progress = { downloaded.toFloat() / startCount.toFloat() },
++                    modifier = Modifier.fillMaxWidth(),
++                )
++            } else {
++                Text(
++                    text = stringResource(R.string.settings_library_health_missing_covers_title),
++                    style = MaterialTheme.typography.bodyMedium,
++                    color = MaterialTheme.colorScheme.onSurface,
++                )
++                Spacer(Modifier.height(4.dp))
++                Text(
++                    text = stringResource(
++                        R.string.settings_library_health_missing_covers_desc,
++                        missing,
++                    ),
++                    style = MaterialTheme.typography.bodySmall,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                )
++                Spacer(Modifier.height(12.dp))
++                Button(onClick = onDownload) {
++                    Text(stringResource(R.string.settings_library_health_missing_covers_button))
++                }
++            }
++        }
++    }
++}
++
+ /** 1.2 MB / 340 KB / 512 B — the same shape the storage rows use. */
+ private fun humanizeBytes(bytes: Long): String = when {
+     bytes >= 1024L * 1024 -> "%.1f MB".format(bytes / (1024f * 1024f))
+diff --git a/feature/settings/src/main/kotlin/com/stash/feature/settings/libraryhealth/MissingCoversViewModel.kt b/feature/settings/src/main/kotlin/com/stash/feature/settings/libraryhealth/MissingCoversViewModel.kt
+new file mode 100644
+index 0000000..50d73e2
+--- /dev/null
++++ b/feature/settings/src/main/kotlin/com/stash/feature/settings/libraryhealth/MissingCoversViewModel.kt
+@@ -0,0 +1,60 @@
++package com.stash.feature.settings.libraryhealth
++
++import androidx.lifecycle.ViewModel
++import androidx.lifecycle.viewModelScope
++import com.stash.core.data.db.dao.TrackDao
++import com.stash.data.download.backfill.DownloadedArtBackfillScheduler
++import dagger.hilt.android.lifecycle.HiltViewModel
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.SharingStarted
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.flow
++import kotlinx.coroutines.flow.stateIn
++import javax.inject.Inject
++
++/**
++ * Library Health's "Missing offline covers" row (#928): downloaded songs
++ * whose row still has no cover address that works without internet — the
++ * set [TrackDao.countTracksMissingCoverAddress] counts, the same set
++ * [com.stash.data.download.backfill.DownloadedArtBackfillWorker] sweeps.
++ *
++ * The count is polled while the screen shows it, so the same number is the
++ * button's "how many songs" and the run's live progress: a download press
++ * starts the sweep ([DownloadedArtBackfillScheduler.requestBackfillNow]) and
++ * the count goes down as the sweep stamps each row, against the count the
++ * press started from.
++ *
++ * One COUNT query per poll (4 s) — indexed by `is_downloaded`, a full sweep
++ * of the count over tens of thousands of rows costs milliseconds and only
++ * runs while this screen is on.
++ */
++@HiltViewModel
++class MissingCoversViewModel @Inject constructor(
++    private val trackDao: TrackDao,
++    private val backfillScheduler: DownloadedArtBackfillScheduler,
++) : ViewModel() {
++
++    /** Downloaded rows with no working cover address; 0 hides the row. */
++    val missing: StateFlow<Int> = flow {
++        while (true) {
++            emit(runCatching { trackDao.countTracksMissingCoverAddress() }.getOrDefault(0))
++            delay(4_000)
++        }
++    }.stateIn(
++        scope = viewModelScope,
++        started = SharingStarted.WhileSubscribed(5_000),
++        initialValue = 0,
++    )
++
++    /** The count a download press started from; the run's progress denominator. */
++    private val _startCount = MutableStateFlow(0)
++    val startCount: StateFlow<Int> = _startCount.asStateFlow()
++
++    /** Starts the cover sweep now; the polled count is its live progress. */
++    fun downloadMissing() {
++        _startCount.value = missing.value
++        backfillScheduler.requestBackfillNow()
++    }
++}
+diff --git a/feature/settings/src/main/res/values/strings_missing_covers.xml b/feature/settings/src/main/res/values/strings_missing_covers.xml
+new file mode 100644
+index 0000000..ff461cf
+--- /dev/null
++++ b/feature/settings/src/main/res/values/strings_missing_covers.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    The offline-cover strings Library Health shows (#928): the "Download
++    missing covers" row and the cleanup's percent progress. Their own file
++    so the row's arrival is one addition rather than an edit through the
++    big shared file — the English is what every locale falls back to until
++    Weblate picks them up.
++-->
++<resources>
++    <string name="settings_library_health_missing_covers_header">Offline cover download</string>
++    <string name="settings_library_health_missing_covers_title">Missing offline covers</string>
++    <string name="settings_library_health_missing_covers_desc">%1$d downloaded songs show no cover without internet. Downloading gives each one a cover that works offline.</string>
++    <string name="settings_library_health_missing_covers_button">Download missing covers</string>
++    <string name="settings_library_health_missing_covers_progress">Downloading covers… %1$d%% (%2$d / %3$d)</string>
++    <string name="settings_library_health_cleanup_progress_pct">Cleaning up… %1$d%% (%2$d / %3$d covers)</string>
++</resources>

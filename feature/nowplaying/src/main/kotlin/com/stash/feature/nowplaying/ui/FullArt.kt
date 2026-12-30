@@ -80,6 +80,7 @@ import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.toBitmap
+import com.stash.core.ui.caratulas.LocalCaratulasSongFadeMs
 import com.stash.core.ui.theme.LocalIsDarkTheme
 import com.stash.core.ui.theme.LocalStashColors
 import com.stash.core.ui.theme.StashDarkColorScheme
@@ -226,7 +227,7 @@ internal class FullArtState {
     /** The last tick found nothing moving: the loop rested, so this tick comes a still tick later. */
     private var resting = false
 
-    /** [pending] is a new song's front, or this song's new cover: it fades in over [SONG_FADE_MS]. */
+    /** [pending] is a new song's front, or this song's new cover: it fades in over [songFadeMs]. */
     private var pendingIsNewSong = false
 
     /** Set from the layer on each composition: the song [pages] are of. */
@@ -234,6 +235,16 @@ internal class FullArtState {
 
     /** The song the page on screen was put there for: until [newSong], [pages] can be the next song's already. */
     private var songShown: Any? = null
+
+    /**
+     * A new song's front fades in over this many ms — the cover hand-over's own fixed duration,
+     * passed in live by the screen (the hand-over's own 1.5 s, decoupled from any audio blend),
+     * so the fullscreen art keeps the same beat as the mini player and the big art instead of its
+     * own shorter, out-of-step one. The [SONG_FADE_MS] intrinsic default stands when the
+     * hand-over is off.
+     */
+    internal var songFadeMs = SONG_FADE_MS
+        private set
 
     /** Wakes a still frame loop ([awaitWake]) at once: a page is pending, or one just loaded. */
     private val wakeups = Channel<Unit>(Channel.CONFLATED)
@@ -288,9 +299,10 @@ internal class FullArtState {
         reported = -1
     }
 
-    /** A new song: its front, faded to over the page the last one ended on. */
-    fun newSong(now: Long) {
+    /** A new song: its front, faded to over the page the last one ended on, over [fadeMs]. */
+    fun newSong(now: Long, fadeMs: Long = SONG_FADE_MS) {
         songShown = song
+        songFadeMs = fadeMs.coerceAtLeast(0L)
         songMs = 0L
         settleUntilMs = now + NEW_SONG_SETTLE_MS
         offset = 0
@@ -385,7 +397,7 @@ internal class FullArtState {
         val next = pending
         if (next != null && next.key in loaded) {
             pending = null
-            val fade = if (pendingIsNewSong) SONG_FADE_MS else PAGE_FADE_MS
+            val fade = if (pendingIsNewSong) songFadeMs else PAGE_FADE_MS
             pendingIsNewSong = false
             val current = shown.lastOrNull()
             if (current == null || current.page.key != next.key) {
@@ -523,6 +535,8 @@ internal fun FullArtLayer(
     zoom: Float,
     panDpPerS: Float,
     solidBlend: Boolean,
+    /** A new song's front fades in over this — null (the default) reads [LocalCaratulasSongFadeMs], provided at the app's root with the hand-over's resolved duration. */
+    songFadeMs: Long? = null,
     modifier: Modifier = Modifier,
     topText: Boolean = false,
 ) {
@@ -584,12 +598,16 @@ internal fun FullArtLayer(
             state.open(now, currentPosition(), currentStart)
         }
     }
-    // Another song: its album's front.
+    // The fullscreen art's new-song fade: the caller's own, or the app-root local's — the
+    // hand-over's resolved duration (the same beat the mini player and the big art keep) while
+    // it plays, and the art's own intrinsic 300 ms crossfade when it does not.
+    val songFade = songFadeMs ?: LocalCaratulasSongFadeMs.current
+    // Another song: its album's front, over the hand-over's own duration.
     var lastTrack by remember { mutableStateOf(trackKey) }
-    LaunchedEffect(trackKey) {
+    LaunchedEffect(trackKey, songFade) {
         if (trackKey != lastTrack) {
             lastTrack = trackKey
-            state.newSong(withFrameMillis { it })
+            state.newSong(withFrameMillis { it }, songFade)
         }
     }
     // The frame loop: while it's out and in sight. It ticks every frame only while the art moves

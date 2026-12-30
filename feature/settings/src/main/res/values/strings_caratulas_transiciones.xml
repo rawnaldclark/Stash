@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings > Appearance > Album covers: the cover transition's global picker (rama
+         `transiciones`). Its timing is resolved by the sync — 2/3 of the crossfade's, or the
+         2 s default without it — and the early hand-over centres it on the blend's midpoint
+         (punto 1); no note under the rows spells it out any more. The sheet's top bar carries
+         the session's Undo (punto 3): gray until a different pick, the theme's red once one
+         lands, gray again after it brings the entry state back — memory only, nothing cached.
+         Fundido is the initial default. English only: every other language is translated
+         externally (Weblate) from this base. -->
+    <string name="settings_caratulas_transition_title">Cover transition</string>
+    <string name="settings_caratulas_transition_subtitle">One global transition for every surface</string>
+    <string name="settings_caratulas_transition_sheet_title">Cover transition</string>
+    <string name="settings_caratulas_transition_current">Current</string>
+    <string name="settings_caratulas_undo_title">Undo</string>
+</resources>

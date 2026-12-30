@@ -166,6 +166,8 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_theme_section), SettingsPage.APPEARANCE, listOf("dark mode", "light mode", "night", "system"), key = SettingsKey.THEME),
         SettingsSearchEntry(s(R.string.settings_amoled_title), SettingsPage.APPEARANCE, listOf("oled", "black", "dark"), key = SettingsKey.AMOLED),
         SettingsSearchEntry(s(R.string.settings_album_colours_title), SettingsPage.APPEARANCE, listOf("colour", "color", "accent", "neutral", "dynamic", "album"), key = SettingsKey.ALBUM_COLOURS),
+        // The carátulas section: the cover hand-over's two master switches, following the crossfade.
+        SettingsSearchEntry(s(R.string.settings_caratulas_section), SettingsPage.APPEARANCE, listOf("cover", "artwork", "album art", "crossfade", "fade", "hand over", "widgets", "notification"), key = SettingsKey.CARATULAS),
         SettingsSearchEntry(s(R.string.settings_home_layout_section), SettingsPage.HOME_LAYOUT, listOf("sections", "order", "made for you", "radios", "community", "moods", "decades", "your listening"), key = SettingsKey.HOME_LAYOUT),
         SettingsSearchEntry(s(R.string.settings_home_show_liked_title), SettingsPage.HOME_LAYOUT, key = SettingsKey.HOME_SHOW_LIKED),
         SettingsSearchEntry(s(R.string.settings_mix_rotation_title), SettingsPage.HOME_LAYOUT, listOf("rotate", "rotation", "shuffle", "made for you", "mood", "decades", "mixes"), key = SettingsKey.MIX_ROTATION),
