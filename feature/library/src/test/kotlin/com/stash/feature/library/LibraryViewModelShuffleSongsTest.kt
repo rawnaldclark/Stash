@@ -169,7 +169,8 @@ class LibraryViewModelShuffleSongsTest {
         val listening = backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { vm.userMessages.collect { said += it } }
         vm.shuffleSongs(state)
         advanceUntilIdle()
-        runCurrent() // the listener is a background job, which advanceUntilIdle alone may leave waiting
+        // advanceUntilIdle can stop with only background work left, and the listener is that.
+        runCurrent()
         listening.cancel()
         return said
     }
