@@ -242,6 +242,38 @@ class PlayerRepositoryBusyFallbackStallTest {
         assertLeftAlone()
     }
 
+    /** The listener drags to another place in the song playing: the player says so, then loads from there. */
+    private fun seeks() {
+        val here = Player.PositionInfo(null, 0, slots[0], null, 0, 20_000L, 20_000L, -1, -1)
+        val there = Player.PositionInfo(null, 0, slots[0], null, 0, stalledAtMs, stalledAtMs, -1, -1)
+        repo.playerListener.onPositionDiscontinuity(here, there, Player.DISCONTINUITY_REASON_SEEK)
+        repo.playerListener.onPlaybackStateChanged(Player.STATE_BUFFERING)
+    }
+
+    @Test
+    fun `loading from where the listener dragged to is not a stall - the same stream goes on from there`() {
+        slots += placeholderSlot(song)
+        cache.put(song.id, busyFallback(busyOverMs))
+        repo.playerListener.onPlaybackStateChanged(Player.STATE_READY)
+
+        seeks()
+
+        assertLeftAlone()
+        assertThat(cache.get(song.id)).isNotNull()
+    }
+
+    @Test
+    fun `once it has played from there, a stall counts again`() {
+        slots += placeholderSlot(song)
+        cache.put(song.id, busyFallback(busyOverMs))
+        repo.playerListener.onPlaybackStateChanged(Player.STATE_READY)
+        seeks()
+
+        playsThenStalls()
+
+        assertResolvedAgainFromWhereItWas()
+    }
+
     @Test
     fun `a stall on a stream that is not a busy fallback is left alone`() {
         slots += placeholderSlot(song)

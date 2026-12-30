@@ -1,6 +1,7 @@
 package com.stash.data.download.lossless.addon
 
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.stash.addons.contract.AddonKind
 import com.stash.addons.contract.Manifest
 import com.stash.addons.contract.SearchResponse
@@ -110,9 +111,31 @@ class MornyeKeepTest {
         }
     }
 
-    private val ffmpeg = object : FFmpegBridge {
-        override suspend fun runWithStderrCapture(args: List<String>): String = ""
+    /** The start of a FLAC file: the marker, then a STREAMINFO block saying [rate], [bits] and [samples]. */
+    private fun flac(rate: Int, bits: Int, samples: Long): ByteArray {
+        val head = java.nio.ByteBuffer.allocate(42)
+        head.put("fLaC".toByteArray()).put(byteArrayOf(0x80.toByte(), 0, 0, 34)).putShort(4096).putShort(4096).put(ByteArray(6))
+        head.putLong((rate.toLong() shl 44) or (1L shl 41) or ((bits - 1).toLong() shl 36) or samples)
+        return head.array()
     }
+
+    /** The start of an MP4 file. */
+    private val mp4 = byteArrayOf(0, 0, 0, 32) + "ftypM4A ".toByteArray() + ByteArray(20)
+
+    /** Stands in for ffmpeg: writes [out] where it is told to (null: fails, having written something), and keeps what it was asked. */
+    private class Ffmpeg : FFmpegBridge {
+        val asked = CopyOnWriteArrayList<List<String>>()
+        var out: ByteArray? = null
+        override suspend fun runWithStderrCapture(args: List<String>): String {
+            asked += args
+            assertThat(File(args[args.indexOf("-i") + 1]).exists()).isTrue()
+            File(args.last()).writeBytes(out ?: "half".toByteArray())
+            if (out == null) throw java.io.IOException("ffmpeg exited with code 183")
+            return ""
+        }
+    }
+
+    private val ffmpeg = Ffmpeg()
 
     private val dao = FakeAddonRefDao()
 
@@ -149,6 +172,61 @@ class MornyeKeepTest {
         val result = downloaderFor(transport).download(keepSource(), dest)
         assertThat(result.exceptionOrNull()).isInstanceOf(LosslessUrlDownloader.NotTheStatedFormatException::class.java)
         assertThat(dest.exists()).isFalse()
+    }
+
+    @Test fun `a FLAC that came inside an MP4 is copied out into the FLAC file the library keeps`() = runBlocking<Unit> {
+        ffmpeg.out = flac(44_100, 16, samples = 0) // Tidal's does not always say how many samples there are
+        val transport = Transport { to, _ -> to.writeBytes(mp4); KeptSong(to, "flac", bitDepth = 16, sampleRate = 44_100, durationMs = 301_000) }
+        val dest = dest()
+        val source = keepSource()
+        assertThat(downloaderFor(transport).download(source, dest).isSuccess).isTrue()
+        assertThat(dest.readBytes()).isEqualTo(ffmpeg.out)
+        // Copied, not packed again; and the MP4 it came in is gone.
+        assertThat(ffmpeg.asked.single()).containsAtLeast("-c:a", "copy").inOrder()
+        assertThat(dest.parentFile!!.list()!!.toList()).containsExactly(dest.name)
+        assertThat(source.mornyeKeep!!.kept.get()!!.file).isEqualTo(dest)
+    }
+
+    @Test fun `an ALAC is made into a FLAC of the same rate and depth`() = runBlocking<Unit> {
+        ffmpeg.out = flac(96_000, 24, samples = 301L * 96_000)
+        val transport = Transport { to, _ -> to.writeBytes(mp4); KeptSong(to, "alac", bitDepth = 24, sampleRate = 96_000, durationMs = 301_000) }
+        val dest = dest()
+        assertThat(downloaderFor(transport).download(keepSource(), dest).isSuccess).isTrue()
+        assertThat(dest.readBytes()).isEqualTo(ffmpeg.out)
+        val args = ffmpeg.asked.single()
+        assertThat(args).containsAtLeast("-c:a", "flac").inOrder()
+        // A packet it cannot read stops it, and it is told nothing that would change the sound.
+        assertThat(args).contains("-xerror")
+        assertThat(args.intersect(setOf("-ar", "-sample_fmt", "-af", "-t"))).isEmpty()
+    }
+
+    @Test fun `a song that does not come out as it was is not kept`() = runBlocking<Unit> {
+        val whole = 301L * 96_000
+        val wrong = listOf<Pair<String, ByteArray?>>(
+            "another rate" to flac(48_000, 24, whole / 2),
+            "another depth" to flac(96_000, 16, whole),
+            "an end missing" to flac(96_000, 24, whole / 2),
+            "not a flac" to "OggS-something-else-altogether".toByteArray(),
+            "ffmpeg failed" to null,
+        )
+        for ((what, out) in wrong) {
+            ffmpeg.out = out
+            val transport = Transport { to, _ -> to.writeBytes(mp4); KeptSong(to, "alac", bitDepth = 24, sampleRate = 96_000, durationMs = 301_000) }
+            val dest = dest()
+            val source = keepSource()
+            val result = downloaderFor(transport).download(source, dest)
+            assertWithMessage(what).that(result.exceptionOrNull()).isInstanceOf(LosslessUrlDownloader.MornyeKeepFailed::class.java)
+            assertWithMessage(what).that(dest.parentFile!!.list()!!.toList()).isEmpty()
+            assertWithMessage(what).that(source.mornyeKeep!!.kept.get()).isNull()
+        }
+        // Nothing was said of the song: it may be asked for again.
+        assertThat(dao.rows).isEmpty()
+    }
+
+    @Test fun `a plain FLAC is left as it came, with no ffmpeg`() = runBlocking<Unit> {
+        val transport = Transport { to, _ -> to.writeBytes(flac(44_100, 16, 1)); KeptSong(to, "flac", bitDepth = 16, sampleRate = 44_100) }
+        assertThat(downloaderFor(transport).download(keepSource(), dest()).isSuccess).isTrue()
+        assertThat(ffmpeg.asked).isEmpty()
     }
 
     @Test fun `a keep that fails is a failed download that leaves no file, so the next source is tried`() = runBlocking<Unit> {

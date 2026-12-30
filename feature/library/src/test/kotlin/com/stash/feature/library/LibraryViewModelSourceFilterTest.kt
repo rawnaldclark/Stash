@@ -29,7 +29,8 @@ import org.mockito.kotlin.verify
 
 /**
  * NON_FLAC source filter — the batch-upgrade worklist (spec 2026-07-22 §3) — plus the
- * Downloaded / Online filters and the Songs-tap queue following the Stream-only switch.
+ * Downloaded / Online filters, the FLAC filter's sample rates, and the Songs-tap queue following
+ * the Stream-only switch.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LibraryViewModelSourceFilterTest {
@@ -52,6 +53,87 @@ class LibraryViewModelSourceFilterTest {
         val state = vm.uiState.first { !it.isLoading && it.sourceFilter == SourceFilter.NON_FLAC }
 
         assertThat(state.tracks.map { it.id }).containsExactly(1L)
+    }
+
+    // ── FLAC, one sample rate ─────────────────────────────────────────────
+
+    private fun flac(id: Long, rateHz: Int?, bits: Int? = 24, format: String = "flac", downloaded: Boolean = true) =
+        Track(
+            id = id, title = "T$id", artist = "X", isDownloaded = downloaded, fileFormat = format,
+            sampleRateHz = rateHz, bitsPerSample = bits,
+        )
+
+    private val everyRate = listOf(
+        flac(10L, 192_000), flac(11L, 44_100, bits = 16), flac(12L, 96_000), flac(13L, 48_000),
+        // Not read yet, and a file that gave nonsense: both are "unknown".
+        flac(14L, null, bits = null), flac(15L, 0),
+        // 24-bit at a CD's rate goes by its rate; so does any other lossless file.
+        flac(16L, 44_100), flac(17L, 96_000, format = "ALAC"),
+        // Neither is a FLAC on the phone.
+        flac(18L, 48_000, format = "opus"), flac(19L, 88_200, downloaded = false),
+    )
+
+    @Test fun flac_offers_the_rates_the_library_has_lowest_first_and_unknown_last() = runTest {
+        val vm = buildVm(musicRepoMock(everyRate))
+        vm.setSourceFilter(SourceFilter.FLAC)
+
+        val state = vm.uiState.first { !it.isLoading && it.sourceFilter == SourceFilter.FLAC }
+
+        assertThat(state.flacRates).containsExactly(44_100, 48_000, 96_000, 192_000, UNKNOWN_FLAC_RATE).inOrder()
+        assertThat(state.flacRate).isNull()
+        assertThat(state.tracks.map { it.id }).containsExactly(10L, 11L, 12L, 13L, 14L, 15L, 16L, 17L)
+    }
+
+    @Test fun a_picked_rate_keeps_only_its_flacs_and_every_rate_stays_on_offer() = runTest {
+        val vm = buildVm(musicRepoMock(everyRate))
+        vm.setFlacRate(96_000)
+
+        val state = vm.uiState.first { !it.isLoading && it.flacRate == 96_000 }
+
+        assertThat(state.sourceFilter).isEqualTo(SourceFilter.FLAC)
+        assertThat(state.tracks.map { it.id }).containsExactly(12L, 17L)
+        assertThat(state.flacRates).hasSize(5)
+    }
+
+    @Test fun every_flac_is_under_one_of_the_rates() = runTest {
+        val vm = buildVm(musicRepoMock(everyRate))
+        vm.setSourceFilter(SourceFilter.FLAC)
+        val all = vm.uiState.first { !it.isLoading && it.sourceFilter == SourceFilter.FLAC }
+
+        val byRate = all.flacRates.flatMap { rate ->
+            vm.setFlacRate(rate)
+            vm.uiState.first { it.flacRate == rate }.tracks.map { it.id }
+        }
+
+        assertThat(byRate).containsExactlyElementsIn(all.tracks.map { it.id })
+    }
+
+    @Test fun leaving_flac_forgets_the_rate() = runTest {
+        val vm = buildVm(musicRepoMock(everyRate))
+        vm.setFlacRate(48_000)
+        vm.setSourceFilter(SourceFilter.ALL)
+        val all = vm.uiState.first { !it.isLoading && it.sourceFilter == SourceFilter.ALL }
+        assertThat(all.flacRates).isEmpty()
+
+        vm.setSourceFilter(SourceFilter.FLAC)
+        val flac = vm.uiState.first { it.sourceFilter == SourceFilter.FLAC }
+        assertThat(flac.flacRate).isNull()
+        assertThat(flac.tracks).hasSize(8)
+    }
+
+    @Test fun the_saved_rate_comes_back_with_the_flac_filter() = runTest {
+        val vm = buildVm(musicRepoMock(everyRate), savedFilter = SourceFilter.FLAC, savedFlacRate = 192_000)
+
+        val state = vm.uiState.first { !it.isLoading && it.sourceFilter == SourceFilter.FLAC }
+
+        assertThat(state.flacRate).isEqualTo(192_000)
+        assertThat(state.tracks.map { it.id }).containsExactly(10L)
+    }
+
+    @Test fun rates_are_written_the_usual_way() {
+        assertThat(listOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000, 22_050).map(::flacRateLabel)).containsExactly(
+            "44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz", "176.4 kHz", "192 kHz", "22.05 kHz",
+        ).inOrder()
     }
 
     @Test fun downloaded_keeps_only_tracks_on_the_phone() = runTest {
@@ -120,6 +202,8 @@ class LibraryViewModelSourceFilterTest {
     private fun buildVm(
         musicRepository: MusicRepository,
         streaming: Boolean = false,
+        savedFilter: SourceFilter = SourceFilter.ALL,
+        savedFlacRate: Int? = null,
         playerRepository: PlayerRepository = mock { MutableStateFlow(PlayerState()).let { s -> on { playerState } doReturn s; on { shownState } doReturn s } },
     ): LibraryViewModel = LibraryViewModel(
         musicRepository = musicRepository,
@@ -134,7 +218,8 @@ class LibraryViewModelSourceFilterTest {
         flacUpgradeEnqueuer = mock(),
         libraryPreferencesStore = mock {
             onBlocking { getSortOrder() } doReturn SortOrder.RECENT
-            onBlocking { getSourceFilter() } doReturn SourceFilter.ALL
+            onBlocking { getSourceFilter() } doReturn savedFilter
+            onBlocking { getFlacRate() } doReturn savedFlacRate
         },
         libraryDeepLinkController = com.stash.core.data.navigation.LibraryDeepLinkController(),
         artistImageDao = mock { on { observeAll() } doReturn flowOf(emptyList()) },

@@ -121,12 +121,13 @@ class MornyeKeepTransportTest {
 
     private val request = StreamRequest(Tier.HIRES, Tier.LOSSLESS)
 
-    @Test fun `an ALAC option is left out when keeping, so an extension with only ALAC is refused before any download`() = runBlocking<Unit> {
+    @Test fun `an extension with only ALAC is kept from, and the answer says it is ALAC`() = runBlocking<Unit> {
         val alacOnly = """[{"id":"ALAC_16","kind":"lossless","label":"ALAC 16-bit"}]"""
         val (alac, backend) = transport(alacOnly, song())
-        val thrown = runCatching { alac.keep(addonOf(alac), "t1", request, File("x.flac"), KeepLimits()) { _, _ -> } }.exceptionOrNull()
-        assertThat(thrown).isInstanceOf(MornyeKeepRefused::class.java)
-        assertThat(backend.started()).isEmpty()
+        backend.codec = "alac"
+        val kept = alac.keep(addonOf(alac), "t1", request, File(tmp.newFolder(), "k.flac"), KeepLimits()) { _, _ -> }
+        assertThat(kept.codec).isEqualTo("alac")
+        assertThat(backend.started().single()["quality"]!!.jsonPrimitive.content).isEqualTo("ALAC_16")
 
         // With a FLAC option beside it, the FLAC one is asked for.
         val both = """[{"id":"ALAC_24","kind":"lossless","label":"ALAC 24-bit"},{"id":"FLAC_16","kind":"lossless","label":"FLAC 16-bit"}]"""
@@ -135,10 +136,11 @@ class MornyeKeepTransportTest {
         assertThat(mixedBackend.started().single()["quality"]!!.jsonPrimitive.content).isEqualTo("FLAC_16")
     }
 
-    @Test fun `a file that is not a flac is refused before it is moved`() = runBlocking<Unit> {
+    @Test fun `a file that is not lossless is refused before it is moved, whatever the option was called`() = runBlocking<Unit> {
         val file = song()
-        val (transport, backend) = transport(lossless, file)
-        backend.codec = "alac"
+        // Apple Music without a supporter's key answers its lossless option with AAC.
+        val (transport, backend) = transport("""[{"id":"ALAC_16","kind":"lossless","label":"ALAC 16-bit"}]""", file)
+        backend.codec = "aac"
         val thrown = runCatching { transport.keep(addonOf(transport), "t1", request, File(tmp.newFolder(), "k.flac"), KeepLimits()) { _, _ -> } }.exceptionOrNull()
         assertThat(thrown).isInstanceOf(MornyeKeepRefused::class.java)
         assertThat(file.exists()).isTrue()

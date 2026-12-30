@@ -13,6 +13,7 @@ class StreamServiceTest {
         assertThat(StreamService.displayName("tidal")).isEqualTo("Tidal")
         assertThat(StreamService.displayName("jiosaavn")).isEqualTo("JioSaavn")
         assertThat(StreamService.displayName("youtube")).isEqualTo("YouTube")
+        assertThat(StreamService.displayName(com.stash.core.data.library.OwnFiles.ORIGIN)).isEqualTo("Your own file")
     }
 
     @Test fun `no origin or an unknown one names no service`() {

@@ -16,12 +16,16 @@ object StreamService {
     const val JIOSAAVN = "JioSaavn"
     const val YOUTUBE = "YouTube"
 
+    /** "Play my own files first" found the song among the listener's own files. */
+    const val OWN_FILE = "Your own file"
+
     fun displayName(origin: String?): String? = when (origin) {
         // QbdlxStreamResolver's ORIGIN (a private companion), pinned by StreamServiceTest.
         "qbdlx" -> QOBUZ
         TidalStreamResolver.ORIGIN -> TIDAL
         JioSaavnStreamResolver.ORIGIN -> JIOSAAVN
         YouTubeStreamResolver.ORIGIN -> YOUTUBE
+        com.stash.core.data.library.OwnFiles.ORIGIN -> OWN_FILE
         else -> null
     }
 }
