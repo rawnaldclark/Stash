@@ -2386,6 +2386,7 @@ class StashPlaybackService : MediaLibraryService() {
      */
     internal val songLevels: com.stash.core.media.equalizer.SongLevelBook by lazy {
         com.stash.core.media.equalizer.SongLevelBook(
+            log = { android.util.Log.i("SongLevel", it) },
             row = { trackId ->
                 trackDao.getById(trackId)?.let { com.stash.core.media.equalizer.MeasuredLevel(it.loudnessLufs, it.truePeakDbfs) }
             },
