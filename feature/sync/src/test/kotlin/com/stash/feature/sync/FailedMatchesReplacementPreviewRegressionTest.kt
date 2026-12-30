@@ -47,6 +47,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /**
  * Regression coverage for imported issue #5 ("Can't play replacement song").
@@ -57,6 +61,8 @@ import org.junit.Test
  * asynchronous ExoPlayer failures through [PreviewPlayer.playerErrors].
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class FailedMatchesReplacementPreviewRegressionTest {
 
     private val musicRepository: MusicRepository = mockk(relaxed = true)
@@ -154,6 +160,7 @@ class FailedMatchesReplacementPreviewRegressionTest {
             trackIdentityEvents = trackIdentityEvents,
             albumMatchExecutor = albumMatchExecutor,
             ytMusicApi = mockk(relaxed = true),
+            context = RuntimeEnvironment.getApplication(),
         )
     }
 

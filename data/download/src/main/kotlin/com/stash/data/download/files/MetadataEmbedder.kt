@@ -4,10 +4,13 @@ import android.content.Context
 import android.util.Base64
 import android.util.Log
 import com.stash.core.common.AppVersionProvider
+import com.stash.core.data.library.FileWords
+import com.stash.core.data.library.SongEdits
 import com.stash.core.model.Track
 import com.stash.data.download.backfill.TagLookupPass
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -52,9 +55,14 @@ class MetadataEmbedder @Inject constructor(
     private val extraTags: ExtraTagSource = ExtraTagSource.None,
     /** Songs saved without their catalogue lookup because it was busy, for [TagLookupPass] to fill in later. */
     private val owed: OwedTagLookups? = null,
+    /** The songs the listener named: their files are tagged as any other's, and [SongFileWriter] puts their words in after. */
+    private val songEdits: SongEdits? = null,
 ) {
     /** Test seam: asks for the later pass to run (WorkManager). */
     internal var scheduleOwedPass: () -> Unit = { TagLookupPass.schedule(context) }
+
+    /** Test seam: asks for the listener's words to go into a file that has just come (WorkManager). */
+    internal var scheduleEdits: () -> Unit = { SongFileWork.schedule(context, after = true) }
 
     /** Test seam: what a file's own tags already say (see [extraTagsFor]). */
     internal var readExisting: (File) -> ExistingTags = ::readExistingTags
@@ -92,6 +100,9 @@ class MetadataEmbedder @Inject constructor(
      *   that says so. Null for every other tag pass; a FLAC that already carries the mark then
      *   keeps its catalog tags (they are read back and written again), so a later pass over the
      *   file (an owed catalogue lookup, the background re-tag) never puts the row's words over them.
+     *
+     * A song the listener edited (Edit details) is tagged as if they hadn't, so its new file has names of its own to go back
+     * to; [SongFileWriter] is then owed their words. A [patient] pass over a file that has those already leaves its names.
      */
     suspend fun embedMetadataReporting(
         audioFile: File,
@@ -99,8 +110,57 @@ class MetadataEmbedder @Inject constructor(
         albumArtFile: File? = null,
         patient: Boolean = false,
         catalog: CatalogFileTags? = null,
+    ): EmbedReport {
+        val edit = if (track.id > 0) songEdits?.of(track.id) else null
+        val first = edit?.let { track.copy(title = it.title, artist = it.artist, album = it.album, albumArtist = it.albumArtist) } ?: track
+        val hasTheirs = patient && edit?.written != null
+        // The song's cover is the one they chose: a file that was to stay as it was keeps its own.
+        val art = albumArtFile.takeUnless { patient && edit?.cover != null && !edit.coverInFile }
+        var tagged = false
+        try {
+            return tag(audioFile, first, art, patient, catalog, words = if (hasTheirs) WordChange.NONE else null).also { tagged = true }
+        } finally {
+            // A new file, also when it couldn't be tagged: it is kept all the same.
+            if (edit != null && !patient && (edit.inFile || edit.cover != null)) withContext(NonCancellable) {
+                songEdits?.change(track.id) { it?.copy(coverInFile = tagged && it.cover != null && art != null) }
+                songEdits?.oweFile(track.id, cover = false)
+                runCatching { scheduleEdits() }
+            }
+        }
+    }
+
+    /** The names [audioFile] carries. An [IOException] when it can't be read: that is not "has none". */
+    suspend fun readWords(audioFile: File): FileWords = withContext(Dispatchers.IO) {
+        val text = File.createTempFile("names_", ".txt", context.cacheDir)
+        try {
+            runFfmpeg(FfMetadata.args(audioFile.absolutePath, text.absolutePath, onStream = audioFile.extension.lowercase() in OPUS_OGG_EXTENSIONS), audioFile)
+            FfMetadata.names(text.readText())
+        } finally {
+            text.delete()
+        }
+    }
+
+    /** Writes [change] into [audioFile], [track]'s, with [cover] when there is one, and leaves its other tags as they are. */
+    suspend fun changeWords(audioFile: File, track: Track, change: WordChange, cover: File?) {
+        tag(audioFile, track, cover, patient = false, catalog = null, words = change, lookup = false)
+    }
+
+    /**
+     * One tag pass.
+     *
+     * @param words the names to write; null for [track]'s, or its catalog's.
+     * @param lookup whether the catalogue is asked for what the file lacks.
+     */
+    private suspend fun tag(
+        audioFile: File,
+        track: Track,
+        albumArtFile: File?,
+        patient: Boolean,
+        catalog: CatalogFileTags?,
+        words: WordChange?,
+        lookup: Boolean = true,
     ): EmbedReport = withContext(Dispatchers.IO) {
-        val catalogTags = catalog ?: runCatching { readCatalogTags(audioFile) }.getOrNull()
+        val catalogTags = if (words != null) null else catalog ?: runCatching { readCatalogTags(audioFile) }.getOrNull()
         // What the file is tagged with: the catalog's words over the row's, for a file from a catalog.
         val tagTrack = catalogTags?.over(track) ?: track
         val outputFile = File(
@@ -113,7 +173,7 @@ class MetadataEmbedder @Inject constructor(
 
         // The catalogue lookup is the one place before ffmpeg where a cancel can land (it suspends),
         // so it runs before anything is written to disk: a cancelled download leaves no sidecar.
-        val asked = extraTagsFor(audioFile, tagTrack, patient)
+        val asked = if (!lookup) Asked(null, false) else extraTagsFor(audioFile, tagTrack, patient)
         val extra = asked.tags
 
         // The background pass is only here for the lookup: when the catalogue still can't answer, the file is left as it is.
@@ -153,62 +213,9 @@ class MetadataEmbedder @Inject constructor(
                 opusPictureMetadataFile = opusPictureMetadataFile,
                 extraTags = extra,
                 catalogSource = catalogTags?.source,
+                words = words,
             )
-            val ffmpegPath = ffmpegBinary()
-                ?: throw IOException("ffmpeg binary not found")
-            val pb = ProcessBuilder(listOf(ffmpegPath.absolutePath) + args)
-            // Keep stderr separate from stdout so we can log it verbatim on
-            // failure — merging via redirectErrorStream(true) and then never
-            // reading the stream is what hid the Opus `attached_pic` exit-234
-            // failure during integration test development. Mirrors the pattern
-            // in FFmpegBridgeImpl.measureLoudness.
-            // Android's dynamic linker does NOT auto-search the executable's
-            // directory for sibling .so files. The bundled ffmpeg needs
-            // libc++_shared.so and the libav*.so siblings that youtubedl-android
-            // extracts into noBackupFilesDir/youtubedl-android/packages/.
-            // Without LD_LIBRARY_PATH the process fails to launch with
-            // "CANNOT LINK EXECUTABLE ... library libc++_shared.so not found".
-            // Mirrors FFmpegBridgeImpl.ldLibraryPath().
-            pb.environment()["LD_LIBRARY_PATH"] = ldLibraryPath()
-            val process = pb.start()
-
-            // Drain both streams AT ONCE, each on its own thread. Reading stdout
-            // to EOF before touching stderr deadlocked: ffmpeg writes nothing to
-            // stdout (the output is a file), so that read only returns at exit,
-            // while ffmpeg itself blocks once stderr's ~64 KB pipe fills, which
-            // per-packet warnings on a slightly broken file easily do. The stuck
-            // thread held one of DownloadManager's download slots for good, and
-            // hung MetadataBackfillWorker on the first such file.
-            val stdoutDrain = StreamDrain(process.inputStream)
-            val stderrDrain = StreamDrain(process.errorStream)
-            val exit = try {
-                // Interruptible, so a cancelled download or a stopped backfill
-                // stops waiting; the finally below then kills ffmpeg.
-                val finished = runInterruptible {
-                    process.waitFor(ffmpegTimeoutSec, TimeUnit.SECONDS)
-                }
-                if (!finished) {
-                    throw IOException("ffmpeg timed out after ${ffmpegTimeoutSec}s for ${audioFile.absolutePath}")
-                }
-                process.exitValue()
-            } finally {
-                // A no-op once ffmpeg has exited; otherwise (timeout, cancellation)
-                // it frees the process and lets the drain threads hit EOF.
-                process.destroyForcibly()
-            }
-            val stdout = stdoutDrain.text()
-            val stderr = stderrDrain.text()
-
-            if (exit != 0) {
-                Log.w(TAG, "ffmpeg exited $exit for ${audioFile.absolutePath} (args: ${args.take(8)}...)")
-                if (stderr.isNotBlank()) {
-                    Log.w(TAG, "ffmpeg stderr: ${stderr.take(500)}")
-                }
-                if (stdout.isNotBlank()) {
-                    Log.d(TAG, "ffmpeg stdout: ${stdout.take(200)}")
-                }
-                throw IOException("ffmpeg exited $exit for ${audioFile.absolutePath}")
-            }
+            runFfmpeg(args, audioFile)
 
             if (!outputFile.exists() || outputFile.length() <= 0) {
                 throw IOException("ffmpeg produced no output for ${audioFile.absolutePath}")
@@ -247,6 +254,65 @@ class MetadataEmbedder @Inject constructor(
         }
 
         EmbedReport(audioFile, asked.busy)
+    }
+
+    /** Runs the bundled ffmpeg with [args] over [audioFile] to its end; an [IOException] when it fails or hangs. */
+    private suspend fun runFfmpeg(args: List<String>, audioFile: File) {
+        val ffmpegPath = ffmpegBinary()
+            ?: throw IOException("ffmpeg binary not found")
+        val pb = ProcessBuilder(listOf(ffmpegPath.absolutePath) + args)
+        // Keep stderr separate from stdout so we can log it verbatim on
+        // failure — merging via redirectErrorStream(true) and then never
+        // reading the stream is what hid the Opus `attached_pic` exit-234
+        // failure during integration test development. Mirrors the pattern
+        // in FFmpegBridgeImpl.measureLoudness.
+        // Android's dynamic linker does NOT auto-search the executable's
+        // directory for sibling .so files. The bundled ffmpeg needs
+        // libc++_shared.so and the libav*.so siblings that youtubedl-android
+        // extracts into noBackupFilesDir/youtubedl-android/packages/.
+        // Without LD_LIBRARY_PATH the process fails to launch with
+        // "CANNOT LINK EXECUTABLE ... library libc++_shared.so not found".
+        // Mirrors FFmpegBridgeImpl.ldLibraryPath().
+        pb.environment()["LD_LIBRARY_PATH"] = ldLibraryPath()
+        val process = pb.start()
+
+        // Drain both streams AT ONCE, each on its own thread. Reading stdout
+        // to EOF before touching stderr deadlocked: ffmpeg writes nothing to
+        // stdout (the output is a file), so that read only returns at exit,
+        // while ffmpeg itself blocks once stderr's ~64 KB pipe fills, which
+        // per-packet warnings on a slightly broken file easily do. The stuck
+        // thread held one of DownloadManager's download slots for good, and
+        // hung MetadataBackfillWorker on the first such file.
+        val stdoutDrain = StreamDrain(process.inputStream)
+        val stderrDrain = StreamDrain(process.errorStream)
+        val exit = try {
+            // Interruptible, so a cancelled download or a stopped backfill
+            // stops waiting; the finally below then kills ffmpeg.
+            val finished = runInterruptible {
+                process.waitFor(ffmpegTimeoutSec, TimeUnit.SECONDS)
+            }
+            if (!finished) {
+                throw IOException("ffmpeg timed out after ${ffmpegTimeoutSec}s for ${audioFile.absolutePath}")
+            }
+            process.exitValue()
+        } finally {
+            // A no-op once ffmpeg has exited; otherwise (timeout, cancellation)
+            // it frees the process and lets the drain threads hit EOF.
+            process.destroyForcibly()
+        }
+        val stdout = stdoutDrain.text()
+        val stderr = stderrDrain.text()
+
+        if (exit != 0) {
+            Log.w(TAG, "ffmpeg exited $exit for ${audioFile.absolutePath} (args: ${args.take(8)}...)")
+            if (stderr.isNotBlank()) {
+                Log.w(TAG, "ffmpeg stderr: ${stderr.take(500)}")
+            }
+            if (stdout.isNotBlank()) {
+                Log.d(TAG, "ffmpeg stdout: ${stdout.take(200)}")
+            }
+            throw IOException("ffmpeg exited $exit for ${audioFile.absolutePath}")
+        }
     }
 
     /**
@@ -460,6 +526,8 @@ class MetadataEmbedder @Inject constructor(
              * title, artist and album above as that catalog's own. No other container takes the mark.
              */
             catalogSource: String? = null,
+            /** The names to write, in place of [track]'s: an edited song's file keeps those the listener didn't change. */
+            words: WordChange? = null,
         ): List<String> = buildList {
             add("-i"); add(audioFile.absolutePath)
 
@@ -516,13 +584,19 @@ class MetadataEmbedder @Inject constructor(
                 add("-map"); add("0:a")
             }
 
-            add(tagFlag); add("title=${sanitize(track.title)}")
-            add(tagFlag); add("artist=${sanitize(track.artist)}")
+            if (words != null) {
+                words.title?.let { add(tagFlag); add("title=${sanitize(it)}") }
+                words.artist?.let { add(tagFlag); add("artist=${sanitize(it)}") }
+                words.album?.let { add(tagFlag); add("album=${sanitize(it)}") }
+            } else {
+                add(tagFlag); add("title=${sanitize(track.title)}")
+                add(tagFlag); add("artist=${sanitize(track.artist)}")
 
-            if (track.album.isNotEmpty()) {
-                add(tagFlag); add("album=${sanitize(track.album)}")
-            } else if (!extraTags?.album.isNullOrBlank()) {
-                add(tagFlag); add("album=${sanitize(extraTags!!.album)}")
+                if (track.album.isNotEmpty()) {
+                    add(tagFlag); add("album=${sanitize(track.album)}")
+                } else if (!extraTags?.album.isNullOrBlank()) {
+                    add(tagFlag); add("album=${sanitize(extraTags!!.album)}")
+                }
             }
 
             // What a catalogue added for the file's blanks. ffmpeg writes
@@ -535,13 +609,13 @@ class MetadataEmbedder @Inject constructor(
                 extra.discNumber?.let { add(tagFlag); add("disc=$it") }
             }
 
-            val effectiveAlbumArtist = track.albumArtist.ifBlank { track.artist }
-            if (effectiveAlbumArtist.isNotEmpty()) {
+            val effectiveAlbumArtist = if (words != null) words.albumArtist else track.albumArtist.ifBlank { track.artist }.ifEmpty { null }
+            if (effectiveAlbumArtist != null) {
                 add(tagFlag); add("ALBUMARTIST=${sanitize(effectiveAlbumArtist)}")
                 add(tagFlag); add("album_artist=${sanitize(effectiveAlbumArtist)}")
             }
 
-            track.isrc?.takeIf { it.isNotBlank() }?.let {
+            track.isrc?.takeIf { it.isNotBlank() && words == null }?.let {
                 add(tagFlag); add("ISRC=${sanitize(it)}")
             }
 

@@ -17,6 +17,8 @@ import com.stash.core.data.db.entity.RemotePlaylistSnapshotEntity
 import com.stash.core.data.db.entity.RemoteTrackSnapshotEntity
 import com.stash.core.data.db.entity.SyncHistoryEntity
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.library.FirstNames
+import com.stash.core.data.library.SongEdit
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.sync.SyncPreferencesManager
@@ -155,6 +157,25 @@ class DiffWorkerLibraryCopyTest {
         val link = db.playlistDao().getCrossRef(pid, copy)!!
         assertEquals("not moved to the new song's place", 7, link.position)
         assertEquals("still the user's own", true, link.locallyAdded)
+    }
+
+    @Test fun `a song the listener renamed is recognised by its old name, and not downloaded again`() = runBlocking {
+        val mine = downloaded("Starting Over", youtubeId = "handVideo01", lengthMs = 304_000L)
+        db.trackDao().setSongDetails(mine, "Porch song", "Grandpa", "", "", null)
+        // No video to go by: the names are all the sync has.
+        db.trackDao().update(db.trackDao().getById(mine)!!.copy(youtubeId = null))
+        FirstNames.keep(mapOf(mine to SongEdit("Starting Over", ARTIST, "", "")))
+        val pid = youtubePlaylist(snapshot("Starting Over", "otherVideo1", position = 0, lengthMs = 304_000L))
+        try {
+            buildWorker().doWork()
+        } finally {
+            FirstNames.keep(emptyMap())
+        }
+
+        assertEquals(0, db.downloadQueueDao().getPendingBySyncId(SYNC_ID).size)
+        assertNotNull(db.playlistDao().getCrossRef(pid, mine))
+        assertEquals("no second row", listOf(mine), db.trackDao().getAllForIntegrityScan().map { it.id })
+        assertEquals("their name stays", "Porch song", db.trackDao().getById(mine)!!.title)
     }
 
     // ── Fixtures ───────────────────────────────────────────────────────────

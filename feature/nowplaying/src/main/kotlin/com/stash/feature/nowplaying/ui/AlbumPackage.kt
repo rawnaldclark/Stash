@@ -24,10 +24,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stash.feature.nowplaying.R
 
 /** Up to this many pages the indicator is a row of dots; past it, a slim track with the page's place on it. */
 private const val MAX_DOTS = 10
@@ -112,7 +114,7 @@ internal fun AlbumPackage(
 internal fun DiscogsCredit(page: String, modifier: Modifier = Modifier) {
     val uriHandler = LocalUriHandler.current
     Text(
-        text = "Data provided by Discogs",
+        text = stringResource(R.string.np_discogs_credit),
         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
         color = npInk().copy(alpha = 0.6f),
         textDecoration = TextDecoration.Underline,

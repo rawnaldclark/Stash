@@ -77,6 +77,13 @@ class JoinedStringSpacesTest {
         return (lead.isNotEmpty() && '\n' !in lead) || (raw.isNotBlank() && trail.isNotEmpty() && '\n' !in trail)
     }
 
+    /** A double quote inside the value (not the pair around it) with no backslash: Android reads it as a mark of its own and drops it. */
+    private fun dropsQuote(raw: String): Boolean {
+        val value = raw.trim()
+        val inside = if (value.length >= 2 && value.startsWith("\"") && value.endsWith("\"")) value.substring(1, value.length - 1) else value
+        return UNESCAPED_QUOTE.containsMatchIn(inside)
+    }
+
     @Test fun `the strings before the link code end in a space`() {
         var checked = 0
         for (file in locales) {
@@ -123,6 +130,24 @@ class JoinedStringSpacesTest {
             .that(dropped).isEmpty()
     }
 
+    @Test fun `no string in any module has a quotation mark that Android would drop`() {
+        val dropped = allStrings.flatMap { file ->
+            val xml = file.readText()
+            STRING_VALUE.findAll(xml).filter { dropsQuote(it.groupValues[3]) }.map { value ->
+                val line = xml.substring(0, value.range.first).count { it == '\n' } + 1
+                "${file.relativeTo(root).invariantSeparatorsPath}:$line ${value.groupValues[3]}"
+            }.toList()
+        }
+        assertWithMessage("Android drops a bare \" inside a value: escape it (\\\"Artist - Title\\\")").that(dropped).isEmpty()
+    }
+
+    @Test fun `a quotation mark Android drops is one inside the value with no backslash`() {
+        assertThat(dropsQuote("a song a line, \"Artist - Title\". Other apps")).isTrue()
+        assertThat(dropsQuote("a song a line, \\\"Artist - Title\\\". Other apps")).isFalse()
+        assertThat(dropsQuote("\" · Shared mix\"")).isFalse()
+        assertThat(dropsQuote("Delete “%1\$s”?")).isFalse()
+    }
+
     @Test fun `the edge space check reads every module's strings`() {
         // module/src/main/res/values-xx/strings.xml: the module is five folders up.
         val modules = allStrings.map { it.parentFile.parentFile.parentFile.parentFile.parentFile.relativeTo(root).invariantSeparatorsPath }
@@ -142,5 +167,7 @@ class JoinedStringSpacesTest {
     private companion object {
         /** A <string> or a plural's or array's <item>, not <string-array> and not self-closed: its raw value is group 3. */
         val STRING_VALUE = Regex("""<(string|item)(\s[^>]*?)?(?<!/)>(.*?)</\1>""", RegexOption.DOT_MATCHES_ALL)
+
+        val UNESCAPED_QUOTE = Regex("""(?<!\\)[\"]""")
     }
 }

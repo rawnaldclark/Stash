@@ -25,6 +25,10 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doSuspendableAnswer
@@ -44,6 +48,8 @@ import org.mockito.kotlin.whenever
  * `feature/search/.../SearchViewModelTest` — same harness, same idioms.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class LikedSongsDetailViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -279,6 +285,7 @@ class LikedSongsDetailViewModelTest {
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ): LikedSongsDetailViewModel = LikedSongsDetailViewModel(
         savedStateHandle = savedStateHandle,
+        context = RuntimeEnvironment.getApplication(),
         musicRepository = musicRepository,
         playerRepository = playerRepository,
         streamingPreference = streamingPreference,

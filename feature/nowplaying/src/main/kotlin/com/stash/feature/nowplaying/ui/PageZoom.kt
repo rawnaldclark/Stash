@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.res.stringResource
+import com.stash.feature.nowplaying.R
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -253,6 +255,7 @@ internal fun PageZoomLayer(zoom: PageZoom, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
     val corner = with(density) { 20.dp.toPx() }
     val layerOrigin = remember { arrayOf(Offset.Zero) }
+    val putBackLabel = stringResource(R.string.np_a11y_put_page_back)
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -260,7 +263,7 @@ internal fun PageZoomLayer(zoom: PageZoom, modifier: Modifier = Modifier) {
                 zoom.viewport = it.boundsInWindow()
                 layerOrigin[0] = it.positionInWindow()
             }
-            .then(if (page == null) Modifier else Modifier.zoomedPageGestures(zoom) { layerOrigin[0] }),
+            .then(if (page == null) Modifier else Modifier.zoomedPageGestures(zoom, putBackLabel) { layerOrigin[0] }),
     ) {
         if (page == null) return@Box
         BackHandler { zoom.close() }
@@ -300,8 +303,8 @@ internal fun PageZoomLayer(zoom: PageZoom, modifier: Modifier = Modifier) {
 }
 
 /** The open page's touches: pinch and drag move it, a tap puts it back. All are kept from below. */
-private fun Modifier.zoomedPageGestures(zoom: PageZoom, layerOrigin: () -> Offset): Modifier =
-    semantics { onClick(label = "Put the page back") { zoom.close(); true } }
+private fun Modifier.zoomedPageGestures(zoom: PageZoom, putBackLabel: String, layerOrigin: () -> Offset): Modifier =
+    semantics { onClick(label = putBackLabel) { zoom.close(); true } }
         .pointerInput(zoom) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false)

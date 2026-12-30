@@ -1,5 +1,6 @@
 package com.stash.feature.library.share
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,7 +9,9 @@ import com.stash.core.data.share.SharePreference
 import com.stash.core.data.share.ShareResult
 import com.stash.core.data.share.SharedMixRepository
 import com.stash.core.model.share.ShareLinks
+import com.stash.feature.library.R
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
@@ -30,6 +33,7 @@ sealed interface ShareMixUiState {
 class ShareMixViewModel @Inject constructor(
     private val repository: SharedMixRepository,
     private val sharePreference: SharePreference,
+    @param:ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val _state = MutableStateFlow<ShareMixUiState>(ShareMixUiState.Loading)
     val state: StateFlow<ShareMixUiState> = _state
@@ -58,7 +62,7 @@ class ShareMixViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "observe $playlistId failed", e)
-                _state.value = ShareMixUiState.NotShared(playlistName, display, error = "Couldn't load this mix's link.")
+                _state.value = ShareMixUiState.NotShared(playlistName, display, error = context.getString(R.string.share_mix_err_load_link))
             }
         }
     }
@@ -74,7 +78,7 @@ class ShareMixViewModel @Inject constructor(
             }
             // On Ok the observer flips the state to Shared.
             if (r !is ShareResult.Ok) {
-                val msg = (r as? ShareResult.Failed)?.message ?: "Couldn't create the link."
+                val msg = (r as? ShareResult.Failed)?.message ?: context.getString(R.string.share_mix_err_create_link)
                 (_state.value as? ShareMixUiState.NotShared)?.let { _state.value = it.copy(working = false, error = msg) }
             }
         }
@@ -82,7 +86,7 @@ class ShareMixViewModel @Inject constructor(
 
     fun setAutoUpdate(on: Boolean) {
         viewModelScope.launch {
-            if (safely("change auto-update") { repository.setAutoUpdate(playlistId, on) } == null) sharedError("Couldn't change that setting.")
+            if (safely("change auto-update") { repository.setAutoUpdate(playlistId, on) } == null) sharedError(context.getString(R.string.share_mix_err_auto_update))
         }
     }
 
@@ -90,7 +94,7 @@ class ShareMixViewModel @Inject constructor(
     fun stopSharing(onDone: () -> Unit) {
         viewModelScope.launch {
             if (safely("stop sharing") { repository.stopSharing(playlistId) } == true) onDone()
-            else sharedError("Couldn't stop sharing. Check your connection.")
+            else sharedError(context.getString(R.string.share_mix_err_stop_sharing))
         }
     }
 

@@ -161,7 +161,7 @@ class DownloadManagementViewModel @Inject constructor(
     private val cancellationController: DownloadCancellationController,
     private val resumer: DownloadQueueResumer,
     private val streamingPreference: StreamingPreference,
-    @param:dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context? = null,
+    @param:dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) : ViewModel() {
     private val selectedTab = MutableStateFlow(DownloadManagementTab.QUEUE)
     private val progressByTrackId = MutableStateFlow<Map<Long, DownloadProgress>>(emptyMap())
@@ -231,8 +231,9 @@ class DownloadManagementViewModel @Inject constructor(
 
     fun cancel(queueId: Long) = viewModelScope.launch {
         val cancelled = cancellationController.cancel(queueId)
-        message.value = context?.getString(if (cancelled) R.string.sync_downloads_msg_cancelled else R.string.sync_downloads_msg_cancel_failed)
-            ?: (if (cancelled) "Download cancelled" else "Download could not be cancelled")
+        message.value = context.getString(
+            if (cancelled) R.string.sync_downloads_msg_cancelled else R.string.sync_downloads_msg_cancel_failed,
+        )
     }
 
     /**
@@ -242,17 +243,16 @@ class DownloadManagementViewModel @Inject constructor(
     fun clearQueue() = viewModelScope.launch {
         val cancelled = cancellationController.cancelAll()
         message.value = if (cancelled == 0) {
-            context?.getString(R.string.sync_downloads_msg_nothing_to_cancel) ?: "Nothing to cancel"
+            context.getString(R.string.sync_downloads_msg_nothing_to_cancel)
         } else {
-            context?.resources?.getQuantityString(R.plurals.sync_downloads_msg_cancelled_count, cancelled, cancelled)
-                ?: "Cancelled $cancelled ${if (cancelled == 1) "download" else "downloads"}"
+            context.resources.getQuantityString(R.plurals.sync_downloads_msg_cancelled_count, cancelled, cancelled)
         }
     }
 
     /** Removes finished and cancelled downloads from History; failed ones stay, so they can be retried. */
     fun clearHistory() = viewModelScope.launch {
         downloadQueueDao.deleteCompleted()
-        message.value = context?.getString(R.string.sync_downloads_msg_history_cleared) ?: "History cleared"
+        message.value = context.getString(R.string.sync_downloads_msg_history_cleared)
     }
 
     /** Pause: downloads stop and stay stopped until Resume (the songs stay queued). */
@@ -275,7 +275,7 @@ class DownloadManagementViewModel @Inject constructor(
             // A tap ends a Pause, or the retry would wait for Resume without saying so.
             resumer.clearHold()
             downloadEnqueuer.enqueue(queueId)
-            message.value = context?.getString(R.string.sync_downloads_msg_queued) ?: "Download queued"
+            message.value = context.getString(R.string.sync_downloads_msg_queued)
         }
     }
 

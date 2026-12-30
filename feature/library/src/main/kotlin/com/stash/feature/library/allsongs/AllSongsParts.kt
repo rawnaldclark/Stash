@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import com.stash.core.model.Track
 import com.stash.core.ui.components.fastScrollSectionLetter
+import com.stash.feature.library.R
 
 /** Most files one share carries: every uri rides in the intent, which the system caps at about 1 MB. */
 internal const val MAX_SHARE = 500
@@ -32,5 +33,5 @@ internal fun shareSongs(context: Context, tracks: List<Track>): Boolean {
         uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
     }
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    return runCatching { context.startActivity(Intent.createChooser(intent, "Share")) }.isSuccess
+    return runCatching { context.startActivity(Intent.createChooser(intent, context.getString(R.string.allsongs_share_title))) }.isSuccess
 }

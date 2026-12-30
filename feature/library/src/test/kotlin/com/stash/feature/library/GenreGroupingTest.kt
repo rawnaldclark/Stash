@@ -3,11 +3,16 @@ package com.stash.feature.library
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.genre.ArtistGenreIndex
 import com.stash.core.data.genre.WeightedGenre
+import com.stash.core.data.library.FirstNames
+import com.stash.core.data.library.SongEdit
 import com.stash.core.model.Track
+import org.junit.After
 import org.junit.Test
 
 /** The Genre sort: which section a song lands in, and the order of sections and songs. */
 class GenreGroupingTest {
+
+    @After fun nothingEdited() = FirstNames.keep(emptyMap())
 
     private fun track(id: Long, title: String, artist: String) = Track(id = id, title = title, artist = artist)
 
@@ -162,5 +167,51 @@ class GenreGroupingTest {
             "Alternative", "Alternative", "Alternative", "Alternative", "No genre yet", "No genre yet", "No genre yet",
         ).inOrder()
         assertThat(layout.labelAt(7)).isNull()
+    }
+
+    /** Pixel 5, Dec 29: "Starlings" by Elbow, renamed to an artist nobody knows, went to "No genre yet". */
+    @Test fun a_song_whose_typed_artist_has_no_genre_keeps_the_one_of_the_artist_it_came_with() {
+        FirstNames.keep(mapOf(1L to SongEdit("Xtal", "Aphex Twin", "", ""), 2L to SongEdit("Airbag", "Radiohead", "", "")))
+        val typed = ArtistGenreIndex.of(
+            mapOf("Aphex Twin" to listOf(WeightedGenre("electronic", 1f)), "Drake" to listOf(WeightedGenre("hip-hop", 1f))),
+            untaggable = listOf("Nobody Test"),
+        )
+
+        val sections = groupTracksByGenre(
+            listOf(track(1, "Birds Test", "Nobody Test"), track(2, "Airbag", "Drake"), track(3, "Other", "Nobody Test")), typed,
+        )
+
+        assertThat(sections.map { it.key to it.tracks.map(Track::id) }).containsExactly(
+            "electronic" to listOf(1L),
+            "hip-hop" to listOf(2L), // a typed artist with a genre is the listener's word on it
+            GenreSection.NO_GENRE_KEY to listOf(3L), // nobody's edit: the same artist, no other to ask
+        ).inOrder()
+    }
+
+    @Test fun a_renamed_song_is_still_looked_up_while_the_artist_it_came_with_was_not_asked_about() {
+        FirstNames.keep(mapOf(1L to SongEdit("Starlings", "Elbow", "", "")))
+        val asked = ArtistGenreIndex.of(emptyMap(), untaggable = listOf("Nobody Test"))
+
+        val none = groupTracksByGenre(listOf(track(1, "Birds Test", "Nobody Test")), asked).single()
+
+        assertThat(none.artistsLookingUp).isEqualTo(1)
+        assertThat(none.hasCheckedWithoutGenre).isFalse()
+    }
+
+    @Test fun artists_nobody_asked_about_are_the_shown_ones_and_the_ones_songs_came_with() {
+        FirstNames.keep(mapOf(1L to SongEdit("Starlings", "Elbow", "", ""), 2L to SongEdit("Airbag", "Radiohead", "", "")))
+        val asked = ArtistGenreIndex.of(mapOf("Radiohead" to listOf(WeightedGenre("alternative", 1f))), untaggable = listOf("Nobody Test"))
+
+        val unasked = artistsNotAskedAbout(
+            listOf(
+                track(1, "Birds Test", "Nobody Test"), // asked, no genre; Elbow was not asked about
+                track(2, "Airbag", "Fresh Artist feat. X"),
+                track(3, "Other", "fresh artist"), // the same act
+                track(4, "No artist", ""),
+            ),
+            asked,
+        )
+
+        assertThat(unasked).containsExactly("elbow", "fresh artist")
     }
 }
