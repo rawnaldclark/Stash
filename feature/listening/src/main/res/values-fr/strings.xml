@@ -1,3 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="listening_recent_stream_playlist_plain">Playlist</string>
+    <string name="listening_door_top_spoken">Les titres les plus écoutés au cours des 30 derniers jours. N° 1 : %1$s.</string>
+    <string name="recap_door_title">Votre %1$s</string>
+    <string name="listening_recent_liked">Titres J’aime</string>
+    <plurals name="listening_stat_plays">
+        <item quantity="one">Lecture</item>
+        <item quantity="many">Lecture</item>
+        <item quantity="other">Lecture</item>
+    </plurals>
+    <string name="listening_door_history">Historique</string>
+    <string name="listening_history_paused">En pause</string>
+    <string name="listening_recent_playing">Lecture</string>
+    <string name="listening_door_top">Titres les plus écoutés</string>
+    <string name="listening_title">Votre écoute</string>
 </resources>
