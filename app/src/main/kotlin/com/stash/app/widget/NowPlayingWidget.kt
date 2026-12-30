@@ -53,6 +53,7 @@ import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
 import com.stash.app.R
 import com.stash.core.media.PlaybackSessionBus
+import com.stash.core.media.PlayerRepository
 import com.stash.core.media.widget.WidgetButtons
 import com.stash.core.media.widget.WidgetControls
 import com.stash.core.media.widget.WidgetKeyRelay
@@ -73,6 +74,7 @@ import kotlinx.coroutines.CancellationException
 interface NowPlayingWidgetEntryPoint {
     fun nowPlayingWidgetStore(): NowPlayingWidgetStore
     fun playbackSessionBus(): PlaybackSessionBus
+    fun playerRepository(): PlayerRepository
     fun widgetSink(): GlanceNowPlayingWidgetSink
 }
 

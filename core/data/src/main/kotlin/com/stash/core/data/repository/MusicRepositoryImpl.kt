@@ -744,6 +744,10 @@ class MusicRepositoryImpl @Inject constructor(
         if (trustIsrc) incoming.isrc?.takeIf { it.isNotBlank() }?.let { trackDao.backfillIsrcIfMissing(existing.id, it) }
     }
 
+    override suspend fun saveLengthIfMissing(trackId: Long, durationMs: Long) {
+        if (trackId > 0L && durationMs > 0L) trackDao.backfillDurationIfMissing(trackId, durationMs)
+    }
+
     override suspend fun deleteTrack(track: Track): Boolean {
         // An All Songs file is the user's own file outside Stash: never deleted from here.
         if (track.isScannedSong) return false

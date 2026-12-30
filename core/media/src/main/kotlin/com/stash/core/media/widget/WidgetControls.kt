@@ -47,6 +47,9 @@ data class WidgetButtons(
  */
 object WidgetControls {
 
+    /** Next while nothing plays: skip one song, then play. */
+    val NEXT_WHILE_PAUSED = WidgetTransport(KeyEvent.KEYCODE_MEDIA_PLAY, foreground = true, skipFirst = true)
+
     /**
      * The buttons for [state], or null when there is no song (the widget then only opens the app).
      *
@@ -66,8 +69,7 @@ object WidgetControls {
             WidgetButtons(
                 showsPause = false,
                 playPause = WidgetTransport(KeyEvent.KEYCODE_MEDIA_PLAY, foreground = true),
-                next = WidgetTransport(KeyEvent.KEYCODE_MEDIA_PLAY, foreground = true, skipFirst = true)
-                    .takeUnless { state.isStation },
+                next = NEXT_WHILE_PAUSED.takeUnless { state.isStation },
             )
         }
     }

@@ -49,7 +49,8 @@ sealed interface MusicPage {
  *
  * A song that came without its album's name (Daily Discover's and Last.fm's finds, Stash Bot's, a YouTube video) has it
  * looked up from the song: only online, since the library lists albums by name. So has one whose album the catalog
- * lists in another version only ("Blinding Lights (Instrumental)" for "Blinding Lights").
+ * lists in another version only ("Blinding Lights (Instrumental)" for "Blinding Lights"). A song looked up that way whose
+ * recording is kept on its own one-track single opens the album it is on too, "After Hours" ([albumRatherThanSingle]).
  *
  * A song credited to several artists opens its first act ([pageArtist]).
  */
@@ -76,7 +77,8 @@ class MusicPageFinder @Inject constructor(
         if (album.isEmpty()) return unnamedAlbumPage(song)
         // The album's own artist, else the song's: what the lookup has always been narrowed to.
         val artist = song.albumArtist.ifBlank { song.artist }.trim()
-        val online = if (onlineAllowed()) withTimeoutOrNull(ONLINE_LOOKUP_MS) { onlineAlbum(song, album, artist) } else null
+        val found = if (onlineAllowed()) withTimeoutOrNull(ONLINE_LOOKUP_MS) { onlineAlbum(song, album, artist) } else null
+        val online = found?.let { if (it.ofSong) albumRatherThanSingle(song, it.page) else it.page }
         // The library page matches its artist by credit, so a collaboration's first act lists the whole album.
         val libraryArtist = artist.primaryArtist()
         return online ?: libraryPageOr(MusicPage.LibraryAlbum(album, libraryArtist), MusicPage.Kind.ALBUM) {
@@ -87,8 +89,11 @@ class MusicPageFinder @Inject constructor(
     /** The page of the album a song is on when the song came without its name. */
     private suspend fun unnamedAlbumPage(song: MusicPageQuery): MusicPage {
         val online = if (knownBy(song) != null && onlineAllowed()) withTimeoutOrNull(ONLINE_LOOKUP_MS) { albumOfSong(song) } else null
-        return online ?: MusicPage.NotFound(MusicPage.Kind.ALBUM)
+        return online?.let { albumRatherThanSingle(song, it) } ?: MusicPage.NotFound(MusicPage.Kind.ALBUM)
     }
+
+    /** An album's [page] as the lookup found it; [ofSong] when the song itself named it, not the album's name. */
+    private class FoundAlbum(val page: MusicPage.OnlineAlbum, val ofSong: Boolean)
 
     /** The act [song] can be looked up by, or null for a song without a title or by nobody known. */
     private fun knownBy(song: MusicPageQuery): String? =
@@ -98,32 +103,55 @@ class MusicPageFinder @Inject constructor(
      * The album [song]'s own video names; else, for a song with no video kept or a plain upload (which names no album), the
      * album of the catalogue's recording of it, found the way playback finds it and only when it is that song.
      */
-    private suspend fun albumOfSong(song: MusicPageQuery): MusicPage? {
+    private suspend fun albumOfSong(song: MusicPageQuery): MusicPage.OnlineAlbum? {
         val name = knownBy(song) ?: return null
         val own = song.videoId?.takeIf { it.isNotBlank() }
         own?.let { id -> askSafely { ytMusicApiClient.getSong(id) } }?.toAlbumPage(name)?.let { return it }
         val match = askSafely { ytMusicApiClient.searchCanonicalVideoId(name, song.title) }?.takeIf { it != own } ?: return null
-        return askSafely { ytMusicApiClient.getSong(match) }?.takeIf { isSong(it, song.title, name) }?.toAlbumPage(name)
+        return askSafely { ytMusicApiClient.getSong(match) }?.takeIf { isSong(it.title, it.artist, song.title, name) }?.toAlbumPage(name)
     }
 
-    private fun YTSong.toAlbumPage(name: String): MusicPage? {
+    /**
+     * [page], or, when it is [song]'s own single with nothing else on it, the album the song is on as well: YouTube keeps
+     * many a hit's recording on its single, a page of the one song just tapped. The single stands when the catalogue
+     * names no such album, or doesn't answer within [ALBUM_BEHIND_SINGLE_MS].
+     */
+    private suspend fun albumRatherThanSingle(song: MusicPageQuery, page: MusicPage.OnlineAlbum): MusicPage.OnlineAlbum {
+        val name = knownBy(song) ?: return page
+        if (!isSong(page.title, name, song.title, name)) return page // named after something else: an album
+        return withTimeoutOrNull(ALBUM_BEHIND_SINGLE_MS) { albumBehindSingle(song, name, page) } ?: page
+    }
+
+    /** The album of the first recording of [song] the catalogue lists on one, when [single] has one track; else null. */
+    private suspend fun albumBehindSingle(song: MusicPageQuery, name: String, single: MusicPage.OnlineAlbum): MusicPage.OnlineAlbum? {
+        if (askSafely { ytMusicApiClient.getAlbum(single.id) }?.tracks?.size != 1) return null
+        fun isAnother(album: String?) = !album.isNullOrBlank() && SongKey.fold(album) != SongKey.fold(single.title) &&
+            TrackCanonical.version(album).words.none { it in OTHER_TAKES }
+        val row = askSafely { ytMusicApiClient.searchSongs("$name ${song.title}") }.orEmpty().firstOrNull {
+            isAnother(it.album) && isSong(it.title, it.artist, song.title, name) &&
+                TrackCanonical.version(it.title).words == TrackCanonical.version(song.title).words
+        } ?: return null
+        return askSafely { ytMusicApiClient.getSong(row.videoId) }?.toAlbumPage(name)?.takeIf { isAnother(it.title) }
+    }
+
+    private fun YTSong.toAlbumPage(name: String): MusicPage.OnlineAlbum? {
         val id = albumId ?: return null
         val title = album?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         return MusicPage.OnlineAlbum(id, title, thumbnailUrl, name)
     }
 
     /**
-     * Whether [found], the search's best answer, is [title] by [name] and not a song near it: the same act and the same
-     * title, or an upload's title that holds both ("My Bloody Valentine - Sometimes (Official Video)").
+     * Whether [foundTitle] by [foundArtist], a search's answer, is [title] by [name] and not a song near it: the same act
+     * and the same title, or an upload's title that holds both ("My Bloody Valentine - Sometimes (Official Video)").
      */
-    private fun isSong(found: YTSong, title: String, name: String): Boolean {
+    private fun isSong(foundTitle: String, foundArtist: String, title: String, name: String): Boolean {
         fun words(s: String) = " ${SongKey.fold(s)} "
         val act = words(name)
-        val foundAct = words(found.artist)
+        val foundAct = words(foundArtist)
         if (act.isBlank() || foundAct.isBlank() || (act !in foundAct && foundAct !in act)) return false
         val wanted = words(SongKey.bareTitle(title))
-        val foundTitle = words(SongKey.bareTitle(found.title))
-        return wanted.isNotBlank() && foundTitle.isNotBlank() && (wanted == foundTitle || (foundTitle in wanted && act in wanted))
+        val found = words(SongKey.bareTitle(foundTitle))
+        return wanted.isNotBlank() && found.isNotBlank() && (wanted == found || (found in wanted && act in wanted))
     }
 
     /**
@@ -152,13 +180,14 @@ class MusicPageFinder @Inject constructor(
      * single's songs are often kept on their album alone, while its instrumental has a page of its own. That other
      * version is the last resort, and never when it isn't the act's own take of it ([OTHER_TAKES]).
      */
-    private suspend fun onlineAlbum(song: MusicPageQuery, album: String, artist: String): MusicPage? {
+    private suspend fun onlineAlbum(song: MusicPageQuery, album: String, artist: String): FoundAlbum? {
         val found = askSafely { ytMusicApiClient.resolveAlbum(album, artist) } ?: return null
         val page = MusicPage.OnlineAlbum(found.id, found.title, found.thumbnailUrl, artist)
         val asked = TrackCanonical.version(album).words
         val named = TrackCanonical.version(found.title).words
-        if (named == asked) return page
-        return albumOfSong(song) ?: page.takeIf { (named - asked).none { it in OTHER_TAKES } }
+        if (named == asked) return FoundAlbum(page, ofSong = false)
+        return albumOfSong(song)?.let { FoundAlbum(it, ofSong = true) }
+            ?: page.takeIf { (named - asked).none { it in OTHER_TAKES } }?.let { FoundAlbum(it, ofSong = false) }
     }
 
     /**
@@ -180,6 +209,12 @@ class MusicPageFinder @Inject constructor(
          * this the library's page opens, as when the lookup fails.
          */
         const val ONLINE_LOOKUP_MS = 6_000L
+
+        /**
+         * The most looking for the album behind a one-track single may take, on top of [ONLINE_LOOKUP_MS]: a page is found
+         * by then, so a slow answer costs the better page, never that one.
+         */
+        const val ALBUM_BEHIND_SINGLE_MS = 2_500L
 
         /**
          * What a release may not name unasked ([com.stash.core.common.VersionWords]' spelling): no singer, or someone
