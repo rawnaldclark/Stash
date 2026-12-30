@@ -60,4 +60,4 @@ Not yet. Until then, a Stash account keeps your likes, playlists and history saf
 
 ## Move from Android to iPhone, or back
 
-Your playlists come along through your Spotify or YouTube Music account. The iPhone beta can't read an Android backup yet.
+Your playlists come along through your Spotify or YouTube Music account. The iPhone app can't read an Android backup yet.
