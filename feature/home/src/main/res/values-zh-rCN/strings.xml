@@ -103,4 +103,5 @@
     <string name="home_album_added_to_queue">专辑已添加到队列</string>
     <string name="home_lossless_banner_action">设置 →</string>
     <string name="home_album_view_artist">查看艺人</string>
+    <string name="home_delete_mix_text"></string>
 </resources>
