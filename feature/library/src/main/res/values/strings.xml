@@ -276,4 +276,50 @@
     <string name="shared_track_err_retry">Couldn\'t load this song. Check your connection and try again.</string>
     <string name="shared_track_err_play">Couldn\'t play this song. Try again.</string>
     <string name="shared_track_err_add">Couldn\'t add this song. Try again.</string>
+
+    <!-- All Songs (On this device) -->
+    <string name="allsongs_share_title">Share</string>
+    <string name="allsongs_default_folder_name">Folder</string>
+    <string name="allsongs_subtitle_no_folders">Songs from folders you choose</string>
+    <string name="allsongs_folders_btn">Folders</string>
+    <string name="allsongs_no_match">No songs match “%s”</string>
+    <string name="allsongs_clear_search">Clear search</string>
+    <string name="allsongs_empty_no_folders">Pick the folders to scan for music</string>
+    <string name="allsongs_empty_with_folders">No songs found in your folders</string>
+    <string name="allsongs_choose_folders">Choose folders</string>
+    <string name="allsongs_manage_folders">Manage folders</string>
+    <string name="allsongs_folders_dialog_title">Scan folders</string>
+    <string name="allsongs_folders_dialog_empty">No folders yet. Songs in the folders you add (and their subfolders) show up here.</string>
+    <string name="allsongs_cd_remove_folder">Remove %s</string>
+    <string name="allsongs_rescan_now">Rescan now</string>
+    <string name="allsongs_add_folder">Add folder</string>
+    <string name="allsongs_done">Done</string>
+    <string name="allsongs_action_play_next">Play next</string>
+    <string name="allsongs_action_add_queue">Add to queue</string>
+    <string name="allsongs_action_share">Share</string>
+    <string name="allsongs_action_delete">Delete</string>
+    <string name="allsongs_msg_share_capped">Sharing the first %1$d of %2$d</string>
+    <string name="allsongs_msg_share_failed">Couldn\'t open the share sheet</string>
+    <plurals name="allsongs_delete_dialog_title">
+        <item quantity="one">Delete %d song?</item>
+        <item quantity="other">Delete %d songs?</item>
+    </plurals>
+    <string name="allsongs_delete_dialog_body">The files are deleted from your phone. This can\'t be undone.</string>
+    <string name="allsongs_msg_no_access">Couldn\'t get access to that folder</string>
+    <string name="allsongs_msg_already_added_rescan">Already added. Scanning it again.</string>
+    <string name="allsongs_msg_already_added">That folder is already added</string>
+    <string name="allsongs_conflict_download_folder">That\'s where Stash saves its downloads. Those songs are already in your Library.</string>
+    <string name="allsongs_conflict_inside_added">That folder is inside “%s”, which is already added.</string>
+    <string name="allsongs_conflict_contains_added">“%s” is already added and is inside that folder. Remove it first to add this one.</string>
+    <string name="allsongs_msg_playing_next">Playing %d next</string>
+    <string name="allsongs_msg_added_to_queue">Added %d to the queue</string>
+    <string name="allsongs_msg_deleting">Deleting %d…</string>
+    <string name="allsongs_msg_deleted_with_failed">Deleted %1$d. Couldn\'t delete %2$d (add the folder again to allow deleting).</string>
+    <string name="allsongs_msg_deleted">Deleted %d</string>
+    <plurals name="allsongs_scan_failed_folders">
+        <item quantity="one">%d folder couldn\'t be read (moved, or access lost?). Add it again to restore access.</item>
+        <item quantity="other">%d folders couldn\'t be read (moved, or access lost?). Add them again to restore access.</item>
+    </plurals>
+    <string name="allsongs_scan_incomplete">Some subfolders couldn\'t be read; their songs were kept.</string>
+    <string name="allsongs_scan_summary">Added %1$d, updated %2$d, removed %3$d</string>
 </resources>
