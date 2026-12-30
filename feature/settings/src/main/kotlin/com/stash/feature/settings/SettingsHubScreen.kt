@@ -98,7 +98,18 @@ fun SettingsHubScreen(
     val addonRows by addonsHub.rows.collectAsStateWithLifecycle()
 
     var searchQuery by remember { mutableStateOf("") }
-    val searchIndex = remember(context) { searchableIndex(settingsSearchIndex(context), yourStash = onOpenYourStash != null) }
+    val hiddenInSearch = hiddenCloudSettings(
+        available = cloud.available,
+        connected = cloudAccounts.isNotEmpty(),
+        driveSignedIn = cloudAccounts.any { it.signedIn && it.account.provider == com.stash.core.model.CloudProvider.GOOGLE_DRIVE },
+    )
+    val searchIndex = remember(context, hiddenInSearch) {
+        searchableIndex(
+            settingsSearchIndex(context),
+            yourStash = onOpenYourStash != null,
+            hidden = hiddenInSearch,
+        )
+    }
     val pageTitles = remember(context) {
         mapOf(
             SettingsPage.PLAYBACK to context.getString(R.string.settings_playback_title),

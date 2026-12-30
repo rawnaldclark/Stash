@@ -1,6 +1,7 @@
 package com.stash.feature.settings
 
 import com.google.common.truth.Truth.assertThat
+import com.stash.feature.settings.components.SettingsKey
 import org.junit.Test
 
 /**
@@ -66,6 +67,19 @@ class YourStashSearchTest {
 
     @Test fun `supporter finds both the claim on Lossless sources and the row on Your Stash`() {
         assertThat(search("kofi").map { it.page }).containsAtLeast(SettingsPage.LOSSLESS_SOURCES, SettingsPage.YOUR_STASH)
+    }
+
+    /** "Play my cloud copies first" and the Drive backup were found with no account connected, and led to a page without them. */
+    @Test fun `cloud settings are found only while their rows are there`() {
+        fun cloudKeys(available: Boolean, connected: Boolean = false, driveSignedIn: Boolean = false) =
+            searchableIndex(index, yourStash = true, hidden = hiddenCloudSettings(available, connected, driveSignedIn)).mapNotNull { it.key }
+                .filter { it in setOf(SettingsKey.CLOUD_STORAGE, SettingsKey.PREFER_CLOUD_COPIES, SettingsKey.CLOUD_FOLDERS, SettingsKey.GDRIVE_BACKUP) }
+
+        assertThat(cloudKeys(available = true)).containsExactly(SettingsKey.CLOUD_STORAGE)
+        assertThat(cloudKeys(available = true, connected = true))
+            .containsExactly(SettingsKey.CLOUD_STORAGE, SettingsKey.PREFER_CLOUD_COPIES, SettingsKey.CLOUD_FOLDERS)
+        assertThat(cloudKeys(available = true, connected = true, driveSignedIn = true)).hasSize(4)
+        assertThat(cloudKeys(available = false)).isEmpty()
     }
 
     @Test fun `with the link switched off, Your Stash leaves the index and nothing else does`() {

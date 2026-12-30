@@ -49,10 +49,27 @@ fun searchSettings(
 
 /**
  * The index the hub searches: Your Stash's entries only when the app can open it ([yourStash]: the link is switched on in
- * this build), so a result never leads nowhere.
+ * this build), and none of the rows that aren't on their page now ([hidden]), so a result never leads nowhere.
  */
-internal fun searchableIndex(index: List<SettingsSearchEntry>, yourStash: Boolean): List<SettingsSearchEntry> =
-    if (yourStash) index else index.filter { it.page != SettingsPage.YOUR_STASH }
+internal fun searchableIndex(
+    index: List<SettingsSearchEntry>,
+    yourStash: Boolean,
+    hidden: Set<SettingsKey> = emptySet(),
+): List<SettingsSearchEntry> = index.filter { (yourStash || it.page != SettingsPage.YOUR_STASH) && it.key !in hidden }
+
+/**
+ * The cloud settings with no row to land on: all of them in a build without cloud storage ([available] false), and until an
+ * account is connected ([connected]) everything but Cloud storage itself, where one is. The backup switch is on the card of
+ * a Google Drive that is signed in ([driveSignedIn]).
+ */
+internal fun hiddenCloudSettings(available: Boolean, connected: Boolean, driveSignedIn: Boolean): Set<SettingsKey> = buildSet {
+    if (!available) add(SettingsKey.CLOUD_STORAGE)
+    if (!available || !connected) {
+        add(SettingsKey.PREFER_CLOUD_COPIES)
+        add(SettingsKey.CLOUD_FOLDERS)
+    }
+    if (!available || !driveSignedIn) add(SettingsKey.GDRIVE_BACKUP)
+}
 
 private fun normalize(s: String): String =
     s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()

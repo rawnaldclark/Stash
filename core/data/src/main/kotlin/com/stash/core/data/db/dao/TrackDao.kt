@@ -430,6 +430,13 @@ data class CloudCopyCandidate(
     val sampleRateHz: Int?,
 )
 
+/** What a set of downloads takes up, and the lossless part of it ([TrackDao.getSizeOutside]). */
+data class DownloadsSize(
+    val totalBytes: Long = 0,
+    val losslessBytes: Long = 0,
+    val losslessCount: Int = 0,
+)
+
 /**
  * Data-access object for [TrackEntity].
  *
@@ -2581,6 +2588,25 @@ interface TrackDao {
     /** Total number of downloaded tracks (one-shot). */
     @Query("SELECT COUNT(*) FROM tracks WHERE is_downloaded = 1")
     suspend fun getCount(): Int
+
+    /**
+     * The downloaded songs whose file is in neither of the two places that are measured on the phone itself: Stash's own music
+     * folder, and the picked folder ([treeDocuments] and [folderDocuments] start and hold its files' addresses). Another folder
+     * picked before, or a song imported from where it was. Sizes as the rows have them.
+     */
+    @Query(
+        """
+        SELECT COALESCE(SUM(file_size_bytes), 0) AS totalBytes,
+               COALESCE(SUM(CASE WHEN LOWER(file_format) IN ('flac', 'alac', 'wav', 'ape', 'tta', 'wv', 'aiff') THEN file_size_bytes ELSE 0 END), 0) AS losslessBytes,
+               COALESCE(SUM(CASE WHEN LOWER(file_format) IN ('flac', 'alac', 'wav', 'ape', 'tta', 'wv', 'aiff') THEN 1 ELSE 0 END), 0) AS losslessCount
+        FROM tracks
+        WHERE is_downloaded = 1 AND file_path IS NOT NULL AND file_path != ''
+          AND INSTR(file_path, '/files/music/') = 0
+          AND (:treeDocuments IS NULL OR INSTR(file_path, :treeDocuments) != 1)
+          AND (:folderDocuments IS NULL OR INSTR(file_path, :folderDocuments) = 0)
+        """
+    )
+    suspend fun getSizeOutside(treeDocuments: String?, folderDocuments: String?): DownloadsSize
 
     /** Sum of all downloaded track file sizes in bytes (reactive). */
     @Query("SELECT COALESCE(SUM(file_size_bytes), 0) FROM tracks WHERE is_downloaded = 1")

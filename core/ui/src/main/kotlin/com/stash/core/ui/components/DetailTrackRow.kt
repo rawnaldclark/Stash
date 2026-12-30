@@ -37,7 +37,7 @@ import coil3.compose.AsyncImage
 import com.stash.core.model.MusicSource
 import com.stash.core.model.Track
 import com.stash.core.ui.theme.StashTheme
-import com.stash.core.ui.util.formatDuration
+import com.stash.core.ui.util.songLengthText
 
 /**
  * A single track row used in detail screens (playlist detail, liked songs, etc.).
@@ -194,7 +194,7 @@ fun DetailTrackRow(
                 strokeWidth = 2.dp,
             )
             else -> Text(
-                text = formatDuration(track.durationMs),
+                text = songLengthText(track.durationMs),
                 style = MaterialTheme.typography.bodySmall,
                 color = extendedColors.textTertiary,
             )
