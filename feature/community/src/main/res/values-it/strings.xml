@@ -1,3 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="community_length_minutes">%d min</string>
+    <string name="sessions_score">▲ %d</string>
+    <string name="community_earlier">Prima</string>
+    <string name="community_cancel">Elimina</string>
+    <string name="station_off_air">In onda</string>
+    <string name="community_age_just_now">proprio adesso</string>
+    <string name="sessions_recent_session">Tutte le sessioni</string>
+    <string name="autolive_off">Spento</string>
+    <string name="autolive_remove">Rimuovere</string>
+    <string name="sessions_vibe">“%1$s”</string>
+    <string name="station_cancel">Elimina</string>
+    <string name="station_vibe_empty">Aggiungi una riga su ciò che ascolti</string>
+    <string name="station_edit">Modifica</string>
+    <string name="station_count">%1$d / %2$d</string>
+    <string name="sessions_your_station">Le tue stazioni</string>
+    <string name="station_rename">Rinominare</string>
+    <string name="station_votes">▲ %1$d ▼ %2$d</string>
 </resources>
