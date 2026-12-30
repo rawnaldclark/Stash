@@ -1734,6 +1734,8 @@
     <string name="settings_soulseek_username">Username</string>
     <string name="settings_soulseek_password">Password</string>
     <string name="settings_soulseek_note">A new username is registered on first sign-in. There is no password reset. Other users can see your username and IP address, and some refuse people who share no files.</string>
+    <string name="settings_soulseek_prefill_note">We filled in your Stash username, but you can change it. Soulseek is a separate account: enter a password for Soulseek, not your Stash one. Soulseek sends it unencrypted, so don\'t reuse a password.</string>
+    <string name="settings_soulseek_wrong_password">Wrong password, or someone else already has that username. Try another.</string>
     <string name="settings_soulseek_sign_in">Sign in</string>
     <string name="settings_soulseek_signing_in">Signing in…</string>
     <string name="settings_soulseek_sign_out">Sign out</string>

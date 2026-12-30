@@ -20,6 +20,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.stash.core.data.weblink.account.AccountRepository
+import com.stash.core.data.weblink.account.AccountState
 import com.stash.data.download.lossless.soulseek.SoulseekAccountState
 import com.stash.data.download.lossless.soulseek.SoulseekClient
 import com.stash.data.download.lossless.soulseek.SoulseekCredentialStore
@@ -35,12 +37,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-data class SoulseekSignIn(val open: Boolean = false, val busy: Boolean = false, val error: String? = null)
+data class SoulseekSignIn(
+    val open: Boolean = false,
+    val busy: Boolean = false,
+    val error: String? = null,
+    /** The Stash account's username, filled in as a starting point; empty without a Stash account. */
+    val suggestedName: String = "",
+)
 
 @HiltViewModel
 class SoulseekViewModel @Inject constructor(
     private val client: SoulseekClient,
     private val store: SoulseekCredentialStore,
+    private val accounts: AccountRepository,
 ) : ViewModel() {
     val account = store.state.stateIn(
         viewModelScope,
@@ -50,7 +59,17 @@ class SoulseekViewModel @Inject constructor(
     private val _signIn = MutableStateFlow(SoulseekSignIn())
     val signIn = _signIn.asStateFlow()
 
-    fun open() { _signIn.value = SoulseekSignIn(open = true) }
+    fun open() {
+        viewModelScope.launch {
+            accounts.load() // reads this phone only, no network
+            val stashName = when (val account = accounts.state.value) {
+                is AccountState.SignedIn -> account.name
+                is AccountState.Member -> account.name
+                else -> ""
+            }
+            _signIn.value = SoulseekSignIn(open = true, suggestedName = stashName)
+        }
+    }
     fun dismiss() { if (!_signIn.value.busy) _signIn.value = SoulseekSignIn() }
     fun signOut() {
         viewModelScope.launch {
@@ -61,10 +80,10 @@ class SoulseekViewModel @Inject constructor(
 
     fun submit(username: String, password: String) {
         if (_signIn.value.busy || username.isBlank() || password.isEmpty()) return
-        _signIn.value = SoulseekSignIn(open = true, busy = true)
+        _signIn.value = _signIn.value.copy(busy = true, error = null)
         viewModelScope.launch {
             val error = client.signIn(username.trim(), password)
-            _signIn.value = if (error == null) SoulseekSignIn() else SoulseekSignIn(open = true, error = error)
+            _signIn.value = if (error == null) SoulseekSignIn() else _signIn.value.copy(busy = false, error = error)
         }
     }
 }
@@ -111,7 +130,7 @@ internal fun SoulseekSection(viewModel: SoulseekViewModel = hiltViewModel()) {
         return
     }
 
-    var username by rememberSaveable { mutableStateOf("") }
+    var username by rememberSaveable { mutableStateOf(signIn.suggestedName) }
     // Not saveable: a password is not written to the saved instance state.
     var password by remember { mutableStateOf("") }
     AlertDialog(
@@ -132,8 +151,21 @@ internal fun SoulseekSection(viewModel: SoulseekViewModel = hiltViewModel()) {
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                 )
+                if (signIn.suggestedName.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.settings_soulseek_prefill_note),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 Text(stringResource(R.string.settings_soulseek_note), style = MaterialTheme.typography.bodySmall)
-                signIn.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                signIn.error?.let {
+                    val message = if (it == "INVALIDPASS") {
+                        stringResource(R.string.settings_soulseek_wrong_password)
+                    } else {
+                        it
+                    }
+                    Text(message, color = MaterialTheme.colorScheme.error)
+                }
             }
         },
         confirmButton = {
