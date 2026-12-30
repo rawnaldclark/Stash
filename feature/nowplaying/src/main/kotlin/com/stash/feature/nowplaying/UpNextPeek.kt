@@ -1,5 +1,6 @@
 package com.stash.feature.nowplaying
 
+import android.content.res.Resources
 import com.stash.core.common.primaryArtist
 import com.stash.core.model.RepeatMode
 import com.stash.core.model.Track
@@ -50,19 +51,24 @@ internal fun roomUpNextPeek(roomQueue: List<SharedTrack>): UpNextPeek? =
     roomQueue.firstOrNull()?.let { UpNextPeek.Song(it.title, it.artist.primaryArtist()) }
 
 /** The line's text after "Up next · ": "Title — Artist", the title alone without an artist. */
-internal fun upNextDetail(peek: UpNextPeek): String = when (peek) {
+internal fun upNextDetail(peek: UpNextPeek, resources: Resources): String = when (peek) {
     is UpNextPeek.Song -> if (peek.artist.isBlank()) peek.title else "${peek.title} — ${peek.artist}"
-    UpNextPeek.SameSongAgain -> "Repeating this song"
+    UpNextPeek.SameSongAgain -> resources.getString(R.string.np_up_next_repeating)
 }
 
 /**
  * What TalkBack reads for the line, saying where a tap goes: "Up next: Title by Artist. Opens the
  * queue." In a room the tap opens the session, whose sheet holds the room's Up next.
  */
-internal fun upNextDescription(peek: UpNextPeek, inRoom: Boolean): String {
+internal fun upNextDescription(peek: UpNextPeek, inRoom: Boolean, resources: Resources): String {
     val what = when (peek) {
-        is UpNextPeek.Song -> if (peek.artist.isBlank()) peek.title else "${peek.title} by ${peek.artist}"
-        UpNextPeek.SameSongAgain -> "repeating this song"
+        is UpNextPeek.Song ->
+            if (peek.artist.isBlank()) peek.title
+            else resources.getString(R.string.np_up_next_song_by, peek.title, peek.artist)
+        UpNextPeek.SameSongAgain -> resources.getString(R.string.np_up_next_repeating_lower)
     }
-    return "Up next: $what. Opens the ${if (inRoom) "session" else "queue"}."
+    return resources.getString(
+        if (inRoom) R.string.np_up_next_cd_session else R.string.np_up_next_cd_queue,
+        what,
+    )
 }

@@ -1582,7 +1582,7 @@ fun NowPlayingScreen(
                                     // stream rather than a local file), a small wifi glyph prefixes
                                     // the line so the user knows playback is using their connection.
                                     if (track != null) {
-                                        val qualityText = trackQualityText(track)
+                                        val qualityText = trackQualityText(track, androidx.compose.ui.platform.LocalResources.current)
                                         if (inTidalApp && !playOn.elsewhere) {
                                             // Tidal makes the sound, and doesn't say in what quality.
                                             Spacer(modifier = Modifier.height(spacing.artistToQuality.dp))
@@ -2174,7 +2174,7 @@ private fun TitleActionButton(
     onAction: (NowPlayingAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val visual = actionVisual(action, visualState, pinned = true)
+    val visual = actionVisual(action, visualState, androidx.compose.ui.platform.LocalResources.current, pinned = true)
     WithAlbumChrome { chrome ->
         IconButton(onClick = { onAction(action) }, modifier = modifier.size(26.dp)) {
             val tint = if (visual.active) chrome.accent else npInk().copy(alpha = 0.7f)
@@ -2582,9 +2582,10 @@ private fun SleepTimerSheet(
                     // Live, to the second, while the sheet is open (it used to be worked out once,
                     // when the sheet opened, and sat still).
                     val remainingMs = rememberSleepTimerRemainingMs(currentState, everySecond = true) ?: 0L
-                    val spoken = "Music pauses in ${sleepTimerSpoken(remainingMs, withSeconds = true)}"
+                    val resources = androidx.compose.ui.platform.LocalResources.current
+                    val spoken = resources.getString(R.string.np_sleep_pauses_in, sleepTimerSpoken(remainingMs, withSeconds = true, resources = resources))
                     Text(
-                        text = "Music pauses in ${sleepTimerClock(remainingMs)}",
+                        text = resources.getString(R.string.np_sleep_pauses_in, sleepTimerClock(remainingMs)),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
@@ -2697,15 +2698,16 @@ private fun SpeedSheet(
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 36.dp),
         ) {
+            val resources = androidx.compose.ui.platform.LocalResources.current
             Text(
-                text = "Playback speed",
+                text = androidx.compose.ui.res.stringResource(R.string.np_action_playback_speed),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier
                     .padding(bottom = 4.dp)
                     .align(Alignment.CenterHorizontally),
             )
             Text(
-                text = speedLabel(currentSpeed),
+                text = speedLabel(currentSpeed, resources),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
@@ -2718,8 +2720,8 @@ private fun SpeedSheet(
                 val labelStyle = MaterialTheme.typography.labelMedium
                 val measurer = androidx.compose.ui.text.rememberTextMeasurer()
                 val density = androidx.compose.ui.platform.LocalDensity.current
-                val widestLabelPx = remember(labelStyle, density) {
-                    SpeedPresets.maxOf { measurer.measure(speedLabel(it), labelStyle, maxLines = 1).size.width }
+                val widestLabelPx = remember(labelStyle, density, resources) {
+                    SpeedPresets.maxOf { measurer.measure(speedLabel(it, resources), labelStyle, maxLines = 1).size.width }
                 }
                 val columns = with(density) {
                     speedPresetColumns(
@@ -2740,7 +2742,7 @@ private fun SpeedSheet(
                                     onClick = { onSelect(s) },
                                     label = {
                                         Text(
-                                            text = speedLabel(s),
+                                            text = speedLabel(s, resources),
                                             style = labelStyle,
                                             modifier = Modifier.fillMaxWidth(),
                                             textAlign = TextAlign.Center,

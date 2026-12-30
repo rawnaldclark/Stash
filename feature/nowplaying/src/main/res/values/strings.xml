@@ -827,4 +827,77 @@
     <string name="signal_hires_output_settings">Hi-Res output settings</string>
     <string name="np_a11y_show_front_cover">Show front cover</string>
     <string name="np_a11y_show_back_cover">Show back cover</string>
+
+    <!-- MiniPlayer & NowPlayingActionsUi -->
+    <string name="np_mini_up_next">Up next</string>
+    <string name="np_mini_loading">Loading</string>
+    <string name="np_mini_playing">Playing</string>
+    <string name="np_mini_paused">Paused</string>
+    <string name="np_action_tuning_radio">Tuning radio</string>
+    <string name="np_action_stop_radio">Stop radio</string>
+    <string name="np_action_start_radio">Start radio</string>
+    <string name="np_action_hide_lyrics">Hide lyrics</string>
+    <string name="np_action_lyrics">Lyrics</string>
+    <string name="np_action_connecting">Connecting…</string>
+    <string name="np_action_save_to_playlist">Save to Playlist</string>
+    <string name="np_action_share_song">Share song</string>
+    <string name="np_action_post_to_community">Post to Community</string>
+    <string name="np_action_view_album">View Album</string>
+    <string name="np_action_equalizer">Equalizer</string>
+    <string name="np_action_download">Download</string>
+    <string name="np_action_downloaded">Downloaded</string>
+    <string name="np_action_remove_download">Remove download</string>
+    <string name="np_action_flag_wrong_match">Flag as Wrong Match</string>
+    <string name="np_action_radio">Radio</string>
+    <string name="np_action_playback_speed">Playback speed</string>
+    <string name="np_action_playback_speed_detail">Playback speed · %1$s</string>
+    <string name="np_cd_standard_art">Standard art</string>
+    <string name="np_cd_full_art">Full art</string>
+    <string name="np_cd_more_actions_downloading">More actions, downloading</string>
+    <string name="np_cd_more_actions">More actions</string>
+    <string name="np_options_title">Track Options</string>
+    <string name="np_options_edit">Edit</string>
+    <string name="np_customize_top_bar">Customize top bar</string>
+    <string name="np_pins_full">The top bar is full. Unpin one to make room.</string>
+    <string name="np_pins_cap_hint">Pin up to %1$d actions to the top bar. The rest stay in this menu.</string>
+    <string name="np_pins_in_top_bar">In the top bar · %1$d of %2$d</string>
+    <string name="np_pins_nothing_pinned">Nothing pinned. The top bar keeps just the menu button.</string>
+    <string name="np_pins_in_this_menu">In this menu</string>
+    <string name="np_pins_beside_title">Beside the title</string>
+    <string name="np_pins_reset">Reset to Radio and Queue</string>
+    <string name="np_pins_state_pinned">Pinned to the top bar</string>
+    <string name="np_pins_state_full">In the menu. The top bar is full</string>
+    <string name="np_pins_state_menu">In the menu</string>
+    <string name="np_title_choice_sleep_timer">Sleep timer</string>
+    <string name="np_title_choice_none">Nothing</string>
+    <string name="np_title_choice_beside">Beside the title</string>
+    <string name="np_title_choice_not_beside">Not beside the title</string>
+
+    <!-- Playback speed, sleep timer, track quality, up next -->
+    <string name="np_speed_normal">Normal</string>
+    <string name="np_sleep_end_badge">End</string>
+    <string name="np_sleep_cd_countdown">Sleep timer: %1$s left</string>
+    <string name="np_sleep_cd_end_of_track">Sleep timer: pauses at the end of this track</string>
+    <string name="np_sleep_cd_off">Set sleep timer</string>
+    <string name="np_sleep_pauses_in">Music pauses in %1$s</string>
+    <plurals name="np_unit_hours">
+        <item quantity="one">%d hour</item>
+        <item quantity="other">%d hours</item>
+    </plurals>
+    <plurals name="np_unit_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <plurals name="np_unit_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
+    <string name="np_quality_via_jiosaavn">via JioSaavn</string>
+    <string name="np_quality_via_yt">via YT</string>
+    <string name="np_up_next_prefix">Up next</string>
+    <string name="np_up_next_repeating">Repeating this song</string>
+    <string name="np_up_next_repeating_lower">repeating this song</string>
+    <string name="np_up_next_song_by">%1$s by %2$s</string>
+    <string name="np_up_next_cd_queue">Up next: %1$s. Opens the queue.</string>
+    <string name="np_up_next_cd_session">Up next: %1$s. Opens the session.</string>
 </resources>
