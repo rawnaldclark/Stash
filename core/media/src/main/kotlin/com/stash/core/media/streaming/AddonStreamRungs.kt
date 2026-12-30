@@ -165,7 +165,7 @@ class AddonStreamRung internal constructor(
         val answer = if (addon.trust == Trust.UNOFFICIAL) {
             withTimeoutOrNull(budget) { refs.stream(addon, q, pass, request) } ?: run {
                 Log.i(TAG, "$name took over ${budget / 1000} s; the play moves on")
-                refs.tooSlow(addon)
+                refs.tooSlow(addon, pass)
                 return null
             }
         } else {
@@ -205,11 +205,13 @@ class AddonStreamRung internal constructor(
         const val UNOFFICIAL_PLAY_BUDGET_MS = 6_000L
 
         /**
-         * The same for a Mornye extension: finding the song has the usual 6 s, then it downloads the song until it can be
-         * read (up to 20 s, and less when the play's resolve deadline is nearer: [com.stash.core.addons.ResolveDeadline]), and
-         * only then answers, so JioSaavn and YouTube always get their turn inside the 45 s deadline.
+         * The same for a Mornye extension: finding the song has the usual 6 s, and up to 7 s more where its search says no
+         * lengths and the likely songs are asked for one by one ([AddonRefs.DETAILS_MS]); then it downloads the song until it
+         * can be read (up to 20 s, and less when the play's resolve deadline is nearer:
+         * [com.stash.core.addons.ResolveDeadline]), and only then answers, so JioSaavn and YouTube always get their turn
+         * inside the 45 s deadline.
          */
-        const val MORNYE_PLAY_BUDGET_MS = 28_000L
+        const val MORNYE_PLAY_BUDGET_MS = 34_000L
 
         /** SPEC.md 5.3: with no `expiresAt`, a stream is good for 30 minutes. */
         private const val DEFAULT_TTL_MS = 30 * 60_000L

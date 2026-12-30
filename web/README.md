@@ -9,7 +9,7 @@ It is not deployed yet. See [Deploying](#deploying).
 
 ## Run it locally
 
-You need Node 22.12 or later. `.node-version` pins 24, which the Cloudflare build and the Website check
+You need Node 22.23.4 or later. `.node-version` pins 24, which the Cloudflare build and the Website check
 both use.
 
 ```bash

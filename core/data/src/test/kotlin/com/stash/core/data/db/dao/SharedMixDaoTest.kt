@@ -43,4 +43,13 @@ class SharedMixDaoTest {
         playlistDao.deleteById(followed)
         assertNull(dao.forPlaylist(followed))
     }
+
+    @Test fun `a rename reaches the owner's link, never a followed mix`() = runTest {
+        val owned = playlist("custom_a"); val followed = playlist("share:Kx7Qa2pL")
+        dao.insert(SharedMixEntity(owned, "AAAAAAAA", SharedMixEntity.ROLE_OWNER, editKey = "k", name = "A"))
+        dao.insert(SharedMixEntity(followed, "Kx7Qa2pL", SharedMixEntity.ROLE_FOLLOWER, name = "F"))
+        dao.renameOwned(owned, "Summer"); dao.renameOwned(followed, "Summer")
+        assertEquals("Summer", dao.forPlaylist(owned)?.name)
+        assertEquals("F", dao.forPlaylist(followed)?.name)
+    }
 }

@@ -194,6 +194,9 @@ class DiscoveryDownloadWorker @AssistedInject constructor(
 
         for ((index, queueItem) in pending.withIndex()) {
             if (stoppedBy != null) break
+            // Cancelled while it waited for its turn: on to the next one. After a Clear queue that is
+            // every song left, and a notification for each kept counting "1,204 of 3,000" long after it.
+            if (downloadQueueDao.getStatusById(queueItem.id) == DownloadStatus.SKIPPED) continue
             safeUpdateForeground(
                 title = notificationTitle,
                 text = applicationContext.getString(R.string.notif_downloads_progress, index + 1, pending.size),

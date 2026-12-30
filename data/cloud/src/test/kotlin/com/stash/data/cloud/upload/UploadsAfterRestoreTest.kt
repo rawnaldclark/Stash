@@ -303,7 +303,8 @@ class UploadsAfterRestoreTest {
         assertThat(app.runner.kicks).isEqualTo(0)
         // Saving it by hand again is asking for it here, and the next start leaves that alone.
         app.uploads.save(listOf(queued))
-        assertThat(app.runner.kicks).isEqualTo(1)
+        // Once or twice: the start's own look at the queue can come only now, find the song and ask for the same run.
+        assertThat(app.runner.kicks).isAtLeast(1)
         val again = start(backup)
         again.restore.settle()
         assertThat(again.state(queued)).isEqualTo(CloudUploadState.QUEUED.name)

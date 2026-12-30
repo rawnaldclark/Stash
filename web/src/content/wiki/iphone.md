@@ -1,14 +1,14 @@
 ---
 title: Stash for iPhone
 menu: iPhone
-description: Install the first iPhone beta, keep it working past 7 days, and see what's in it so far.
+description: Install Stash on your iPhone, keep it working past 7 days, and see what's in it so far.
 group: devices
 order: 4
-words: [ios, ipad, apple, app store, sideload, sideloadly, altstore, sidestore, ipa, testflight, 7 days, expired, trust, developer mode]
+words: [ios, ipad, apple, app store, sideload, sideloadly, altstore, sidestore, ipa, testflight, 7 days, expired, trust, developer mode, robot, captcha]
 related: [web-player, not-yet, support]
 ---
 
-The first iPhone beta came out on December 24, 2026. It's an early version: you search, download and play offline, and bring in playlists from Spotify and YouTube Music.
+Stash for iPhone streams and downloads music, plays offline, and brings in your playlists from Spotify and YouTube Music. It's newer than the Android app and can't do everything that one does yet.
 
 ## Install it
 
@@ -28,11 +28,15 @@ Apps installed with a free Apple ID stop after 7 days. That's Apple's rule. Inst
 
 ## What works, and what doesn't yet?
 
-**Works:** search, downloads, playing offline, your own music files, playlists and liked songs from Spotify and YouTube Music, and Auto-sync.
+**Works:** search, streaming, downloads, playing offline, your own music files, playlists and liked songs from Spotify and YouTube Music, Auto-sync, Daily Discover and your own mixes, lyrics, and scrobbling to Last.fm and ListenBrainz.
 
-**Not yet:** streaming, making playlists, Daily Discover and mixes, lyrics, the equalizer, radio, the sleep timer, crossfade, Last.fm, a Stash account, sharing and Community, CarPlay, and languages other than English.
+**Not yet:** making playlists, the equalizer, radio, the sleep timer, crossfade, a Stash account, sharing and Community, CarPlay, and languages other than English.
 
-We tried search, downloads and playing on a real iPhone. Signing in to Spotify or YouTube Music hasn't been tested on one yet, so if it fails, please [tell us](/wiki/support#report-a-bug).
+We tried search, streaming, downloads, lyrics, mixes, and signing in to Spotify and YouTube Music on a real iPhone. Last.fm and ListenBrainz haven't been tried there with a real account yet, so if connecting one fails, please [tell us](/wiki/support#report-a-bug).
+
+## Spotify keeps asking if I'm a robot
+
+That check is Spotify's own, and it can come back a few times. Tap **Cancel**, then **Connect**, and try again. If it still won't let you in, [copy your sign-in over from a computer](/wiki/accounts#sign-in-doesnt-work). On the iPhone, the button for it is called **Paste cookie instead**.
 
 ## Does it work on an iPad?
 
