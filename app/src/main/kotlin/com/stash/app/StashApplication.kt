@@ -373,6 +373,10 @@ class StashApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var mornyeAddons: dagger.Lazy<com.stash.core.addons.MornyeAddons>
 
+    /** Which of them has to be verified again; started with them. */
+    @Inject
+    lateinit var mornyeRunOut: dagger.Lazy<com.stash.core.addons.MornyeRunOut>
+
     /** Forgets other Spotify accounts' sign-ins whose account is gone (a restore, a removal cut short). */
     @Inject
     lateinit var spotifyExtraSignInCleanup: com.stash.core.data.sync.SpotifyExtraSignInCleanup
@@ -526,7 +530,12 @@ class StashApplication : Application(), Configuration.Provider {
         addonRegistry.start(applicationScope, losslessConfigFetcher.refreshedAt)
         // Mornye extensions: sources only in a build that has them on (debug until the feature is released). Off the
         // main thread: the first look at the engine loads its native library (~5 ms on a Pixel 5, 2026-12-12).
-        if (BuildConfig.MORNYE_ENABLED) applicationScope.launch { mornyeAddons.get().start(applicationScope) }
+        if (BuildConfig.MORNYE_ENABLED) {
+            applicationScope.launch {
+                mornyeAddons.get().start(applicationScope)
+                mornyeRunOut.get().start(applicationScope)
+            }
+        }
         // This install's own pass for Stash's Tidal add-on, once the add-on offers its check (anti-leech step 3).
         tidalInstallPass.start(applicationScope, signedDefaultAddons.unpassed, losslessConfigFetcher.refreshedAt)
         losslessQuotaRefresher.start(applicationScope)

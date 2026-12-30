@@ -243,6 +243,19 @@ class StreamSourceRegistry internal constructor(
         // set, and must never be handed a foreground result (or vice versa).
         val key = resolveKey(track.id, allowYouTube, allowYtDlp, speculative) + if (secondAsk) ":again" else ""
         inFlightResolves[key]?.let { return it.await() }
+        // The next song's look-ahead and its real play walk the same chain, except that a look-ahead stops before a source that
+        // costs something. So a play takes what a look-ahead under way finds, and walks itself only if that was nothing, in
+        // the time that is left of its own: a skip to a song whose look-ahead was running asked for it a second time, and
+        // YouTube stood in 15 to 22 s after the first ask had brought its FLAC (Pixel 5, 2026-12-29). A look-ahead that
+        // finds the real play under way has nothing to add.
+        var deadlineMs = LazyResolvingDataSource.RESOLVE_DEADLINE_MS
+        val other = if (secondAsk) null else inFlightResolves[resolveKey(track.id, allowYouTube, allowYtDlp, !speculative)]
+        if (other != null) {
+            if (speculative) return other.await()
+            val from = nanoTime()
+            withTimeoutOrNull(JOIN_LOOK_AHEAD_MS) { other.await() }?.let { return it }
+            deadlineMs -= (nanoTime() - from) / 1_000_000
+        }
 
         val fresh = resolveScope.async(start = CoroutineStart.LAZY) {
             // The timeout MUST live INSIDE the shared coroutine, not at the
@@ -262,9 +275,9 @@ class StreamSourceRegistry internal constructor(
             // us" — so a 45 s hang ended with the spinner cleared and no "Couldn't
             // find this track", and RefreshingDataSource's open() threw a
             // non-IOException Media3 never retries. doResolve still records it.
-            withTimeoutOrNull(LazyResolvingDataSource.RESOLVE_DEADLINE_MS) {
+            withTimeoutOrNull(deadlineMs) {
                 // The rungs may ask how much of the deadline is left (a Mornye extension keeps time for the sources after it).
-                withContext(ResolveDeadline(LazyResolvingDataSource.RESOLVE_DEADLINE_MS)) {
+                withContext(ResolveDeadline(deadlineMs)) {
                     doResolve(track, allowYouTube, allowYtDlp, speculative, secondAsk)
                 }
             }.also { found ->
@@ -732,5 +745,8 @@ class StreamSourceRegistry internal constructor(
         private fun isLosslessRung(name: String) = name in LOSSLESS_RUNGS || name.startsWith(AddonStreamRung.ORIGIN_PREFIX)
         /** A cloud copy's StreamUrl lifetime: its address is stable, so a long one. */
         private const val CLOUD_COPY_TTL_MS = 6 * 60 * 60 * 1000L
+
+        /** How long a play waits for the look-ahead of its song: longer than an extension may take, with time left for a walk of its own. */
+        private const val JOIN_LOOK_AHEAD_MS = 25_000L
     }
 }

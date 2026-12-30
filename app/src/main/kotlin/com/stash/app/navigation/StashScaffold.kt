@@ -114,6 +114,8 @@ fun StashScaffold(
     onTidyNoticeShown: suspend () -> Unit = {},
     clipNotices: Flow<Int?> = emptyFlow(),
     onClipNoticeShown: suspend () -> Unit = {},
+    runOutNotices: Flow<com.stash.core.addons.MornyeRunOut.RanOut?> = emptyFlow(),
+    onRunOutNoticeShown: (key: String) -> Unit = {},
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -359,6 +361,23 @@ fun StashScaffold(
                     duration = SnackbarDuration.Long,
                 )
                 onClipNoticeShown()
+            }
+        }
+    }
+
+    // A Mornye extension's verification ran out (Tidal's and Amazon Music's do): once each time, as above. "Verify" opens its page.
+    LaunchedEffect(lifecycleOwner, runOutNotices) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            runOutNotices.collect { n ->
+                if (n == null) return@collect
+                val result = snackbarHostState.showSnackbar(
+                    message = context.getString(com.stash.app.R.string.extension_ran_out, n.name),
+                    actionLabel = context.getString(com.stash.app.R.string.extension_ran_out_verify),
+                    withDismissAction = true,
+                    duration = SnackbarDuration.Long,
+                )
+                onRunOutNoticeShown(n.key)
+                if (result == SnackbarResult.ActionPerformed) navController.navigate(SettingsMornyeRoute(n.key, verify = true))
             }
         }
     }
