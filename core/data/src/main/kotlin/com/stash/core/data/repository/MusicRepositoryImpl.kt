@@ -1829,7 +1829,9 @@ class MusicRepositoryImpl @Inject constructor(
         // method exists only for backward-compat with any pre-rebind caller.
         val track = trackDao.getById(trackId) ?: return
         val key = com.stash.core.data.blocklist.BlocklistKey.of(
-            artist = track.artist, title = track.title, matcher = trackMatcher,
+            artist = com.stash.core.data.library.FirstNames.artistOf(track),
+            title = com.stash.core.data.library.FirstNames.titleOf(track),
+            matcher = trackMatcher,
         )
         blocklistGuard.unblock(key)
     }

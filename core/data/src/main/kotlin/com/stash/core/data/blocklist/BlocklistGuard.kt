@@ -12,6 +12,7 @@ import com.stash.core.data.db.dao.fileUsedByAnotherTrack
 import com.stash.core.data.db.entity.TrackBlocklistEntity
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.library.CanonicalRecomputeState
+import com.stash.core.data.library.FirstNames
 import com.stash.core.data.sync.TrackMatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -62,10 +63,10 @@ class BlocklistGuard @Inject constructor(
         return blocklistDao.isBlocked(key, spotifyUri, youtubeId)
     }
 
-    /** Identity check by trackId (looks up the row, then forwards). */
+    /** Identity check by trackId (looks up the row, then forwards). A renamed song goes by the names it came with. */
     suspend fun isBlockedByTrackId(trackId: Long): Boolean {
         val track = trackDao.getById(trackId) ?: return false
-        return isBlocked(track.artist, track.title, track.spotifyUri, track.youtubeId)
+        return isBlocked(FirstNames.artistOf(track), FirstNames.titleOf(track), track.spotifyUri, track.youtubeId)
     }
 
     /**
@@ -100,9 +101,13 @@ class BlocklistGuard @Inject constructor(
      * the current integrity worker does NOT walk the music directory
      * looking for orphans, so add a periodic file-orphan sweep separately
      * if that ever becomes a real issue.
+     *
+     * A song the listener renamed (Edit details) is blocked by the names it came with, as its stored canonical words are: that
+     * is how a sync brings it again. By theirs it would come back, and a song that really has that name would be hidden. The
+     * list of blocked songs shows theirs.
      */
     suspend fun block(track: TrackEntity, source: BlockSource) {
-        val key = BlocklistKey.of(track.artist, track.title, matcher)
+        val key = BlocklistKey.of(FirstNames.artistOf(track), FirstNames.titleOf(track), matcher)
         val entry = TrackBlocklistEntity(
             canonicalKey = key,
             artist = track.artist,
