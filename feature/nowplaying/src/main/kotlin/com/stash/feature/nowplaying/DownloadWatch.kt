@@ -1,5 +1,6 @@
 package com.stash.feature.nowplaying
 
+import android.content.res.Resources
 import com.stash.core.model.DownloadStatus
 import com.stash.core.model.DownloadWaitReason
 
@@ -40,17 +41,21 @@ internal fun downloadWatchOf(status: DownloadStatus?): DownloadWatch = when (sta
 internal fun downloadWatchMessage(
     watch: DownloadWatch,
     title: String,
+    resources: Resources,
     reason: DownloadWaitReason? = null,
 ): String? = when (watch) {
-    DownloadWatch.FAILED -> "Couldn't download '$title'."
+    DownloadWatch.FAILED -> resources.getString(R.string.np_download_failed, title)
     // Why it waits, from its own queue row.
-    DownloadWatch.WAITING_FOR_LOSSLESS -> when (reason) {
-        DownloadWaitReason.AAC -> "'$title' isn't available as AAC yet."
-        DownloadWaitReason.RESET -> "'$title' is waiting for the daily reset."
-        DownloadWaitReason.TIDAL_BUSY -> "Tidal is busy. Trying '$title' again shortly."
-        DownloadWaitReason.FALLBACK -> "'$title' waits for Lossy fallback to be on."
-        DownloadWaitReason.LOSSLESS, null -> "Waiting for a lossless copy of '$title'."
-    }
-    DownloadWatch.CANCELLED -> "Download of '$title' cancelled."
+    DownloadWatch.WAITING_FOR_LOSSLESS -> resources.getString(
+        when (reason) {
+            DownloadWaitReason.AAC -> R.string.np_download_wait_aac
+            DownloadWaitReason.RESET -> R.string.np_download_wait_reset
+            DownloadWaitReason.TIDAL_BUSY -> R.string.np_download_wait_tidal_busy
+            DownloadWaitReason.FALLBACK -> R.string.np_download_wait_fallback
+            DownloadWaitReason.LOSSLESS, null -> R.string.np_download_wait_lossless
+        },
+        title,
+    )
+    DownloadWatch.CANCELLED -> resources.getString(R.string.np_download_cancelled, title)
     DownloadWatch.RUNNING, DownloadWatch.DONE, DownloadWatch.GONE -> null
 }

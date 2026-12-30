@@ -20,9 +20,6 @@ import kotlin.math.sin
  */
 internal const val INSTRUMENTAL_MIN_GAP_MS = 3_000L
 
-/** What TalkBack reads for the ♪ row. */
-internal const val INSTRUMENTAL_BREAK_DESCRIPTION = "Instrumental break"
-
 /**
  * One instrumental break: the music from [startMs] until the next sung line at [endMs]. [endMs]
  * is null for an outro (a break with no sung line after it), which runs to the end of the song.
