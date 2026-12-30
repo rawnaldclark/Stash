@@ -1,26 +1,71 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Home's Community section and the See all page -->
+    <!-- Home's Community section and the Community page -->
     <string name="community_title">Community</string>
+
+    <!-- Posts and stations as sentences. The names and the titles are shown bright, the words between them a step back,
+         so keep each a whole sentence and put the placeholders wherever your language wants them.
+         %1$s: who made or posted it; %2$s: the playlist's or the song's title -->
+    <string name="community_who_made">%1$s made %2$s</string>
+    <string name="community_who_posted">%1$s posted %2$s</string>
+    <!-- Your own post. %1$s: the title -->
+    <string name="community_you_made">You made %1$s</string>
+    <string name="community_you_posted">You posted %1$s</string>
+    <!-- A station on the air. %1$s: the host's name; %2$s: the song playing now -->
+    <string name="community_live_playing">%1$s is live, playing %2$s</string>
+    <string name="community_live">%1$s is live</string>
+    <!-- How many people are listening to a station right now -->
+    <plurals name="community_here">
+        <item quantity="one">%d here</item>
+        <item quantity="other">%d here</item>
+    </plurals>
+    <!-- On a post's page, over its title. %1$s: who made or posted it; %2$s: when, "3 days ago" -->
+    <string name="community_made_this">%1$s made this %2$s</string>
+    <string name="community_posted_this">%1$s posted this %2$s</string>
+    <!-- On your own post's page. %1$s: when, "3 days ago" -->
+    <string name="community_you_made_this">You made this %1$s</string>
+    <string name="community_you_posted_this">You posted this %1$s</string>
+    <!-- The last row under Home's posts when there are few: opens the posting picker -->
+    <string name="community_post_something">Post something</string>
+    <string name="community_post_something_body">A song or one of your playlists</string>
+    <!-- TalkBack: what tapping a post's sentence does -->
+    <string name="community_open_post">Open post</string>
+    <!-- TalkBack: what tapping one of the three waiting posts does: it becomes the big one above them -->
+    <string name="community_bring_to_front">Bring to the front</string>
+    <string name="community_pause">Pause</string>
+    <string name="community_saved">Saved</string>
+    <!-- Short messages after an action on a post -->
+    <string name="community_saved_to_library">Saved to your library</string>
+    <string name="community_added_to_liked">Added to Liked Songs</string>
+    <string name="community_play_failed">Couldn\'t play this. Try again.</string>
+    <string name="community_save_failed">Couldn\'t save this. Try again.</string>
+    <string name="community_follow_failed">Couldn\'t do that right now. Try again.</string>
+
+    <!-- Home's one-time card about Community, before it's turned on. %1$s: the song you played last -->
+    <string name="community_invite_title">You just played %1$s. What\'s everyone else playing?</string>
+    <string name="community_invite_body">Community is songs and playlists from other listeners. It\'s off, and nothing is sent until you turn it on.</string>
+    <string name="community_invite_on">Turn on</string>
+    <string name="community_invite_not_now">Not now</string>
     <string name="community_see_all">See all</string>
     <string name="community_back">Back</string>
     <!-- The See all page's button that opens the posting picker -->
     <string name="community_post">Post</string>
-    <!-- See all's three lists -->
-    <string name="community_segment_top">Top this week</string>
-    <!-- The Top list when fewer than 5 posts went up this week, so it shows every live post by votes -->
-    <string name="community_segment_top_all">Top</string>
-    <!-- Small label on See all > Top, above the posts older than this week (shown after the week's chart) -->
-    <string name="community_earlier">Earlier</string>
+    <!-- The Community page's lists, as chips. Everything: this week's top posts, then the older ones -->
+    <string name="community_segment_everything">Everything</string>
+    <!-- The newest posts first -->
     <string name="community_segment_new">New</string>
-    <string name="community_segment_mine">Your posts</string>
-    <!-- Over the most voted post, on Home and on See all -->
-    <string name="community_hero_eyebrow">#1 this week</string>
-    <!-- Over the most voted post when the list reaches past this week (fewer than 5 posts in it) -->
-    <string name="community_hero_eyebrow_all">#1</string>
-    <!-- Home: the last card of the rail, which opens the posting picker -->
-    <string name="community_share_card_title">Share yours</string>
-    <string name="community_share_card_body">A song or playlist</string>
+    <!-- Stations on the air right now -->
+    <string name="community_segment_live">Live</string>
+    <string name="community_segment_playlists">Playlists</string>
+    <string name="community_segment_songs">Songs</string>
+    <!-- Your own posts -->
+    <string name="community_segment_mine">Yours</string>
+    <!-- Over the week's most voted posts -->
+    <string name="community_this_week">This week</string>
+    <!-- The same list when fewer than 5 posts went up this week, so it shows every live post by votes -->
+    <string name="community_top_posts">Top posts</string>
+    <!-- Above the posts older than this week (shown after the week's) -->
+    <string name="community_earlier">Earlier</string>
 
     <!-- What a post is -->
     <string name="community_kind_playlist">Playlist</string>
@@ -56,8 +101,6 @@
     </plurals>
     <string name="community_leaves_today">Leaves today</string>
     <string name="community_hidden">Hidden by votes</string>
-    <!-- A short tag on your own post in a list -->
-    <string name="community_you">YOU</string>
 
     <!-- The vote pill's own words are in core/ui (vote_up, vote_down, votes, vote_listen_first). -->
     <!-- Shown when a dimmed vote arrow is tapped -->
@@ -93,8 +136,6 @@
     <string name="community_taken_down">Post taken down</string>
     <!-- After posting, from the confirm sheet -->
     <string name="community_posted">Posted to Community</string>
-    <!-- "Posted by Maya · 3 days ago" -->
-    <string name="community_posted_by">Posted by %1$s · %2$s</string>
     <string name="community_play">Play</string>
     <string name="community_like">Like</string>
     <string name="community_liked">Liked</string>
@@ -109,33 +150,14 @@
 
     <!-- Sessions: live listening others join. A "station" is one person's radio; its "session" is one time on the air.
          These show only while the server has Sessions turned on. -->
-    <!-- Home, over the round cards of the stations you follow. Shown in capitals. -->
+    <!-- The Live list, over your own station and the ones you follow that aren't on the air -->
     <string name="sessions_your_stations">Your stations</string>
-    <!-- Home and the Sessions screen, over the stations on the air right now. Shown in capitals. -->
+    <!-- Over a station's sentence, and over the Live list: on the air right now -->
     <string name="sessions_live_now">Live now</string>
-    <!-- After "Live now": how many stations are on the air -->
-    <plurals name="sessions_live_count">
-        <item quantity="one">%d station</item>
-        <item quantity="other">%d stations</item>
-    </plurals>
-    <!-- Home, beside "Live now": opens the Sessions screen, the list of every station on the air -->
-    <string name="sessions_all">All sessions</string>
     <!-- Home, under "Live now" when no station is on the air -->
     <string name="sessions_nobody_live">Nobody\'s live right now</string>
-    <!-- Home, over Community's posts when the Sessions rows are above them. Shown in capitals. -->
-    <string name="sessions_posts_label">Top this week</string>
-    <string name="sessions_posts_label_all">Top posts</string>
-    <!-- A small badge on the cover of a song a station is playing right now -->
-    <string name="sessions_live">LIVE</string>
-    <!-- Under a followed station's round card while it's on the air: LIVE and how many are listening. %d: listeners -->
-    <string name="sessions_live_listeners">LIVE · %d</string>
     <!-- Under a followed station's round card when it isn't on the air and has no set hours -->
     <string name="sessions_off_air">Off air</string>
-    <!-- On a Live now card: how many people are listening to the station, the host not counted -->
-    <plurals name="sessions_listening">
-        <item quantity="one">%d listening</item>
-        <item quantity="other">%d listening</item>
-    </plurals>
     <!-- On a Live now card when nobody has tuned in yet -->
     <string name="sessions_just_host">Just the host</string>
     <!-- On a Live now card whose session has 50 listeners: nobody else can tune in -->
@@ -150,8 +172,6 @@
     <string name="sessions_tune_in">Tune in</string>
     <!-- TalkBack: what tapping a followed station that isn't on the air does -->
     <string name="sessions_open_station">Open station</string>
-    <!-- The Sessions screen: every station on the air right now -->
-    <string name="sessions_title">Sessions</string>
     <!-- A button: start playing your station for others to tune in to -->
     <string name="sessions_go_live">Go live</string>
     <!-- The same button while your station is on the air: opens your session -->

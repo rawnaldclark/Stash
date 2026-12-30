@@ -284,6 +284,8 @@ class HomeSectionsPreference @Inject constructor(
     private val cardOrderKey = stringPreferencesKey("home_cards_order")
     private val showLikedKey = booleanPreferencesKey("show_liked_on_home")
     private val communityOnKey = booleanPreferencesKey("community_on")
+    /** "Not now" on Home's one-time card about Community. Turning Community on or off answers it too. */
+    private val communityAskedKey = booleanPreferencesKey("community_asked")
     private val searchBrowseKey = booleanPreferencesKey("search_moods_genres")
     /** Set by any write of [orderKey]: a reorder ends the one-time Your listening promotion. */
     private val listeningPromotedKey = booleanPreferencesKey("your_listening_promoted_v1")
@@ -315,6 +317,14 @@ class HomeSectionsPreference @Inject constructor(
     /** Community's own switch (spec 2026-09-26 §3): off until turned on in Settings ▸ Home layout. */
     val communityOn: Flow<Boolean> = context.homeSectionsDataStore.data.map { prefs ->
         prefs[communityOnKey] ?: false
+    }.distinctUntilChanged().catch { emit(false) }
+
+    /**
+     * Whether Home may still show its one card about Community: its switch has never been touched and the card hasn't been
+     * answered. Off when the store can't be read, so it never asks twice by mistake.
+     */
+    val communityUnasked: Flow<Boolean> = context.homeSectionsDataStore.data.map { prefs ->
+        prefs[communityOnKey] == null && prefs[communityAskedKey] != true
     }.distinctUntilChanged().catch { emit(false) }
 
     /**
@@ -417,6 +427,11 @@ class HomeSectionsPreference @Inject constructor(
             }
             prefs[communityOnKey] = on
         }
+    }
+
+    /** "Not now" on Home's card about Community: it never shows again. */
+    suspend fun setCommunityAsked() {
+        context.homeSectionsDataStore.edit { prefs -> prefs[communityAskedKey] = true }
     }
 
     suspend fun setSearchBrowseOn(on: Boolean) {

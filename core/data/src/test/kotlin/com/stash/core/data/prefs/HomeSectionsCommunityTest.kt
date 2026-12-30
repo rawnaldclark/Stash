@@ -52,4 +52,24 @@ class HomeSectionsCommunityTest {
         pref.setCommunityOn(true)
         assertEquals(placed, pref.visibleSections.first())
     }
+
+    @Test fun `Home's card about Community may show until it's answered, either way`() = runTest {
+        val pref = HomeSectionsPreference(context)
+        assertTrue(pref.communityUnasked.first())
+
+        pref.setCommunityAsked()
+        assertFalse(pref.communityUnasked.first())
+        // "Not now" leaves Community as it was: off, and still going to the top the first time it's turned on.
+        assertFalse(pref.communityOn.first())
+        pref.setCommunityOn(true)
+        assertEquals(listOf(HomeSection.DISCOVER, HomeSection.COMMUNITY), pref.visibleSections.first().take(2))
+    }
+
+    @Test fun `someone who has used the switch is never asked`() = runTest {
+        val pref = HomeSectionsPreference(context)
+        pref.setCommunityOn(true)
+        assertFalse(pref.communityUnasked.first())
+        pref.setCommunityOn(false)
+        assertFalse(pref.communityUnasked.first())
+    }
 }
