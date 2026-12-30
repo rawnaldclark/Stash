@@ -17,6 +17,10 @@ import android.view.KeyEvent
  * playback service while one is alive (playing, so in the foreground, so the start is allowed)
  * and otherwise redraws the widget as it really is: paused, with a Play that starts the service in
  * the foreground ([WidgetTransport.foreground]).
+ *
+ * The picture also lags a pause: a Next tapped before the widget is redrawn still comes here, though
+ * nothing plays any more. It is then the paused widget's Next (skip, then play, in the foreground):
+ * sent on as it was tapped it only changed the song, still paused, or did nothing at all.
  */
 object WidgetKeyRelay {
 
@@ -31,7 +35,7 @@ object WidgetKeyRelay {
 
     /** What the receiver does with one relayed tap. */
     sealed interface Route {
-        /** Send [transport] to the running playback service, as the notification would. */
+        /** Send [transport] to the playback service, as the notification would. */
         data class Forward(val transport: WidgetTransport) : Route
 
         /** The service is gone: mark the song paused and redraw the widget (its Play then works). */
@@ -50,12 +54,16 @@ object WidgetKeyRelay {
     /**
      * The route for [intent]. [serviceAlive]: the playback service is alive in this process
      * ([com.stash.core.media.PlaybackSessionBus.sessionAlive]); a receiver started in a fresh
-     * process after a crash sees false.
+     * process after a crash sees false. [playing]: it plays, or means to (it may be loading).
      */
-    fun route(intent: Intent?, serviceAlive: Boolean): Route {
+    fun route(intent: Intent?, serviceAlive: Boolean, playing: Boolean): Route {
         if (intent?.action != ACTION) return Route.Ignore
         val keyCode = intent.getIntExtra(EXTRA_KEY_CODE, KeyEvent.KEYCODE_UNKNOWN)
         if (keyCode !in RELAYED_KEYS) return Route.Ignore
-        return if (serviceAlive) Route.Forward(WidgetTransport(keyCode, foreground = false)) else Route.Redraw
+        return when {
+            keyCode == KeyEvent.KEYCODE_MEDIA_NEXT && !(serviceAlive && playing) -> Route.Forward(WidgetControls.NEXT_WHILE_PAUSED)
+            serviceAlive -> Route.Forward(WidgetTransport(keyCode, foreground = false))
+            else -> Route.Redraw
+        }
     }
 }
