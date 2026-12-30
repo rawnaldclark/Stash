@@ -170,4 +170,17 @@
     <string name="community_age_days_short">%dj</string>
     <string name="community_earlier">Auparavant</string>
     <string name="station_name_label">Nom de la station</string>
+    <string name="station_next_on">Prochainement à l\'antenne : %1$s</string>
+    <string name="station_hidden">Masqué par les votes : vous êtes le seul à le voir.</string>
+    <string name="sessions_name_line">Tous les participants à la session voient votre nom : %1$s</string>
+    <string name="community_take_down_title">Supprimer ce message ?</string>
+    <string name="station_vibe_title">Qu\'est-ce qui passe ce soir ?</string>
+    <string name="station_delete_title">Supprimer cette station ?</string>
+    <string name="station_share_text">Écoutez %1$s sur Stash : %2$s</string>
+    <string name="station_vibe_label">Qu\'est-ce qui passe ce soir ?</string>
+    <string name="sessions_your_station">Votre station</string>
+    <string name="autolive_off">Désactivé</string>
+    <string name="autolive_remove">Supprimer</string>
+    <string name="station_title">Station</string>
+    <string name="sessions_recent">Récents</string>
 </resources>
