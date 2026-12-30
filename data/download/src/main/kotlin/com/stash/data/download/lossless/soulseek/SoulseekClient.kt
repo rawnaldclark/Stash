@@ -110,11 +110,13 @@ class SoulseekClient @Inject constructor(
         try {
             val live = connected() ?: return@withContext null
             val found = ConcurrentLinkedQueue<SoulseekFile>()
+            val answered = java.util.concurrent.atomic.AtomicInteger()
             // The server bans clients that flood it with searches: space them out.
             searching.withLock {
                 delay((lastSearchMs + SEARCH_GAP_MS - System.currentTimeMillis()).coerceAtLeast(0L))
                 lastSearchMs = System.currentTimeMillis()
                 live.search(term) { response ->
+                    answered.incrementAndGet()
                     response.files.forEach { file ->
                         if (file.filename.endsWith(".flac", ignoreCase = true) && found.size < MAX_RESULTS) {
                             found += SoulseekFile(
@@ -133,6 +135,12 @@ class SoulseekClient @Inject constructor(
                 }
             }
             delay(SEARCH_WINDOW_MS)
+            val blocked = live.excludedPhrases.filter { it.isNotEmpty() && it in term.lowercase() }
+            Log.i(
+                TAG,
+                "search '$term': ${answered.get()} peers answered, ${found.size} flac; " +
+                    "server lists ${live.excludedPhrases.size} excluded phrases, matching this search: $blocked",
+            )
             found.toList()
         } catch (e: CancellationException) {
             throw e

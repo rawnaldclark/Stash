@@ -189,6 +189,11 @@ class SoulseekSession(
 
     val isConnected: Boolean get() = server != null && !closed
 
+    /** Phrases the server does not allow on the search network (server code 160), lower case. */
+    @Volatile
+    var excludedPhrases: List<String> = emptyList()
+        private set
+
     /**
      * Connects, logs in, and completes the session handshake. Blocking.
      *
@@ -286,6 +291,13 @@ class SoulseekSession(
         when (message.code) {
             ConnectToPeer.CODE -> handleConnectToPeer(message.body)
             GetPeerAddress.CODE -> handlePeerAddress(message.body)
+
+            EXCLUDED_SEARCH_PHRASES -> {
+                val reader = MessageReader(message.body)
+                excludedPhrases = List(reader.readUInt32().toInt().coerceIn(0, 100_000)) {
+                    reader.readString().lowercase()
+                }
+            }
 
             PossibleParents.CODE -> handlePossibleParents(message.body)
 
@@ -1050,6 +1062,8 @@ class SoulseekSession(
     }
 
     companion object {
+        private const val EXCLUDED_SEARCH_PHRASES = 160L
+
         const val DEFAULT_HOST = "server.slsknet.org"
         const val DEFAULT_PORT = 2242
 
