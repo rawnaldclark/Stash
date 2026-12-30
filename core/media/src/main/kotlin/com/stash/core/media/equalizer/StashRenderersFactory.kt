@@ -55,7 +55,7 @@ private val samsungSafeSelector = MediaCodecSelector { mimeType, secure, tunneli
  * - **Float output on.** Decoders deliver float (Media3 asks MediaCodec for it
  *   once the sink takes float directly), 24-bit content keeps all 24 bits,
  *   and the AudioTrack is opened at the song's own sample rate.
- * - **Tuning, the EQ, bass, loudness and limiter run in the output stage**, in
+ * - **A song's own volume, Tuning, the EQ, bass, loudness, volume boost and limiter run in the output stage**, in
  *   float, only while one of them is actually doing something ([FloatDspChain]).
  *   Off, the samples pass through untouched. Every player built here gets
  *   Tuning (the search and Recap previews included): it lives in this stage.
@@ -71,6 +71,7 @@ private val samsungSafeSelector = MediaCodecSelector { mimeType, secure, tunneli
  *
  * @param mainPlayback true for the playback service's players, false for any
  *   other (the search preview): see [OutputSession.mainPlayback].
+ * @param songVolumes the volumes the listener gave single songs; null for the previews, which play a song as it is.
  */
 @OptIn(UnstableApi::class)
 class StashRenderersFactory(
@@ -80,6 +81,7 @@ class StashRenderersFactory(
     private val hiResOutputController: HiResOutputController,
     private val tuningController: TuningController,
     mainPlayback: Boolean,
+    private val songVolumes: SongVolumes? = null,
 ) : DefaultRenderersFactory(context) {
 
     /** This factory's player's facts for its output stage (fed by the service's analytics listener). */
@@ -118,17 +120,15 @@ class StashRenderersFactory(
                     FloatDspChain(
                         eqPlan = { eqController.plan.value }, // worked out off this thread
                         loudnessState = {
-                            // This player's own song gain (see OutputSession.trackGainDb).
-                            val shared = loudnessController.state.value
-                            val own = outputSession.trackGainDb
-                            if (own == null || own == shared.currentTrackGainDb) shared
-                            else shared.copy(currentTrackGainDb = own)
+                            // This player's own song gain; no boost on a DAC kept bit-perfect.
+                            outputSession.loudness(loudnessController.state.value.heard(eqController.keepsBitPerfect.value))
                         },
                         tuningHz = tuningController::outputHz,
                         pitchStages = PitchStageFactory(tuningController::newStage),
                         song = outputSession.shift,
                         monitor = tuningMonitor,
                         songMonitor = songMonitor,
+                        songVolume = songVolumes?.onStream(outputSession.songs) { eqController.keepsBitPerfect.value } ?: SongVolume.NONE,
                     )
                 },
             )

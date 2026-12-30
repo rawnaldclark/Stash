@@ -2,8 +2,12 @@ package com.stash.feature.settings.equalizer
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.stash.core.media.PlayerRepository
+import com.stash.core.media.cast.BrowserOutputs
 import com.stash.core.media.cast.CastConnection
 import com.stash.core.media.cast.CastDevices
+import com.stash.core.media.cast.WebCastRemote
+import com.stash.core.media.computer.ComputerRemote
 import com.stash.core.media.equalizer.BitPerfectDac
 import com.stash.core.media.equalizer.EqController
 import com.stash.core.media.equalizer.EqDacGate
@@ -11,16 +15,40 @@ import com.stash.core.media.equalizer.EqLooks
 import com.stash.core.media.equalizer.EqMath
 import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.Look
+import com.stash.core.media.equalizer.LoudnessController
+import com.stash.core.media.equalizer.SongVolumes
+import com.stash.core.media.tidal.TidalApp
+import com.stash.core.model.shownTitle
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+
+/** Why the volume boost, and a song's own volume, can't reach what plays now. */
+sealed interface BoostOut {
+    /** [device] plays the music itself: a speaker cast to, a linked browser or computer. */
+    data class Elsewhere(val device: String) : BoostOut
+
+    /** The song plays in the phone's own Tidal app. */
+    data object TidalApp : BoostOut
+
+    /** The DAC [name] is kept bit-perfect ([EqController.keepsBitPerfect]). */
+    data class BitPerfect(val name: String) : BoostOut
+}
+
+/** The song that plays, for "This song": its number, its name as Now Playing shows it, and the volume it was given, in dB. */
+data class SoundSong(val id: Long, val title: String, val db: Float = 0f)
 
 /**
  * The Sound sheet as it shows: the settings, the switch as it stands where the music goes now, "Hold to compare", and
- * what stops the equalizer from reaching the sound (a cast, a DAC kept bit-perfect).
+ * what stops the equalizer from reaching the sound (a cast, a DAC kept bit-perfect). The volume boost and the playing
+ * song's own volume beside it, which work with the equalizer on or off, and what stops those.
  */
 data class SoundUiState(
     /** The switch: the equalizer's own, or on a bit-perfect DAC that DAC's answer ([EqDacGate]). */
@@ -36,6 +64,12 @@ data class SoundUiState(
     val dac: BitPerfectDac? = null,
     /** The receiver a cast plays on, or null: the equalizer can't change a cast. */
     val castingTo: String? = null,
+    /** The volume boost, in dB; 0 is off. */
+    val boostDb: Float = 0f,
+    /** Why the boost and the song's own volume can't reach what plays now, or null: they can. */
+    val boostOut: BoostOut? = null,
+    /** The song that plays, or null with nothing playing. */
+    val song: SoundSong? = null,
 ) {
     /** Another look can be saved (at most [EqLooks.MAX_SAVED]). */
     val canSave: Boolean get() = savedLooks.size < EqLooks.MAX_SAVED
@@ -48,10 +82,37 @@ data class SoundUiState(
 class SoundViewModel @Inject constructor(
     private val controller: EqController,
     private val dacGate: EqDacGate,
+    private val loudness: LoudnessController,
+    private val songVolumes: SongVolumes,
+    private val player: PlayerRepository,
     castDevices: CastDevices,
+    // Tests leave these: no linked browser or computer, no Tidal app.
+    browsers: BrowserOutputs? = null,
+    computers: ComputerRemote? = null,
+    tidalApp: TidalApp? = null,
 ) : ViewModel() {
 
-    val uiState: StateFlow<SoundUiState> = combine(
+    /** The device that plays instead of this phone, as Now Playing names it. */
+    private val elsewhere: Flow<String?> = combine(
+        browsers?.session ?: flowOf(null),
+        computers?.attached ?: flowOf(null),
+        castDevices.connection,
+    ) { browser, computer, cast ->
+        browser?.takeIf { it.link != WebCastRemote.Link.STARTING }?.name ?: computer?.name ?: (cast as? CastConnection.Connected)?.deviceName
+    }
+
+    private val boostOut: Flow<BoostOut?> = combine(
+        elsewhere, tidalApp?.playing ?: flowOf(false), controller.keepsBitPerfect, dacGate.dac,
+    ) { device, inTidal, kept, dac ->
+        when {
+            device != null -> BoostOut.Elsewhere(device)
+            inTidal -> BoostOut.TidalApp
+            kept && dac != null -> BoostOut.BitPerfect(dac.name)
+            else -> null
+        }
+    }
+
+    private val equalizer: Flow<SoundUiState> = combine(
         controller.state,
         controller.comparing,
         dacGate.dac,
@@ -69,6 +130,18 @@ class SoundViewModel @Inject constructor(
             dac = dac,
             castingTo = (cast as? CastConnection.Connected)?.deviceName,
         )
+    }
+
+    private val song: Flow<SoundSong?> = combine(
+        // A song without a number (a search preview) has nothing to keep its volume by.
+        player.playerState.map { s -> s.currentTrack?.takeIf { it.id != 0L }?.let { SoundSong(it.id, it.shownTitle) } }.distinctUntilChanged(),
+        songVolumes.given,
+    ) { song, volumes -> song?.copy(db = volumes.of(song.id)) }
+
+    val uiState: StateFlow<SoundUiState> = combine(
+        equalizer, loudness.state.map { it.boostDb }.distinctUntilChanged(), boostOut, song,
+    ) { sheet, boost, out, song ->
+        sheet.copy(boostDb = boost, boostOut = out, song = song)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SoundUiState())
 
     /**
@@ -115,6 +188,14 @@ class SoundViewModel @Inject constructor(
     fun reset() {
         controller.reset()
         turnOn()
+    }
+
+    /** The volume boost to [db]. It isn't the equalizer's: the switch stays as it is. */
+    fun setBoost(db: Float) = loudness.setBoost(db)
+
+    /** Song [id]'s own volume to [db]. Nothing where another song has started meanwhile: a drag never lands on the next one. */
+    fun setSongVolume(id: Long, db: Float) {
+        player.playerState.value.currentTrack?.takeIf { it.id == id }?.let { songVolumes.set(it, db) }
     }
 
     /** Saves the bands as a look named [name]; false when it can't be (a blank name, or 12 saved already). */

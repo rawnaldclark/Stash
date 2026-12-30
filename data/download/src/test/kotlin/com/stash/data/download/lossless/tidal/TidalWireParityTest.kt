@@ -222,6 +222,28 @@ class TidalWireParityTest {
         assertThat(found.stream.codec).isEqualTo("aac")
     }
 
+    @Test fun `how loud Tidal says the song is - the same on both, FLAC and AAC`() {
+        search = searchHit()
+        stream = { hiResDash().with(""""replayGain":-10.1,"peakAmplitude":0.901468""") }
+        val flac = (same { it.lookup(query) } as TidalLookup.Found).stream.level!!
+        assertThat(flac.lufs).isWithin(0.001f).of(-7.9f)
+        assertThat(flac.peakDbfs!!).isWithin(0.01f).of(-0.9f)
+        stream = { aac().with(""""replayGain":3.2,"peakAmplitude":0.25""") }
+        val soft = (same { it.lookup(query, allowAac = true, aacOnly = true) } as TidalLookup.Found).stream.level!!
+        assertThat(soft.lufs).isWithin(0.001f).of(-21.2f)
+    }
+
+    @Test fun `a server that says nothing of loudness, or nonsense - the same stream as before on both`() {
+        search = searchHit()
+        stream = { hiResDash() }
+        val before = (same { it.lookup(query) } as TidalLookup.Found).stream
+        assertThat(before.level).isNull()
+        for (junk in listOf("\"loud\"", "\"-9\"", "{}", "[1]", "true", "null", "900", "0")) {
+            stream = { hiResDash().with("\"replayGain\":$junk,\"peakAmplitude\":$junk") }
+            assertThat((same { it.lookup(query) } as TidalLookup.Found).stream).isEqualTo(before)
+        }
+    }
+
     @Test fun `no confident match - a cached no-match on both`() {
         search = RelayAnswer(200, """{"tracks":[{"id":"td:1550546","title":"One More Time","artist":"Daft Punk","duration":320,"audioQuality":"LOSSLESS"}]}""")
         assertThat(same { it.lookup(query) }).isEqualTo(TidalLookup.NoMatch)
@@ -379,6 +401,9 @@ class TidalWireParityTest {
 
     /** What the relay answers one request with. [tag] is the relay's internal answer tag (`rights`), never on the wire. */
     data class RelayAnswer(val status: Int, val body: String, val headers: Map<String, String> = emptyMap(), val tag: String? = null) {
+        /** This answer with [fields] beside its own. */
+        fun with(fields: String) = copy(body = body.trim().dropLast(1) + "," + fields + "}")
+
         fun raw(): MockResponse = MockResponse().setResponseCode(status).setBody(body).also { r -> headers.forEach { (k, v) -> r.setHeader(k, v) } }
     }
 

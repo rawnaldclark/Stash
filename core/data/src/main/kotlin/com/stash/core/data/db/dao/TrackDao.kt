@@ -1079,6 +1079,14 @@ interface TrackDao {
         return aliases.mapNotNull { alias -> rows[alias.trackId]?.let { alias.value.toLong() to it } }.toMap()
     }
 
+    /** The merged-away ids of [kind] that now stand for one of [trackIds]: [aliasRowsRaw] the other way round. */
+    @Query("SELECT * FROM track_aliases WHERE kind = :kind AND track_id IN (:trackIds)")
+    suspend fun aliasRowsOf(kind: String, trackIds: List<Long>): List<TrackAliasEntity>
+
+    /** How many rows merges have taken away, said again after each merge: for what is kept outside the database by row id. */
+    @Query("SELECT COUNT(*) FROM track_aliases WHERE kind = 'track_id'")
+    fun mergedAwayCount(): Flow<Int>
+
     @Query("SELECT * FROM tracks WHERE soundcloud_id = :soundCloudId LIMIT 1")
     suspend fun findBySoundCloudId(soundCloudId: String): TrackEntity?
 
@@ -1695,6 +1703,21 @@ interface TrackDao {
         """
     )
     suspend fun markLoudnessFailed(id: Long, now: Long, nanSentinel: Float = Float.NaN)
+
+    /**
+     * Songs in a picked folder (`content://`) whose measurement was marked as failed count as never measured again.
+     * Every one of them failed while Stash couldn't read such a file; [tracksNeedingLoudness] then takes them.
+     */
+    @Query(
+        """
+        UPDATE tracks
+        SET loudness_measured_at = NULL
+        WHERE loudness_lufs IS NULL
+          AND loudness_measured_at IS NOT NULL
+          AND file_path LIKE 'content:%'
+        """
+    )
+    suspend fun forgetFailedPickedFolderLoudness()
 
     // ── True tuning (v81) ───────────────────────────────────────────────
 

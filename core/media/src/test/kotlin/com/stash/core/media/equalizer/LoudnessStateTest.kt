@@ -44,4 +44,20 @@ class LoudnessStateTest {
         // No peak data → use full computed gain
         assertThat(computeGain(-20f, null)).isWithin(0.001f).of(6f)
     }
+
+    @Test fun `the boost is whole dB from off to its most, and anything odd is off`() {
+        assertThat(LoudnessState().boostDb).isEqualTo(0f)
+        assertThat(LoudnessState.boostWithin(5.6f)).isEqualTo(6f)
+        assertThat(LoudnessState.boostWithin(-3f)).isEqualTo(0f)
+        assertThat(LoudnessState.boostWithin(40f)).isEqualTo(LoudnessState.BOOST_MAX_DB)
+        assertThat(LoudnessState.boostWithin(Float.NaN)).isEqualTo(0f)
+    }
+
+    @Test fun `a DAC kept bit-perfect hears no boost, the rest as it is`() {
+        val s = LoudnessState(enabled = true, currentTrackGainDb = -4f, boostDb = 6f)
+        assertThat(s.heard(keepsBitPerfect = false)).isSameInstanceAs(s)
+        assertThat(s.heard(keepsBitPerfect = true)).isEqualTo(s.copy(boostDb = 0f))
+        val off = LoudnessState()
+        assertThat(off.heard(keepsBitPerfect = true)).isSameInstanceAs(off) // the playback thread asks on every write
+    }
 }

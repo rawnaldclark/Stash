@@ -15,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.Test
 
 /**
@@ -59,6 +60,32 @@ class QbdlxQobuzSourceTest {
         assertThat(r.format.sampleRateHz).isEqualTo(96_000)
         assertThat(r.coverArtUrl).isEqualTo("https://art/large.jpg")
         coVerify { rateLimiter.reportSuccess(sid) }
+    }
+
+    @Test fun `a match says how loud Qobuz measured the recording, when it did`() = runTest {
+        enabledAndAcquired()
+        val measured = Json.parseToJsonElement("""{"replaygain_track_peak":0.734589,"replaygain_track_gain":-3.91}""")
+        coEvery { apiClient.search(any()) } returnsMany listOf(listOf(candidate().copy(audioInfo = measured)), listOf(candidate()))
+        coEvery { router.getFileUrl(42, 27) } returns ok()
+
+        val level = source().resolve(query)!!.level!!
+        assertThat(level.lufs).isWithin(0.001f).of(-14.09f)
+        assertThat(level.peakDbfs).isWithin(0.01f).of(-2.68f)
+        assertThat(source().resolve(query)!!.level).isNull()
+    }
+
+    @Test fun `whatever Qobuz writes in audio_info, the search is still read`() {
+        val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
+        for (info in listOf("[]", "null", "{}", "\"\"", """{"replaygain_track_gain":null}""", """{"replaygain_track_gain":{}}""", """{"replaygain_track_gain":"x"}""")) {
+            val found = json.decodeFromString<QbdlxSearchResponse>("""{"tracks":{"items":[{"id":7,"title":"t","audio_info":$info}]}}""")
+            assertThat(found.tracks.items.single().id).isEqualTo(7)
+            assertThat(found.tracks.items.single().level).isNull()
+        }
+        val found = json.decodeFromString<QbdlxSearchResponse>(
+            """{"tracks":{"items":[{"id":7,"title":"t","audio_info":{"replaygain_track_peak":1,"replaygain_track_gain":-11.15}}]}}""",
+        )
+        assertThat(found.tracks.items.single().level!!.lufs).isWithin(0.001f).of(-6.85f)
+        assertThat(found.tracks.items.single().level!!.peakDbfs).isEqualTo(0f)
     }
 
     @Test fun `a match says what Qobuz calls the recording, for what it is shown as`() = runTest {

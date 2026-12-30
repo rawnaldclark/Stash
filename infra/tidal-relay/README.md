@@ -9,7 +9,7 @@ from this folder now (`npm ci`, then `npx wrangler deploy`). Same Worker name, s
 
 - `GET /health` → `{ "ok": true, "provider": "tidal" }`
 - `GET /search?q=...` with `X-Access-Token` → `{ "tracks": [{ "id": "td:<id>", ... }] }`
-- `GET /stream/td:<id>?client=media3` with `X-Access-Token` → progressive FLAC URL or a signed DASH MPD URL, with the BitChord response fields. Progressive answers (FLAC and AAC) add `expiresAt` (epoch seconds, from Tidal's signed URL) when it is readable; DASH answers carry their expiry as `exp` in the signed URL. `?aac` is one of `1`, `only` or absent; any other value is treated as absent.
+- `GET /stream/td:<id>?client=media3` with `X-Access-Token` → progressive FLAC URL or a signed DASH MPD URL, with the BitChord response fields. Progressive answers (FLAC and AAC) add `expiresAt` (epoch seconds, from Tidal's signed URL) when it is readable; DASH answers carry their expiry as `exp` in the signed URL. FLAC and AAC answers add `replayGain` (dB, ReplayGain's reference) and `peakAmplitude` (1 = full scale), Tidal's own numbers for the track, when Tidal gives them; `?web=1` and `?web=mse` don't. `?aac` is one of `1`, `only` or absent; any other value is treated as absent.
 - `GET /album/<id>` and `GET /track/<id>` (`<id>` = `td:<n>` or `<n>`) with `X-Access-Token` → an album and its whole track list, or one track with its album's id: what a pasted Tidal link opens (see "Albums and tracks" below).
 - `GET /quota` with `X-Access-Token` and the signed install headers (below) → today's daily lossless count.
 - Signed `GET /dash/td/<id>.mpd` and `GET /dash/td/<id>/init.mp4` URLs need no header; their HMAC signatures (keyed by the `DASH_SIGNING_KEY` secret, see Deployment) expire after one hour.

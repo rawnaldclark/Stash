@@ -83,6 +83,11 @@ data class StreamUrl(
      * minute left a song on YouTube Opus for the six hours its link lives.
      */
     val losslessBusyUntilMs: Long? = null,
+    /**
+     * How loud the service says this copy of the song is: from YouTube and the user's own Qobuz. Null from every other
+     * source, and then loudness normalization leaves the stream as it is ([com.stash.core.media.equalizer.SongLevelBook]).
+     */
+    val level: com.stash.core.model.StatedLevel? = null,
 )
 
 /**

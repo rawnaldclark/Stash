@@ -416,6 +416,7 @@ class TidalClient @Inject constructor(
             trackId = match.remoteId,
             codec = if (aac) "aac" else "flac",
             catalog = catalogOf(match),
+            level = s.level,
         )
     }
 

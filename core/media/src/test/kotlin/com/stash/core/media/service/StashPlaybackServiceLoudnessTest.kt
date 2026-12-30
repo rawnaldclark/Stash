@@ -7,10 +7,13 @@ import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.social.LikeCoordinator
 import com.stash.core.media.equalizer.EqController
 import com.stash.core.media.equalizer.LoudnessController
+import com.stash.core.media.equalizer.LoudnessState
 import com.stash.core.media.streaming.PrefetchOrchestrator
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,7 +32,8 @@ import org.robolectric.RobolectricTestRunner
 class StashPlaybackServiceLoudnessTest {
 
     private val trackDao = mockk<TrackDao>(relaxed = true)
-    private val loudnessController = mockk<LoudnessController>(relaxed = true)
+    private val loudness = MutableStateFlow(LoudnessState())
+    private val loudnessController = mockk<LoudnessController>(relaxed = true) { every { state } returns loudness }
     private val eqController = mockk<EqController>(relaxed = true)
     private val likeCoordinator = mockk<LikeCoordinator>(relaxed = true)
     private val prefetchOrchestrator = mockk<PrefetchOrchestrator>(relaxed = true)
@@ -95,6 +99,49 @@ class StashPlaybackServiceLoudnessTest {
         service.onTrackTransitionForLoudness(null)
 
         verify(exactly = 0) { loudnessController.setCurrentTrackGain(any()) }
+    }
+
+    @Test
+    fun `a streamed song plays as it is while the switch for streams is off, whatever its service says`() = runTest {
+        coEvery { trackDao.getById(7L) } returns TrackEntity(id = 7L, title = "t", artist = "a")
+        coEvery { trackDao.getById(-5L) } returns null
+        val service = newService()
+        service.songLevels.heard(7L, com.stash.core.model.StatedLevel(lufs = -8f))
+        service.songLevels.heard(-5L, com.stash.core.model.StatedLevel(lufs = -20f, peakDbfs = -12f))
+
+        service.onTrackTransitionForLoudness(MediaItem.Builder().setMediaId("7").build())
+        service.onTrackTransitionForLoudness(MediaItem.Builder().setMediaId("-5").build())
+
+        verify(exactly = 2) { loudnessController.setCurrentTrackGain(0f) }
+        verify(exactly = 0) { loudnessController.setCurrentTrackGain(neq(0f)) }
+    }
+
+    @Test
+    fun `with the switch on a streamed song goes by what its service says, with or without a row`() = runTest {
+        loudness.value = LoudnessState(streams = true)
+        coEvery { trackDao.getById(7L) } returns TrackEntity(id = 7L, title = "t", artist = "a")
+        coEvery { trackDao.getById(-5L) } returns null
+        val service = newService()
+        service.songLevels.heard(7L, com.stash.core.model.StatedLevel(lufs = -8f))
+        service.songLevels.heard(-5L, com.stash.core.model.StatedLevel(lufs = -10f))
+
+        service.onTrackTransitionForLoudness(MediaItem.Builder().setMediaId("7").build())
+        service.onTrackTransitionForLoudness(MediaItem.Builder().setMediaId("-5").build())
+
+        verify { loudnessController.setCurrentTrackGain(-6f) }
+        verify { loudnessController.setCurrentTrackGain(-4f) }
+    }
+
+    @Test
+    fun `a measured song keeps its own measurement when it streams`() = runTest {
+        coEvery { trackDao.getById(42L) } returns
+            TrackEntity(id = 42L, title = "t", artist = "a", loudnessLufs = -11f, truePeakDbfs = 0f)
+        val service = newService()
+        service.songLevels.heard(42L, com.stash.core.model.StatedLevel(lufs = -6f))
+
+        service.onTrackTransitionForLoudness(MediaItem.Builder().setMediaId("42").build())
+
+        verify { loudnessController.setCurrentTrackGain(-3f) }
     }
 
     @Test

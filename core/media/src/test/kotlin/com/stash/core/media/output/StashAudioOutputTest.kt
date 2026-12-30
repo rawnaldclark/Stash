@@ -6,14 +6,19 @@ import androidx.media3.exoplayer.audio.AudioOutput
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.LoudnessState
+import com.stash.core.media.equalizer.MeasuredLevel
+import com.stash.core.media.equalizer.SongLevelBook
 import com.stash.core.media.equalizer.plansOf
 import com.stash.core.media.equalizer.dsp.FloatDspChain
+import com.stash.core.media.equalizer.dsp.dspActivation
+import com.stash.core.model.StatedLevel
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -196,6 +201,78 @@ class StashAudioOutputTest {
         // End of stream: what the look-ahead holds comes out, so every frame written is heard.
         out.stop()
         assertThat(inner.bytes.size()).isEqualTo((110 * 480 + dsp.latencyFrames) * 8)
+    }
+
+    // --- a streamed song, with streams left as they are (LoudnessState.streams off, everyone's default) ---
+
+    /** What services say of their streams: YouTube (no peak), a loud and a quiet Qobuz or Tidal song. */
+    private val saidOfStreams = listOf(StatedLevel(-7f), StatedLevel(-8f, peakDbfs = 0.4f), StatedLevel(-24f, peakDbfs = -12f))
+
+    /** A player whose song streams: nobody measured it, and its service says it is [said] loud. */
+    private fun streaming(said: StatedLevel) = OutputSession(mainPlayback = true).apply {
+        trackGainDb = 0f // what the service sets for a song without a measurement
+        level.levels = SongLevelBook { MeasuredLevel(lufs = null, peakDbfs = null) }.also {
+            runBlocking { it.read(1) }
+            it.heard(1, said)
+        }
+        songs.onFlush()
+        songs.onStreamRead(1_000, "1", fresh = true)
+        songs.onOutputStream(1_000)
+    }
+
+    /** Loud music up to full scale, where a gain or a limiter at work would show. */
+    private val music = FloatArray(20 * 480 * 2).also { val random = java.util.Random(7); for (i in it.indices) it[i] = random.nextFloat() * 2f - 1f }
+
+    /** What reaches the "AudioTrack" of [music], played through a chain that goes by [loudnessNow]. */
+    private fun heard(session: OutputSession, loudnessNow: () -> LoudnessState): ByteArray {
+        val inner = FakeOutput()
+        val out = output(inner, SampleFormat.FLOAT, sharedPlan(), dsp = FloatDspChain(plansOf { eq }, loudnessNow), session = session)
+        for (at in music.indices step 960) assertThat(out.write(floats(*music.copyOfRange(at, at + 960)), 1, 0L)).isTrue()
+        out.stop()
+        return inner.bytes.toByteArray()
+    }
+
+    @Test fun `a streamed song reaches the AudioTrack to the bit as in 0_9_129, whatever its service says`() {
+        val settings = LoudnessState() // as everyone has them
+        assertThat(settings.streams).isFalse()
+        // 0.9.129 knew nothing of what a service says: no gain, and the limiter's delay, since normalization is on.
+        val before = heard(OutputSession(mainPlayback = true)) { settings }
+        val lag = before.size / 8 - music.size / 2
+        val samples = ByteBuffer.wrap(before).order(ByteOrder.nativeOrder())
+        for (i in music.indices) assertThat(samples.getFloat((lag * 2 + i) * 4)).isEqualTo(music[i]) // late, never changed
+        for (said in saidOfStreams) {
+            val session = streaming(said)
+            assertThat(session.loudness(settings)).isSameInstanceAs(settings)
+            assertThat(dspActivation(eq, session.loudness(settings))).isEqualTo(dspActivation(eq, settings))
+            assertThat(dspActivation(eq, session.loudness(settings)).any).isFalse()
+            assertThat(heard(session) { session.loudness(settings) }).isEqualTo(before)
+        }
+    }
+
+    @Test fun `with normalization off no stage touches a streamed song, even with the switch for streams on`() {
+        for (settings in listOf(LoudnessState(enabled = false), LoudnessState(enabled = false, streams = true))) {
+            for (said in saidOfStreams) {
+                val session = streaming(said)
+                val inner = FakeOutput()
+                val dsp = FloatDspChain(plansOf { eq }, { session.loudness(settings) })
+                val out = output(inner, SampleFormat.FLOAT, sharedPlan(), dsp = dsp, session = session)
+                val buf = floats(0.1f, -0.2f, 1f, -1f)
+                assertThat(out.write(buf, 1, 0L)).isTrue()
+                assertThat(inner.lastBuffer).isSameInstanceAs(buf)
+                assertThat(dsp.latencyFrames).isEqualTo(0)
+            }
+        }
+    }
+
+    @Test fun `with the switch on the same streams are evened out`() {
+        val settings = LoudnessState(streams = true)
+        val gains = saidOfStreams.map { streaming(it).loudness(settings).currentTrackGainDb }
+        assertThat(gains).containsExactly(-7f, -6f, 10f).inOrder()
+        val asItIs = heard(OutputSession(mainPlayback = true)) { settings }
+        for (said in saidOfStreams) {
+            val session = streaming(said)
+            assertThat(heard(session) { session.loudness(settings) }).isNotEqualTo(asItIs)
+        }
     }
 
     @Test fun `bit-perfect applies the player's volume itself, keeping the track at unity`() {
