@@ -51,9 +51,19 @@ Go to **Settings › Library & Storage › Library Health › Possible duplicate
 
 If whole playlists show twice after you moved to a computer, update Stash on both. Most go away with the next sync, and you can delete the rest.
 
-## Can I edit a song's title, artist or cover?
+## Edit a song's title, artist or cover
 
-Not on the phone yet. Stash fills in a missing album, year, track number and genre by itself (**Settings › Audio & Quality › Fill in missing tags**). [Stash on your computer](/wiki/desktop) can edit tags. You can give a playlist its own cover: see [Playlists](/wiki/playlists#give-a-playlist-its-own-cover).
+1. Hold the song or tap its **⋮** menu, then tap **Edit details**.
+2. Change the title, artist or album. For the cover, tap **Choose from photos** or **Find other covers**.
+3. Tap **Save**.
+
+- With **Change the downloaded file too** on, other players show the same names and cover. A song that's playing gets its file changed a little later.
+- The new names show everywhere in Stash and on Last.fm. Stash still knows which song it is, so a sync doesn't add it twice and it plays the same recording.
+- **Put the original back**, in the same place, undoes it.
+
+You can't edit songs under **On this device** or from your own cloud storage. A restored backup keeps your names, but the original can't be put back after it.
+
+Stash also fills in a missing album, year, track number and genre by itself (**Settings › Audio & Quality › Fill in missing tags**). You can give a playlist its own cover: see [Playlists](/wiki/playlists#give-a-playlist-its-own-cover).
 
 ## Why do many songs have no genre?
 

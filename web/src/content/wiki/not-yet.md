@@ -14,7 +14,6 @@ This is where Stash 0.9.129 for Android stands. A thing on this list isn't a pro
 | Not there | What you can do instead |
 | --- | --- |
 | Add songs to a synced playlist | [Copy it](/wiki/playlists#why-cant-i-add-songs-to-a-synced-playlist), or add them in Spotify or YouTube Music |
-| Edit a song's title, artist or cover | Use [Stash on your computer](/wiki/desktop) |
 | Watch videos, or see moving covers | None yet |
 | Connect Apple Music or Deezer | [Open a Deezer link](/wiki/bring-music#add-a-playlist-album-or-song-from-a-link), or [import a playlist file](/wiki/bring-music#import-a-playlist-from-another-app) |
 | Play on Alexa or AirPlay speakers | [Bluetooth](/wiki/play-on#does-stash-work-with-sonos-alexa-airplay-or-dlna) |
