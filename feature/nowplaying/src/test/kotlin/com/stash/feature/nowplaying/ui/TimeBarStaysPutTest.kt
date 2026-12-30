@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -15,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -61,36 +63,45 @@ class TimeBarStaysPutTest {
         rule.mainClock.advanceTimeBy(1_000)
     }
 
+    /** The clock stands still, so the new state has to be handed on by hand. */
+    private fun lyricsAre(now: LyricsViewState) = rule.runOnUiThread {
+        lyrics = now
+        Snapshot.sendApplyNotifications()
+    }
+
     private fun barTop(): Float = rule.onNodeWithContentDescription("Playback position").fetchSemanticsNode().boundsInRoot.top
 
     @Test
     fun `it stays where it is while the next song's lyrics are looked up, and a tap there is heard`() {
         show()
         val place = rule.onNodeWithContentDescription("Playback position").fetchSemanticsNode().boundsInRoot
-        lyrics = LyricsViewState.Loading
+        rule.onNodeWithText("View lyrics ♪").assertExists()
+        lyricsAre(LyricsViewState.Loading)
         repeat(10) {
             rule.mainClock.advanceTimeBy(100)
             assertThat(barTop()).isEqualTo(place.top)
         }
+        rule.onNodeWithText("View lyrics ♪").assertDoesNotExist()
 
         rule.onNodeWithTag("player").performTouchInput { down(Offset(width / 2f, place.center.y)); up() }
         rule.mainClock.advanceTimeBy(500)
         assertThat(seeks).containsExactly(120_000L)
 
-        lyrics = LyricsViewState.Plain("this song")
+        lyricsAre(LyricsViewState.Plain("this song"))
         repeat(6) {
             rule.mainClock.advanceTimeBy(100)
             assertThat(barTop()).isEqualTo(place.top)
         }
+        rule.onNodeWithText("View lyrics ♪").assertExists()
     }
 
     @Test
     fun `a song without lyrics gives the place up`() {
         show()
         val before = barTop()
-        lyrics = LyricsViewState.Loading
+        lyricsAre(LyricsViewState.Loading)
         rule.mainClock.advanceTimeBy(500)
-        lyrics = LyricsViewState.None
+        lyricsAre(LyricsViewState.None)
         rule.mainClock.advanceTimeBy(1_000)
         assertThat(barTop()).isGreaterThan(before)
     }
