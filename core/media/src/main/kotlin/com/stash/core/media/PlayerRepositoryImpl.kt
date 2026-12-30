@@ -1167,6 +1167,9 @@ class PlayerRepositoryImpl @Inject constructor(
         // ends, so ordinary queues send nothing.
         if (window != null || hadWindow) setKeepTimelineOrder(controller, window != null)
         tapRadioSeedId = if (seed != null) items.single().queueTrackId() else null
+        // A song tapped in a list, or Play All, is a deliberate pick like Play: songs that failed before it don't count
+        // against it. After a stop its first failure stopped the music again, though the next song could play.
+        if (play) cascadeGuard.onUserTransport()
         controller.setMediaItems(items, built.startSlot, startPositionMs)
         // After Listen Together the user's queue comes back paused and unprepared, like the cold-start
         // ghost: nothing resolves until they press play (Media3 prepares an idle player on play).
@@ -2163,6 +2166,7 @@ class PlayerRepositoryImpl @Inject constructor(
             // replace the queue and start from the top.
             currentQueueTracks = firstBatch
             resetPlayHistory()
+            cascadeGuard.onUserTransport() // a new queue, as in setQueueBuilding
             controller.setMediaItems(firstBatch.map { it.toQueueMediaItem() }, 0, 0L)
             controller.prepare()
             controller.play()
@@ -3458,6 +3462,7 @@ class PlayerRepositoryImpl @Inject constructor(
             playGhostQueueFrom(index)
             return
         }
+        cascadeGuard.onUserTransport() // a deliberate pick, like Play
         val controller = ensureController() ?: return
         // A big queue: the rows are the window's slots. The window then slides around the new song.
         activeWindow(controller)?.let { window ->
@@ -4170,6 +4175,7 @@ class PlayerRepositoryImpl @Inject constructor(
         dropWindow("a single song replaced the queue")
         resetPlayHistory()
         tapRadioSeedId = if (tapRadio) mediaItem.queueTrackId() else null
+        cascadeGuard.onUserTransport() // a new queue, as in setQueueBuilding
         controller.setMediaItem(mediaItem)
         controller.prepare()
         controller.play()
@@ -4411,6 +4417,8 @@ class PlayerRepositoryImpl @Inject constructor(
          */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             val controller = controllerDeferred ?: return
+            // Play after a stop, pressed outside the app (the notification, a headset, a car): it never comes through [play].
+            if (playWhenReady) cascadeGuard.onPlayAgain()
             updateState(controller)
             // Play on a paused song whose audio can't be decoded: it would only "play" in silence.
             if (playWhenReady && undecodableAudioFormat(controller.currentTracks) != null) checkUndecodableSoon()
@@ -4548,6 +4556,28 @@ class PlayerRepositoryImpl @Inject constructor(
                     note("ADDON_REFUSED (another song's; prepared again)")
                     Log.i(TAG, "onPlayerError: a refusal of another song's add-on stream; playing track $failingId as it is")
                     controller.prepare()
+                }
+                return
+            }
+
+            // Nothing has the song while YouTube's search refuses this phone. Trying it again now would only ask the same
+            // sources again in silence, so it is no same-item retry: the queue moves on and the listener is told why. A run of
+            // such songs stops like any other. Paused, it is left as it is: nobody waits for it, and Play tries it again.
+            if (com.stash.core.media.streaming.YouTubeSearchRefusedException.isIn(error)) {
+                if (!resume) {
+                    note("SEARCH_REFUSED (paused, left as it is)")
+                    return
+                }
+                val verdict = cascadeGuard.onError(null)
+                note("SEARCH_REFUSED → $verdict")
+                Log.i(TAG, "onPlayerError: YouTube refuses searches and nothing else has track $failingId; verdict=$verdict")
+                if (verdict is StreamErrorCascadeGuard.Verdict.Halt) {
+                    controller?.pause()
+                    _userMessages.tryEmit(UnplayableMessages.SEARCH_REFUSED_STOPPED)
+                } else if (controller?.recoverOrStop(resume) == true) {
+                    _userMessages.tryEmit(UnplayableMessages.SEARCH_REFUSED_STOPPED)
+                } else if (cascadeGuard.firstNoticeInRun()) {
+                    _userMessages.tryEmit(UnplayableMessages.searchRefused(failingTitle))
                 }
                 return
             }

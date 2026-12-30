@@ -1976,11 +1976,7 @@ private fun PlaylistsGrid(
             title = { Text("Delete \"${playlist.name}\"?") },
             text = {
                 Column {
-                    Text(
-                        "\"${playlist.name}\" is removed, and its songs are deleted from your device, " +
-                            "except songs that are also in Liked Songs or another playlist. " +
-                            "This cannot be undone.",
-                    )
+                    Text(deletePlaylistBody(playlist.name, alsoBlacklist))
                     if (allDevices) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(stringResource(R.string.library_playlist_deleted_on_all_devices), style = MaterialTheme.typography.bodySmall)
