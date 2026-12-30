@@ -141,6 +141,29 @@ class FullArtStateTest {
     }
 
     @Test
+    fun `Discogs' credit is up as long as a picture from there is still fading out`() {
+        val state = FullArtState()
+        val fromDiscogs = FullArtPage("back:a", ImageRequest.Builder(context).data("back:a").build(), "Back cover", DISCOGS)
+        state.show(listOf(page("front:a"), fromDiscogs))
+        state.open(now = 1_000L, position = 0L, start = 0)
+        state.tick(1_016L, 0L, playing = true, failed = emptySet(), still = false)
+        assertEquals(null, discogsOnScreen(state.shown))
+
+        state.turn(1)
+        state.tick(1_032L, 16L, playing = true, failed = emptySet(), still = false)
+        assertEquals(DISCOGS, discogsOnScreen(state.shown))
+
+        // Round to the front: the back is still seen under it for 2.2 s.
+        state.tick(5_000L, 3_984L, playing = true, failed = emptySet(), still = false)
+        state.turn(1)
+        state.tick(5_016L, 4_000L, playing = true, failed = emptySet(), still = false)
+        assertEquals("front:a", state.shown.last().page.key)
+        assertEquals(DISCOGS, discogsOnScreen(state.shown))
+        state.tick(7_300L, 6_284L, playing = true, failed = emptySet(), still = false)
+        assertEquals(null, discogsOnScreen(state.shown))
+    }
+
+    @Test
     fun `a page turned by hand keeps the slow crossfade`() {
         val state = FullArtState()
         state.show(listOf(page("front:a"), page("back:a")))
@@ -530,5 +553,9 @@ class FullArtStateTest {
     fun `leaving the top of the sheet snaps the art back into the square, ready or not`() {
         assertEquals(0f, fullArtGrowTo(target = false, visible = false, ready = true))
         assertEquals(0f, fullArtGrowTo(target = false, visible = false, ready = false))
+    }
+
+    private companion object {
+        const val DISCOGS = "https://www.discogs.com/release/1"
     }
 }

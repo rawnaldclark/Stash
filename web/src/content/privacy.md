@@ -106,7 +106,7 @@ LRCLIB, iTunes Search, paxsenix, the Spicy Lyrics proxy, Unison, AMLL TTML DB, l
 - **Deezer** (`api.deezer.com`, and `link.deezer.com` for the short links Deezer's app shares): only when you open a Deezer playlist, album or song link. It's asked for that playlist, album or song by its id, with no account or key. Nothing about your library is sent.
 - **Cover Art Archive** (`coverartarchive.org`, which hands over to `archive.org`): covers of the songs in a ListenBrainz playlist you open or add, and the back cover and inside pages of the album that's playing.
 - **MusicBrainz** (`musicbrainz.org`): artist details, and finding the album that's playing, by its artist and title or the song's ISRC, so its back cover can be looked up.
-- **Discogs** (`api.discogs.com`, `i.discogs.com`): back covers and inside pages the Cover Art Archive doesn't have. It's asked by album id, and gets nothing else about you. On by default; turn off "Discogs art" in Settings › Appearance to stop it.
+- **Discogs** (`api.discogs.com`, `i.discogs.com`): back covers and inside pages the Cover Art Archive doesn't have. It's asked by the album's number there and, like any server, sees your IP address; it gets nothing else about you. Discogs only answers apps with a key, so a Worker the project runs (`covers.stashfm.app`) signs each lookup, with one Discogs account that is the same for everyone and never yours. The Worker is sent only that number, uses your IP address to limit requests, and keeps neither. On by default; turn off "Discogs art" in Settings › Appearance to stop both. Versions up to 0.9.129 ask Discogs without the Worker, and 0.9.130 doesn't ask Discogs at all.
 
 ### Discord
 

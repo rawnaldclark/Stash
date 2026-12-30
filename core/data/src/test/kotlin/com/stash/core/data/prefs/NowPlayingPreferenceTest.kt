@@ -1,6 +1,9 @@
 package com.stash.core.data.prefs
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.async
@@ -62,6 +65,26 @@ class NowPlayingPreferenceTest {
         org.junit.Assert.assertEquals(0L, preference.discogsRefusedAt.first())
         org.junit.Assert.assertEquals(2_000L, preference.discogsArtOnSince.first())
         assertTrue(preference.discogsArt.first())
+    }
+
+    @Test fun `coming from the version without a server, Discogs is asked at once and the albums looked up without it are asked again`() = runTest {
+        val refused = longPreferencesKey("discogs_refused_at")
+        val from = preferencesOf(refused to 5_000L, booleanPreferencesKey("cycle_album_art") to false)
+        val migration = DiscogsWithoutServer(now = { 9_000L })
+        assertTrue(migration.shouldMigrate(from))
+        val to = migration.migrate(from)
+        assertFalse(refused in to)
+        org.junit.Assert.assertEquals(9_000L, to[longPreferencesKey("discogs_art_on_since")])
+        org.junit.Assert.assertEquals("the rest stays", false, to[booleanPreferencesKey("cycle_album_art")])
+        assertFalse("once", migration.shouldMigrate(to))
+    }
+
+    @Test fun `turning Discogs art on tries Discogs again at once, turning it off does not`() = runTest {
+        preference.discogsRefused(at = 1_000L)
+        preference.setDiscogsArt(false)
+        org.junit.Assert.assertEquals(1_000L, preference.discogsRefusedAt.first())
+        preference.setDiscogsArt(true)
+        org.junit.Assert.assertEquals(0L, preference.discogsRefusedAt.first())
     }
 
     @Test fun ambientStyle_defaultsToSoftGlow() = runTest {

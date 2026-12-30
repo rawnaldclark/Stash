@@ -217,6 +217,8 @@ fun NowPlayingScreen(
     // Read as thresholds, so the grow's frames don't recompose the screen.
     val fullArtDark by remember { androidx.compose.runtime.derivedStateOf { fullArt.grow.value > 0.5f } }
     val fullArtCovers by remember { androidx.compose.runtime.derivedStateOf { fullArt.grow.value >= 1f } }
+    // Full art draws the art and its credit from the moment it leaves the square, whose own art is hidden then.
+    val fullArtDraws by remember { androidx.compose.runtime.derivedStateOf { fullArt.grow.value > 0f && fullArt.ready } }
     // Full art's box as the text block sees it, for a block placed under the art or at the bottom
     // while the art is out (NpSpacing.fullArtText). Read during layout only, and only then.
     var npRoot by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
@@ -1337,7 +1339,7 @@ fun NowPlayingScreen(
                                             .onGloballyPositioned { if (!reading && it.isAttached) artBounds = it.boundsInWindow() }
                                             .then(heroLayer(isCurrentMode = !reading, cornerDp = PlayerSheetMath.HERO_ART_CORNER_DP))
                                             // Full art draws the art while it's out (it grew from here).
-                                            .graphicsLayer { alpha = if (fullArt.grow.value > 0f && fullArt.ready) 0f else 1f },
+                                            .graphicsLayer { alpha = if (fullArtDraws) 0f else 1f },
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         // Swipe for the next / previous song, double-tap a side to seek
@@ -1404,6 +1406,7 @@ fun NowPlayingScreen(
                                                             ?.let { com.stash.feature.nowplaying.ui.loadPageImage(context, it) } == true
                                                     },
                                                     modifier = faceModifier,
+                                                    credit = { n -> if (n == 0 || fullArtDraws) null else discogsCredit(n - 1) },
                                                 ) { n ->
                                                     when (n) {
                                                         0 -> front(Modifier)
