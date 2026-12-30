@@ -659,7 +659,7 @@ class PlaylistDetailViewModel @Inject constructor(
                 alsoBlacklist = alsoBlacklist,
             )
             val msg = if (isDownloadsMix) {
-                "Deleted from your library."
+                downloadsDeletedMessage(deleted = summary.deleted, kept = summary.keptProtected + summary.keptElsewhere)
             } else {
                 when {
                     summary.keptProtected > 0 ->
@@ -786,7 +786,7 @@ class PlaylistDetailViewModel @Inject constructor(
             }
             if (removed == 0) return@launch
             val msg = if (isDownloadsMix) {
-                "Deleted $removed ${songs(removed)} from your library."
+                downloadsDeletedMessage(deleted = deleted, kept = keptProtected + keptElsewhere)
             } else {
                 val base = "Removed $removed ${songs(removed)}"
                 when {

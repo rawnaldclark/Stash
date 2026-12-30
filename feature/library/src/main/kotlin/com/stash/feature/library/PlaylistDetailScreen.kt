@@ -857,7 +857,7 @@ fun PlaylistDetailScreen(
                 Column {
                     Text(
                         text = if (isDownloadsMix) {
-                            "This track will be deleted from your library and the audio file removed from disk."
+                            DELETE_DOWNLOAD_BODY
                         } else {
                             "Removes the song from this playlist. If it's also in Liked Songs or an in-app playlist, the file stays so those lists keep playing."
                         },
@@ -928,7 +928,7 @@ fun PlaylistDetailScreen(
                 Column {
                     Text(
                         text = if (isDownloadsMix) {
-                            "These tracks will be deleted from your library and their audio files removed from disk."
+                            DELETE_DOWNLOADS_BODY
                         } else {
                             "Removes the songs from this playlist. If any are also in Liked Songs or an in-app playlist, the file stays so those lists keep playing."
                         },
