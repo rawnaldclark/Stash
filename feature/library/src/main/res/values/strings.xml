@@ -322,4 +322,66 @@
     </plurals>
     <string name="allsongs_scan_incomplete">Some subfolders couldn\'t be read; their songs were kept.</string>
     <string name="allsongs_scan_summary">Added %1$d, updated %2$d, removed %3$d</string>
+
+    <!-- Mix Builder -->
+    <string name="mix_builder_tab_most_played">Most played</string>
+    <string name="mix_builder_tab_recent">Recent</string>
+    <string name="mix_builder_tab_liked">Liked</string>
+    <string name="mix_builder_step_genre">Genre</string>
+    <string name="mix_builder_step_feel">Feel</string>
+    <string name="mix_builder_step_when">When</string>
+    <string name="mix_builder_step_songs">Songs</string>
+    <string name="mix_builder_q_genre">Which genre?</string>
+    <string name="mix_builder_q_feel">How should it feel?</string>
+    <string name="mix_builder_q_when">From when?</string>
+    <string name="mix_builder_q_songs">Start from songs?</string>
+    <string name="mix_builder_share_mostly_yours">Mostly yours</string>
+    <string name="mix_builder_share_half_and_half">Half and half</string>
+    <string name="mix_builder_share_mostly_new">Mostly new</string>
+    <string name="mix_builder_save">Save</string>
+    <string name="mix_builder_make_now">Make now</string>
+    <string name="mix_builder_new_mix">New mix</string>
+    <string name="mix_builder_cd_rename">Rename</string>
+    <string name="mix_builder_say_placeholder">Say it: shoegaze from the 80s</string>
+    <string name="mix_builder_not_understood">Not understood: %s</string>
+    <string name="mix_builder_all_genres">All genres</string>
+    <string name="mix_builder_all_genres_hint">Pick one or two. A third takes the place of the first.</string>
+    <string name="mix_builder_done">Done</string>
+    <string name="mix_builder_pick_one_or_two">Pick one or two</string>
+    <string name="mix_builder_leans_this_way">The mix leans this way</string>
+    <string name="mix_builder_when_hint">A second decade stretches to it</string>
+    <string name="mix_builder_exact_years">Exact years</string>
+    <string name="mix_builder_any_time">Any time</string>
+    <string name="mix_builder_classic_no_songs">A classic mix doesn\'t start from songs. Switch Classic off to pick some.</string>
+    <string name="mix_builder_yours_or_new">Yours or new</string>
+    <string name="mix_builder_nothing_here_yet">Nothing here yet.</string>
+    <string name="mix_builder_skip">Skip</string>
+    <string name="mix_builder_pick_anything">Pick anything on the way to make a mix</string>
+    <string name="mix_builder_fit_classic">Classic: new songs are found when you save</string>
+    <string name="mix_builder_fit_counting">Counting your songs…</string>
+    <string name="mix_builder_fit_no_library">Its songs are found when you make it</string>
+    <string name="mix_builder_fit_none">None of yours fit yet, so it finds new ones</string>
+    <plurals name="mix_builder_fit_both">
+        <item quantity="one">%d of your songs are both</item>
+        <item quantity="other">%d of your songs are both</item>
+    </plurals>
+    <plurals name="mix_builder_fit_turns">
+        <item quantity="one">%d of yours fit, taking turns</item>
+        <item quantity="other">%d of yours fit, taking turns</item>
+    </plurals>
+    <plurals name="mix_builder_fit_plain">
+        <item quantity="one">%d of your songs fits</item>
+        <item quantity="other">%d of your songs fit</item>
+    </plurals>
+    <string name="mix_builder_next_step">Next: %s</string>
+    <string name="mix_builder_save_mix">Save the mix</string>
+    <string name="mix_builder_make_mix">Make the mix</string>
+    <string name="mix_builder_classic_mix">Classic mix</string>
+    <string name="mix_builder_classic_desc">Picks songs the way it always has</string>
+    <string name="mix_builder_tile_none">None of yours</string>
+    <plurals name="mix_builder_tile_yours">
+        <item quantity="one">%d of yours</item>
+        <item quantity="other">%d of yours</item>
+    </plurals>
+    <string name="mix_builder_ask_stash_bot">Ask Stash Bot</string>
 </resources>
