@@ -30,4 +30,10 @@
     <string name="music_page_looking_artist">Procurando o artista…</string>
     <string name="music_page_artist_not_found">Não foi possível encontrar este artista</string>
     <string name="music_page_album_not_found">Não foi possível encontrar este álbum</string>
+    <string name="nav_sync">Sincronizar</string>
+    <string name="cast_speaker_failing">A caixa de som não conseguiu tocar estas músicas. Verifique se ela e este celular estão na mesma rede Wi-Fi e tente de novo.</string>
+    <string name="nav_home">Início</string>
+    <string name="nav_library">Biblioteca</string>
+    <string name="nav_search">Buscar</string>
+    <string name="nav_settings">Configurações</string>
 </resources>
