@@ -2,7 +2,7 @@ package com.stash.core.data.blocklist
 
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.files.LocalFileOps
-import com.stash.core.model.MusicSource
+import com.stash.core.model.blockKeepsFile
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -21,10 +21,6 @@ class FileDeleter @Inject constructor(
     }
 }
 
-/**
- * The file that goes when this song is blocked, or null for none: its download. An imported song is the listener's own
- * audio, so in a folder they picked, where they can see it, it stays; the copy in the app's own storage goes, since nothing
- * could reach it there anymore.
- */
+/** The file that goes when this song is blocked, or null for none: no file, or an imported one that stays ([blockKeepsFile]). */
 internal fun TrackEntity.fileToDeleteWithBlock(): String? =
-    filePath?.takeIf { it.isNotBlank() && !(source == MusicSource.LOCAL && it.startsWith("content://")) }
+    filePath?.takeIf { it.isNotBlank() && !blockKeepsFile(source, it) }

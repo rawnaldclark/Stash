@@ -151,6 +151,8 @@ import com.stash.core.ui.components.VerticalScrollbar
 import com.stash.core.ui.selection.RemoveDownloadsConfirmDialog
 import com.stash.core.ui.components.fastScrollSectionLetter
 import com.stash.core.ui.selection.SelectionAction
+import com.stash.core.ui.selection.deleteSongBody
+import com.stash.core.ui.selection.deleteSongsBody
 import com.stash.core.ui.selection.removeDownloadsNeedsConfirm
 import com.stash.core.ui.selection.SelectionScaffoldOverlay
 import com.stash.core.ui.selection.SelectionState
@@ -489,11 +491,7 @@ fun LibraryScreen(
             title = { Text("Delete $n song${if (n != 1) "s" else ""}?") },
             text = {
                 Column {
-                    Text(
-                        "${n} song${if (n != 1) "s" else ""} will be removed from your " +
-                            "${n} song${if (n != 1) "s" else ""} will be removed from your library" +
-                            if (batchTracks.any { it.isDownloaded }) " and deleted from disk." else ".",
-                    )
+                    Text(deleteSongsBody(batchTracks, alsoBlacklist))
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1305,11 +1303,7 @@ private fun LikedTab(
             title = { Text("Delete \"${track.title}\"?") },
             text = {
                 Column {
-                    Text(
-                        "\"${track.title}\" by ${track.artist} will be removed from " +
-                            if (track.isDownloaded) "your library and deleted from disk."
-                            else "your library.",
-                    )
+                    Text(deleteSongBody(track, alsoBlacklist))
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -2271,11 +2265,7 @@ private fun TracksTab(
             title = { Text("Delete \"${track.title}\"?") },
             text = {
                 Column {
-                    Text(
-                        "\"${track.title}\" by ${track.artist} will be removed from " +
-                            if (track.isDownloaded) "your library and deleted from disk."
-                            else "your library.",
-                    )
+                    Text(deleteSongBody(track, alsoBlacklist))
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
