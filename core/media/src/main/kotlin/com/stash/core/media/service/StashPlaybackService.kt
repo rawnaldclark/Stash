@@ -92,6 +92,7 @@ class StashPlaybackService : MediaLibraryService() {
 
     @Inject lateinit var eqController: EqController
     @Inject lateinit var loudnessController: LoudnessController
+    @Inject lateinit var songVolumes: com.stash.core.media.equalizer.SongVolumes
     @Inject lateinit var hiResOutputController: com.stash.core.media.output.HiResOutputController
     @Inject lateinit var tuningController: com.stash.core.media.tuning.TuningController
     @Inject lateinit var trackDao: TrackDao
@@ -972,7 +973,11 @@ class StashPlaybackService : MediaLibraryService() {
             scope = serviceScope,
         )
         engine.initialize()
-        engine.boosted = { loudnessController.state.value.boostDb > 0f }
+        engine.boosted = {
+            loudnessController.state.value.boostDb > 0f || songVolumes.given.value.let { volumes ->
+                engine.fadingItems().any { volumes.of(com.stash.core.media.output.songIdOf(it)) > 0f }
+            }
+        }
         crossfadeEngine = engine
         // Listen Together: focus pauses bypass ListenTogetherPlayer AND carry no focus reason (see the
         // CrossfadeEngine hooks). Outside a session events is null, so these do nothing.
@@ -1921,6 +1926,7 @@ class StashPlaybackService : MediaLibraryService() {
             .build()
         val renderersFactory = StashRenderersFactory(
             this, eqController, loudnessController, hiResOutputController, tuningController, mainPlayback = true,
+            songVolumes = songVolumes,
         )
         val player = ExoPlayer.Builder(this)
             .setRenderersFactory(renderersFactory)
@@ -2266,6 +2272,7 @@ class StashPlaybackService : MediaLibraryService() {
             speed = player.playbackParameters.speed,
             joinLeadMs = if (crossfadeEnabled) crossfadeDurationMs else 0L,
         )
+        songVolumes.nowPlays(trackId)
     }
 
     /**

@@ -21,6 +21,7 @@ import com.stash.core.media.equalizer.EqController
 import com.stash.core.media.equalizer.EqDacGate
 import com.stash.core.media.equalizer.LoudnessController
 import com.stash.core.media.equalizer.LoudnessState
+import com.stash.core.media.equalizer.SongVolumes
 import com.stash.core.media.equalizer.dsp.DspActivation
 import com.stash.core.media.equalizer.dsp.dspActivation
 import com.stash.core.media.output.usb.ExclusiveDac
@@ -221,6 +222,7 @@ class HiResOutputController @Inject constructor(
     private val eqDacGate: EqDacGate,
     /** Stash's own USB driver, for [HiResOutputMode.EXCLUSIVE]. */
     val exclusiveDac: ExclusiveDac,
+    songVolumes: SongVolumes,
 ) {
     private val audioManager: AudioManager = context.getSystemService(AudioManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -244,10 +246,11 @@ class HiResOutputController @Inject constructor(
     private val _source = MutableStateFlow<SourceFormat?>(null)
     val source: StateFlow<SourceFormat?> = _source.asStateFlow()
 
-    /** What is shaping the sound, as the output hears it: the equalizer, normalization, the volume boost. */
+    /** What is shaping the sound, as the output hears it: the equalizer, normalization, the volume boost, the song's own volume. */
     private val dsp: StateFlow<DspActivation> =
-        combine(eqController.heard, loudnessController.state, eqController.keepsBitPerfect) { e, l, kept -> dspActivation(e, l.heard(kept)) }
-            .stateIn(scope, SharingStarted.Eagerly, DspActivation(eq = false, tone = false, loudness = false))
+        combine(eqController.heard, loudnessController.state, eqController.keepsBitPerfect, songVolumes.playing) { e, l, kept, song ->
+            dspActivation(e, l.heard(kept), songDb = if (kept) 0f else song)
+        }.stateIn(scope, SharingStarted.Eagerly, DspActivation(eq = false, tone = false, loudness = false))
 
     /** True while the audible output is bit-perfect: EQ, normalization and crossfade are bypassed. */
     val bitPerfectEngaged: StateFlow<Boolean> =
@@ -268,6 +271,7 @@ class HiResOutputController @Inject constructor(
         combine(source, output, dsp, exclusiveDac.untouched) { s, o, d, untouched ->
             SignalPathExplainer.explain(
                 s, o, dspActive = d.eq || d.tone || d.loudness, tuningHz = o?.tuningHz, untouched = untouched, boosted = d.boost,
+                songVolume = d.songVolume,
             )
         }.stateIn(scope, SharingStarted.Eagerly, null)
 

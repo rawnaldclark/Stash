@@ -58,6 +58,7 @@ class SoundSheetContentTest {
     private val saved = mutableListOf<String>()
     private val picked = mutableListOf<String>()
     private val boosts = mutableListOf<Float>()
+    private val songs = mutableListOf<Pair<Long, Float>>()
 
     private val actions = SoundActions(
         setOn = {},
@@ -71,6 +72,7 @@ class SoundSheetContentTest {
         deleteLook = {},
         setComparing = { compares += it },
         setBoost = { boosts += it },
+        setSongVolume = { id, db -> songs += id to db },
     )
 
     private fun show(state: SoundUiState) = rule.setContent {
@@ -293,6 +295,8 @@ class SoundSheetContentTest {
             "casting" to bass.copy(castingTo = "Living room TV"),
             "a boost up" to SoundUiState(boostDb = 10f),
             "a browser plays" to SoundUiState(boostDb = 10f, boostOut = BoostOut.Elsewhere("Chrome on Windows")),
+            "a song turned down" to SoundUiState(boostDb = 10f, song = lanterns.copy(db = -10f)),
+            "a song while a browser plays" to SoundUiState(song = lanterns.copy(db = 10f), boostOut = BoostOut.Elsewhere("Chrome on Windows")),
         )
         showSized()
         for (w in listOf(320, 360, 411)) for (size in listOf(1.15f, 1.3f, 1.5f, 1.8f, 2f)) for ((name, state) in states) {
@@ -364,6 +368,66 @@ class SoundSheetContentTest {
             assertThat(said.bottom).isAtMost(card.bottom)
             rule.onNodeWithTag("sound_band_$band").performTouchInput { up() }
             rule.waitForIdle()
+        }
+    }
+
+    private val lanterns = SoundSong(7, "Paper Lanterns")
+
+    @Test fun `this song has a slider of its own, louder and quieter in whole dB, and TalkBack hears whose it is`() {
+        show(SoundUiState(song = lanterns.copy(db = -3f)))
+        rule.onNodeWithText("This song").assertIsDisplayed()
+        rule.onNodeWithText("−3 dB").assertIsDisplayed()
+        rule.onNodeWithText("Louder or quieter each time you play Paper Lanterns").assertIsDisplayed()
+        val slider = rule.onNodeWithTag("sound_song")
+        slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Volume of this song, Paper Lanterns")))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "−3 dB"))
+        val range = slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        assertThat(range.range.start).isEqualTo(-10f)
+        assertThat(range.range.endInclusive).isEqualTo(10f)
+        assertThat(range.steps).isEqualTo(19)
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(5f) }
+        assertThat(songs).containsExactly(7L to 5f)
+        assertThat(boosts).isEmpty()
+        // The equalizer is off, but the song isn't heard as it was made.
+        rule.onNodeWithText("Equalizer off.").assertIsDisplayed()
+    }
+
+    @Test fun `with nothing playing there is no slider for a song`() {
+        show(SoundUiState())
+        rule.onNodeWithTag("sound_song_part").assertDoesNotExist()
+        rule.onNodeWithText("Equalizer off. You hear the song as it was made.").assertIsDisplayed()
+    }
+
+    @Test fun `out of reach, the song's volume can't be set either, and the boost's words above it say why`() {
+        show(SoundUiState(song = lanterns.copy(db = 4f), boostOut = BoostOut.BitPerfect("FiiO KA3")))
+        rule.onNodeWithTag("sound_song").assertIsNotEnabled()
+        rule.onNodeWithText("+4 dB").assertIsDisplayed()
+        rule.onNodeWithText("FiiO KA3 plays bit-perfect, so your songs stay untouched and there's no boost.").assertIsDisplayed()
+    }
+
+    /** Real letters (NATIVE) at Android's largest font size, on a narrow phone. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "w360dp-h2400dp")
+    fun `at the largest text size every word of it can be read`() {
+        rule.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, fontScale = 2f),
+            ) {
+                StashTheme(darkTheme = true) { SoundSheetContent(state = SoundUiState(song = lanterns.copy(db = 10f)), actions = actions, onClose = {}) }
+            }
+        }
+        for (words in listOf("This song", "+10 dB", "Louder or quieter each time you play Paper Lanterns")) {
+            val laidOut = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            rule.onNodeWithText(words).assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laidOut) }
+            // By its lines: hasVisualOverflow compares with the room a text could have had, so it is true of any short one.
+            val text = laidOut.single()
+            val last = text.lineCount - 1
+            assertWithMessage("$words: cut short").that(text.isLineEllipsized(last)).isFalse()
+            assertWithMessage("$words: its last letter").that(text.getLineEnd(last, visibleEnd = true)).isEqualTo(words.length)
+            assertWithMessage("$words: its widest line").that((0..last).maxOf { text.getLineRight(it) }).isAtMost(text.size.width + 1f)
+            assertWithMessage("$words: its last line").that(text.getLineBottom(last)).isAtMost(text.size.height + 1f)
         }
     }
 

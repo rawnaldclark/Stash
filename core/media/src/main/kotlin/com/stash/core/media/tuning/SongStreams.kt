@@ -9,8 +9,10 @@ package com.stash.core.media.tuning
  *   repeat): its first frame comes straight after the previous song's last.
  * @param resumed true when the stream starts inside the song, not at its top: after a seek, a restart of the
  *   app, or the song's stream being built again mid-song.
+ * @param songId the number the listener's own settings for the song are kept by (its volume): the song they see
+ *   playing, also where Listen Together plays the host's recording for it. Null when the player couldn't say.
  */
-class SongOnStream(val serial: Int, val key: String?, val joined: Boolean, val resumed: Boolean = false)
+class SongOnStream(val serial: Int, val key: String?, val joined: Boolean, val resumed: Boolean = false, val songId: Long? = null)
 
 /**
  * The name a song's tuning is kept and looked up by.
@@ -52,7 +54,7 @@ fun trackIdOf(key: String?): Long? = key?.toLongOrNull()?.takeIf { it != 0L }
  * anywhere for the log.
  */
 class SongStreams {
-    private class Read(val offsetUs: Long, val key: String?, val resumed: Boolean)
+    private class Read(val offsetUs: Long, val key: String?, val resumed: Boolean, val songId: Long?)
 
     /** Streams the renderer holds, oldest first: read, and not yet all written. */
     private val read = ArrayDeque<Read>()
@@ -68,9 +70,9 @@ class SongStreams {
      * enabled: the first song, or the song after a seek), so anything read earlier is gone. [resumed]: the
      * stream starts inside the song ([SongOnStream.resumed]).
      */
-    fun onStreamRead(offsetUs: Long, key: String?, fresh: Boolean, resumed: Boolean = false) {
+    fun onStreamRead(offsetUs: Long, key: String?, fresh: Boolean, resumed: Boolean = false, songId: Long? = null) {
         if (fresh) read.clear()
-        read.addLast(Read(offsetUs, key, resumed))
+        read.addLast(Read(offsetUs, key, resumed, songId))
         // A renderer that never tells the sink (none does today) must not grow this for ever.
         while (read.size > MAX_READ_AHEAD) read.removeFirst()
     }
@@ -82,7 +84,7 @@ class SongStreams {
         val stream = if (at >= 0) read[at] else null
         // Everything read before it has been written out (or dropped by a seek).
         repeat(at) { read.removeFirst() }
-        current = SongOnStream(current.serial + 1, stream?.key, joined = !flushed, resumed = stream?.resumed ?: false)
+        current = SongOnStream(current.serial + 1, stream?.key, joined = !flushed, resumed = stream?.resumed ?: false, songId = stream?.songId)
     }
 
     /**
@@ -96,7 +98,7 @@ class SongStreams {
         val last = read.last()
         read.clear()
         read.addLast(last)
-        current = SongOnStream(current.serial + 1, last.key, joined = false, resumed = true)
+        current = SongOnStream(current.serial + 1, last.key, joined = false, resumed = true, songId = last.songId)
     }
 
     /** The sink was emptied: what comes next doesn't follow on from what was playing. */
