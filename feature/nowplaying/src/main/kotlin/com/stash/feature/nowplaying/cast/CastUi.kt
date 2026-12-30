@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Slider
@@ -55,6 +54,7 @@ import com.stash.core.media.cast.CastDevice
 import com.stash.core.media.cast.BrowserOutput
 import com.stash.core.media.cast.BrowserSession
 import com.stash.core.media.cast.WebCastRemote
+import com.stash.core.ui.components.buttons.IconButton
 import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.components.tvSliderNavigation
 import com.stash.feature.nowplaying.R

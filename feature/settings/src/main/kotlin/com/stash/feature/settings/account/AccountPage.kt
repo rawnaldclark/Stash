@@ -1,5 +1,6 @@
 package com.stash.feature.settings.account
 
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvInnerButtons
 import com.stash.feature.settings.components.settingsTarget
@@ -44,7 +45,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf

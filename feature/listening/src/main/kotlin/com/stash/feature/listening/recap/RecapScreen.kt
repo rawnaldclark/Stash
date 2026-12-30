@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -107,14 +106,14 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.size.Size as CoilSize
 import coil3.toBitmap
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.stash.core.ui.ambient.Ground
 import com.stash.core.ui.ambient.brandRoles
 import com.stash.core.ui.ambient.PaletteCache
 import com.stash.core.ui.ambient.PaletteKind
 import com.stash.core.ui.ambient.roles
+import com.stash.core.ui.components.buttons.IconButton
 import com.stash.core.ui.components.tvFocusRing
-import com.stash.core.ui.components.tvFocusRingOf
+import com.stash.core.ui.components.tvSeenRing
 import com.stash.core.ui.share.ShareImage
 import com.stash.core.ui.theme.LocalStashColors
 import com.stash.core.ui.theme.StashDarkColorScheme
@@ -679,18 +678,16 @@ private fun BottomActions(
 
 @Composable
 private fun GlassPill(label: String, icon: ImageVector?, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    val source = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         enabled = enabled,
-        interactionSource = source,
         shape = RoundedCornerShape(24.dp),
         color = RecapInk.glass,
         border = BorderStroke(1.dp, RecapInk.glassBorder),
-        modifier = modifier.height(44.dp),
+        modifier = modifier.tvSeenRing(RoundedCornerShape(24.dp)).height(44.dp),
     ) {
         Row(
-            modifier = Modifier.tvFocusRingOf(source, RoundedCornerShape(24.dp)).padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {

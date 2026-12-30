@@ -1,5 +1,6 @@
 package com.stash.feature.settings.components
 
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.isTv
 import com.stash.core.ui.components.tvSliderNavigation
 import androidx.compose.foundation.layout.Column
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier

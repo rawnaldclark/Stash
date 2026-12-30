@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying.ui
 
 import androidx.compose.foundation.shape.CircleShape
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.components.tvOkKeys
@@ -44,12 +46,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -316,7 +316,11 @@ private fun LyricsMessage(
             color = look.ink.copy(alpha = if (quiet) 0.5f else 0.72f),
         )
         if (onRetry != null) {
-            TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) {
+            TextButton(
+                onClick = onRetry,
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                modifier = Modifier.tvFocusRingAround(corner = 20.dp, above = 0.dp, color = look.ink),
+            ) {
                 Text("Try again", style = MaterialTheme.typography.labelLarge, color = accent())
             }
         }

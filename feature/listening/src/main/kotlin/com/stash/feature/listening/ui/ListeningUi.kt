@@ -21,7 +21,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,6 +45,7 @@ import coil3.compose.AsyncImage
 import com.stash.core.common.ArtUrlUpgrader
 import com.stash.core.data.listening.ListeningRange
 import com.stash.core.ui.components.CrispChipRow
+import com.stash.core.ui.components.buttons.IconButton
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme

@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +27,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.shape.CircleShape
 import com.stash.core.media.SleepTimerController
 import kotlinx.coroutines.delay
+import com.stash.core.ui.components.buttons.IconButton
 import com.stash.core.ui.components.tvFocusRing
 
 /** Space between the moon glyph and the caption under it. */

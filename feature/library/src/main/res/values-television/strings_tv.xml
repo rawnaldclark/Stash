@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The English texts that call the device a phone, as a TV shows them. Not for Crowdin. A changed English text wants its line here changed too. -->
+<resources>
+    <string name="library_empty_body_connected">Songs from the playlists you sync show up here. You can also find songs in Search, or import audio files from this TV.</string>
+    <string name="library_empty_body_not_connected">Connect Spotify or YouTube Music and your playlists\' songs show up here. You can also find songs in Search, or import audio files from this TV.</string>
+    <string name="library_empty_import">Import from this TV</string>
+</resources>

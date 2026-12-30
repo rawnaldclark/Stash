@@ -26,6 +26,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import com.stash.core.data.backcover.BackCoverAlbum
 import com.stash.core.data.prefs.NowPlayingAction
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.tvChipRing
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingAround
@@ -89,7 +92,6 @@ import com.stash.core.ui.components.isTv
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1005,7 +1007,7 @@ fun NowPlayingScreen(
                 )
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(
+                TextButton(
                     onClick = {
                         viewModel.deleteCurrentTrack(alsoBlock = pendingBlock)
                         pendingWrongMatchDelete = null
@@ -1018,7 +1020,7 @@ fun NowPlayingScreen(
                 }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { pendingWrongMatchDelete = null }) {
+                TextButton(onClick = { pendingWrongMatchDelete = null }) {
                     androidx.compose.material3.Text("Cancel")
                 }
             },
@@ -1047,7 +1049,7 @@ fun NowPlayingScreen(
                         modifier = Modifier.height(4.dp),
                     )
                     if (!track.isFlac) {
-                        androidx.compose.material3.OutlinedButton(
+                        OutlinedButton(
                             onClick = {
                                 viewModel.findInFlacForCurrentTrack()
                                 showWrongMatchDialog = false
@@ -1057,7 +1059,7 @@ fun NowPlayingScreen(
                             androidx.compose.material3.Text("Find in FLAC")
                         }
                     }
-                    androidx.compose.material3.OutlinedButton(
+                    OutlinedButton(
                         onClick = {
                             viewModel.flagCurrentTrackAsWrongMatch()
                             showWrongMatchDialog = false
@@ -1069,7 +1071,7 @@ fun NowPlayingScreen(
                     // Both deletes confirm first (pendingWrongMatchDelete below), as deletes do
                     // elsewhere: "Delete from library" looked exactly like the harmless option
                     // above it, and one mis-tap skipped the song and deleted file and row.
-                    androidx.compose.material3.OutlinedButton(
+                    OutlinedButton(
                         onClick = {
                             pendingWrongMatchDelete = false
                             showWrongMatchDialog = false
@@ -1081,7 +1083,7 @@ fun NowPlayingScreen(
                     ) {
                         androidx.compose.material3.Text("Delete from library")
                     }
-                    androidx.compose.material3.Button(
+                    Button(
                         onClick = {
                             pendingWrongMatchDelete = true
                             showWrongMatchDialog = false
@@ -1096,7 +1098,7 @@ fun NowPlayingScreen(
                 }
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(
+                TextButton(
                     onClick = { showWrongMatchDialog = false },
                 ) {
                     androidx.compose.material3.Text("Cancel")
@@ -2630,7 +2632,7 @@ private fun CustomSleepTimerDialog(
             )
         },
         confirmButton = {
-            androidx.compose.material3.TextButton(
+            TextButton(
                 onClick = { parsedMinutes?.let(onConfirm) },
                 enabled = parsedMinutes != null && parsedMinutes > 0,
             ) {
@@ -2638,7 +2640,7 @@ private fun CustomSleepTimerDialog(
             }
         },
         dismissButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text("Cancel") }
         },
     )
 }
@@ -2771,7 +2773,7 @@ private fun SpeedSheet(
                         )
                     }
                     if (onMeasureAgain != null) {
-                        androidx.compose.material3.TextButton(
+                        TextButton(
                             onClick = onMeasureAgain,
                             enabled = !measuringTuning,
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),

@@ -63,7 +63,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.shape.CircleShape
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -93,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import com.stash.core.data.prefs.NowPlayingAction
 import com.stash.core.data.prefs.TitleButton
 import com.stash.core.ui.components.SheetOptionRow
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.icons.RadioSignal
 import com.stash.core.ui.icons.RadioSignalGlyph

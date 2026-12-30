@@ -6,6 +6,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.onFocusedBoundsChanged
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +41,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -64,6 +66,7 @@ import kotlinx.coroutines.launch
 import com.stash.core.ui.theme.TvRingRoom
 import com.stash.core.ui.theme.TvRinged
 import com.stash.core.ui.theme.TvRowInset
+import com.stash.core.ui.theme.TvSeenRing
 import com.stash.core.ui.theme.drawTvRing
 import com.stash.core.ui.theme.drawTvRowRing
 
@@ -151,13 +154,24 @@ internal fun Modifier.tvRingAround(corner: Dp, color: Color, above: Dp = TvRingR
 }
 
 /**
- * The ring for a control whose click is on something else than what's seen (a bigger touch target, a Material surface): goes
- * on what's seen, with the click's [source].
+ * The ring for a control whose click is on something else than what's seen (a bigger touch target): goes on what's seen, with
+ * the click's [source], and like [tvFocusRing] before its clip, fill and Material's tint, which would lie over the ring.
  */
 fun Modifier.tvFocusRingOf(source: InteractionSource, shape: Shape, color: Color? = null): Modifier = composed {
     if (!isTv()) return@composed this
     val focused by source.collectIsFocusedAsState()
     if (focused) tvRing(shape, color ?: MaterialTheme.colorScheme.primary) else this
+}
+
+/**
+ * As [tvFocusRing], for a Material button or clickable surface: its modifier is round the 48 dp a finger may touch, and the
+ * ring goes on the button seen in there, which can be smaller. With a ring of its own further out, that one is enough.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.tvSeenRing(shape: Shape, color: Color? = null): Modifier = composed {
+    if (!isTv()) return@composed this
+    val seen = remember { mutableStateOf<LayoutCoordinates?>(null) }
+    onFocusedBoundsChanged { seen.value = it }.then(TvSeenRing(seen, shape, color ?: MaterialTheme.colorScheme.primary))
 }
 
 /** The ring itself, on [shape]'s edge and just over it: goes before a clip, a fill and a border, or a line of them shows along it. */

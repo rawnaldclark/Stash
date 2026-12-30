@@ -31,9 +31,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import com.stash.core.ui.components.StashModalBottomSheet
@@ -67,6 +65,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.stash.core.data.weblink.remote.RemoteCard
+import com.stash.core.ui.components.buttons.FilledIconButton
+import com.stash.core.ui.components.buttons.IconButton
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvInnerButtons
 import com.stash.core.ui.components.tvSliderNavigation

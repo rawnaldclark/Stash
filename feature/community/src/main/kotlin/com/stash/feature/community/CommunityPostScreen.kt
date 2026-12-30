@@ -1,5 +1,10 @@
 package com.stash.feature.community
 
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.model.community.CommunityPost
@@ -34,18 +39,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -333,7 +334,7 @@ private fun PostBody(
                         IconButton(
                             onClick = { viewModel.saveCopy(onOpenPlaylist) },
                             enabled = !s.busy,
-                            modifier = Modifier.size(48.dp).background(glass, RoundedCornerShape(12.dp)),
+                            modifier = Modifier.tvFocusRing(RoundedCornerShape(12.dp)).size(48.dp).background(glass, RoundedCornerShape(12.dp)),
                         ) {
                             Icon(Icons.Default.LibraryAdd, contentDescription = stringResource(R.string.community_save_copy), tint = MaterialTheme.colorScheme.onSurface)
                         }

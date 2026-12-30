@@ -17,8 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.runtime.remember
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.theme.StashTheme
 
@@ -60,14 +58,12 @@ fun CrispChipRow(
     ) {
         chips.forEach { chip ->
             val isActive = chip == selected
-            val source = remember { MutableInteractionSource() }
             val shape = RoundedCornerShape(16.dp * scale)
             Surface(
                 onClick = { onSelect(chip) },
                 // The active chip was shown by colour alone: TalkBack read every chip as just
                 // "Songs, button". Exposing selected makes it say which one is on.
-                modifier = Modifier.semantics { this.selected = isActive },
-                interactionSource = source,
+                modifier = Modifier.tvSeenRing(shape).semantics { this.selected = isActive },
                 shape = shape,
                 color = if (isActive) {
                     chrome.accent
@@ -88,7 +84,7 @@ fun CrispChipRow(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    modifier = Modifier.tvFocusRingOf(source, shape).padding(horizontal = 13.dp * scale, vertical = 6.dp * scale),
+                    modifier = Modifier.padding(horizontal = 13.dp * scale, vertical = 6.dp * scale),
                 )
             }
         }

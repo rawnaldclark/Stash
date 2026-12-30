@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import coil3.compose.AsyncImage
 import com.stash.core.model.DownloadStatus
+import com.stash.core.ui.components.buttons.IconButton
 import com.stash.feature.sync.DownloadManagementAction
 import com.stash.feature.sync.DownloadManagementItem
 import com.stash.feature.sync.R

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The English texts that call the device a phone, as a TV shows them. Not for Crowdin. A changed English text wants its line here changed too. -->
+<resources>
+    <string name="cast_no_wifi">Can\'t cast: connect your TV to the same Wi-Fi as the speaker</string>
+</resources>

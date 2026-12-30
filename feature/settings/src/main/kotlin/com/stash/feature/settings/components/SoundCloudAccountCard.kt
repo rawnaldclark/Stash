@@ -22,6 +22,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.auth.model.AuthState
 import com.stash.core.auth.model.UserInfo
 import com.stash.core.ui.R as UiR
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.feature.settings.R
 import com.stash.feature.settings.SoundCloudAccountViewModel
 import kotlinx.coroutines.delay

@@ -776,9 +776,9 @@ private fun Phrases(greet: Boolean, onSay: (String) -> Unit) {
                         maxLines = 1,
                         modifier = Modifier
                             .heightIn(min = 40.dp)
+                            .tvFocusRingOf(source, CircleShape)
                             .clip(CircleShape)
                             .background(if (lit) scheme.primary else scheme.onSurface.copy(alpha = 0.08f))
-                            .tvFocusRingOf(source, CircleShape)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     )
                 }

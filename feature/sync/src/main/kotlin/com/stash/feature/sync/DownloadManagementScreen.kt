@@ -26,10 +26,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -53,6 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.data.sync.QueueRunState
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.streaming.StreamingModeChip
 import com.stash.core.ui.components.streaming.StreamingModeSheet
 import com.stash.core.ui.components.tvChipRing
@@ -365,7 +366,7 @@ private fun DownloadRowCard(
 private fun ClearButton(label: String, onClick: () -> Unit, confirm: String? = null) {
     var asking by remember { mutableStateOf(false) }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        androidx.compose.material3.TextButton(onClick = { if (confirm == null) onClick() else asking = true }) { Text(label) }
+        TextButton(onClick = { if (confirm == null) onClick() else asking = true }) { Text(label) }
     }
     if (asking && confirm != null) {
         androidx.compose.material3.AlertDialog(
@@ -373,10 +374,10 @@ private fun ClearButton(label: String, onClick: () -> Unit, confirm: String? = n
             title = { Text(stringResource(R.string.sync_downloads_clear_confirm_title, label)) },
             text = { Text(confirm) },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { asking = false; onClick() }) { Text(label) }
+                TextButton(onClick = { asking = false; onClick() }) { Text(label) }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { asking = false }) { Text(stringResource(R.string.sync_downloads_keep)) }
+                TextButton(onClick = { asking = false }) { Text(stringResource(R.string.sync_downloads_keep)) }
             },
         )
     }

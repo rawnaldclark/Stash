@@ -1,5 +1,6 @@
 package com.stash.feature.settings
 
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.tvChipRing
 import com.stash.core.ui.components.tvSliderNavigation
 import com.stash.feature.settings.components.settingsTarget
@@ -23,7 +24,6 @@ import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect

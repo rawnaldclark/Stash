@@ -18,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,6 +40,7 @@ import com.stash.core.model.community.AutoLiveSchedule
 import com.stash.core.model.community.ScheduleWindow
 import com.stash.core.model.community.Station
 import com.stash.core.ui.components.MinTouch
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.community.R

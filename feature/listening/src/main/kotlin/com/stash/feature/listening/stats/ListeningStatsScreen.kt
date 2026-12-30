@@ -31,7 +31,6 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingFlat
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,16 +62,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.stash.core.data.db.dao.TopAlbumRow
 import com.stash.core.data.db.dao.TopTrackRow
 import com.stash.core.data.genre.GenreShare
 import com.stash.core.data.listening.ListeningStatsCalculator.Bucket
 import com.stash.core.data.listening.ListeningStatsCalculator.Granularity
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.buttons.IconButton
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingAround
-import com.stash.core.ui.components.tvFocusRingOf
+import com.stash.core.ui.components.tvSeenRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.listening.ListeningLabels
 import com.stash.feature.listening.R
@@ -547,10 +546,10 @@ private fun StatsTitleText(text: String, modifier: Modifier = Modifier) {
 /** A small filled "Play" pill. */
 @Composable
 internal fun PlayPill(onClick: () -> Unit, label: String = "Play") {
-    val source = remember { MutableInteractionSource() }
-    Surface(onClick = onClick, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primary, interactionSource = source) {
+    val shape = RoundedCornerShape(16.dp)
+    Surface(onClick = onClick, modifier = Modifier.tvSeenRing(shape), shape = shape, color = MaterialTheme.colorScheme.primary) {
         Row(
-            modifier = Modifier.tvFocusRingOf(source, RoundedCornerShape(16.dp)).padding(start = 8.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+            modifier = Modifier.padding(start = 8.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))

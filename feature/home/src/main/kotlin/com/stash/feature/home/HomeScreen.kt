@@ -1,5 +1,6 @@
 package com.stash.feature.home
 
+import com.stash.core.ui.components.buttons.IconButton
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvInnerButtons
 import androidx.compose.animation.core.EaseInOut
@@ -359,7 +360,7 @@ fun HomeScreen(
                 )
 
                 val socialUriHandler = LocalUriHandler.current
-                androidx.compose.material3.IconButton(
+                IconButton(
                     onClick = { runCatching { socialUriHandler.openUri(STASH_DISCORD_URL) } },
                     modifier = Modifier.size(40.dp),
                 ) {
@@ -375,7 +376,7 @@ fun HomeScreen(
 
                 var showHelpMenu by remember { mutableStateOf(false) }
                 Box {
-                    androidx.compose.material3.IconButton(
+                    IconButton(
                         onClick = { showHelpMenu = true },
                         modifier = Modifier.size(40.dp),
                     ) {

@@ -35,7 +35,6 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
@@ -69,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.stash.core.ui.components.buttons.IconButton
 import com.stash.core.ui.components.isTv
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvInnerButtons
@@ -474,6 +474,7 @@ private fun VersionLine(
             PreviewButtonState.IDLE -> IconButton(
                 onClick = onPreview,
                 modifier = Modifier
+                    .tvFocusRing(CircleShape)
                     .size(40.dp)
                     .border(1.dp, StashTheme.extendedColors.glassBorderBright, CircleShape),
             ) {

@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -63,6 +62,7 @@ import com.stash.core.model.community.LiveSession
 import com.stash.core.model.community.Station
 import com.stash.core.ui.components.MinTouch
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.buttons.IconButton
 import com.stash.core.ui.components.personColor
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingOf
@@ -267,11 +267,11 @@ private fun GoLivePill(onAir: Boolean, onClick: () -> Unit) {
     ) {
         Row(
             Modifier
+                .tvFocusRingOf(interaction, CircleShape)
                 .clip(CircleShape)
                 .background(ext.glassBackground)
                 .border(1.dp, ext.glassBorderBright, CircleShape)
                 .indication(interaction, ripple())
-                .tvFocusRingOf(interaction, CircleShape)
                 .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

@@ -337,10 +337,10 @@ internal fun SegmentedTabs(selected: Segment, onSelect: (Segment) -> Unit, modif
                     Modifier
                         .fillMaxWidth()
                         .height(SegmentHeight)
+                        .tvFocusRingOf(interaction, CircleShape)
                         .clip(CircleShape)
                         .background(fill)
                         .indication(interaction, ripple())
-                        .tvFocusRingOf(interaction, CircleShape)
                         .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -373,11 +373,11 @@ internal fun PostPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
     ) {
         Row(
             Modifier
+                .tvFocusRingOf(interaction, CircleShape)
                 .clip(CircleShape)
                 .background(ext.glassBackground)
                 .border(1.dp, ext.glassBorderBright, CircleShape)
                 .indication(interaction, ripple())
-                .tvFocusRingOf(interaction, CircleShape)
                 .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -438,10 +438,10 @@ internal fun StateCard(
                 Box(
                     Modifier
                         .heightIn(min = 40.dp)
+                        .tvFocusRingOf(interaction, CircleShape)
                         .clip(CircleShape)
                         .background(chrome.accent)
                         .indication(interaction, ripple())
-                        .tvFocusRingOf(interaction, CircleShape)
                         .padding(horizontal = 22.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {

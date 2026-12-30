@@ -47,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,10 +55,14 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.width
 import androidx.compose.ui.unit.height
 import androidx.compose.foundation.layout.height as heightOf
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.motion.pressScale
 import com.stash.core.ui.components.tvChipRing
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.core.ui.components.tvSeenRing
 
 /** The ring a TV draws on anything clicked, read from its pixels: a plain click has none of its own. */
 @RunWith(RobolectricTestRunner::class)
@@ -217,6 +222,51 @@ class TvHighlightTest {
         assertTrue("$bar", bar.left.value in 3.5f..7.5f && bar.right.value in 952.5f..956.5f)
         assertEquals(Color.Red.toArgb(), edge("row", inside = 1.5f))
         assertEquals(Color.Red.toArgb(), pixel("row") { b -> b.width.value - 1.5f to b.height.value / 2 })
+    }
+
+    /** A button is 40 dp high in the 48 dp it's touched in: the box round it is what [pixel] measures from. */
+    private fun showButton(button: @Composable (Modifier) -> Unit) = showOn(tv = true) {
+        Box(Modifier.background(Color.Black).padding(10.dp)) { Box(Modifier.testTag("box")) { button(Modifier.testTag("row")) } }
+    }
+
+    private fun down(from: Float): Int = pixel("box") { b -> b.width.value / 2 to b.height.value / 2 - 20 + from }
+
+    @Test
+    fun `a Material button has the ring on itself, at full strength`() {
+        showButton { m -> Button(onClick = { }, modifier = m, colors = ButtonDefaults.buttonColors(containerColor = Color.Gray)) { Text("Get started") } }
+        assertEquals(Color.Red.toArgb(), down(1.5f))
+        assertNotEquals(Color.Red.toArgb(), down(-2.5f))
+        assertNotEquals(Color.Red.toArgb(), down(7f))
+    }
+
+    @Test
+    fun `a round button has a round ring`() {
+        showButton { m -> IconButton(onClick = { }, modifier = m) { Box(Modifier.size(24.dp)) } }
+        assertEquals(Color.Red.toArgb(), down(1.5f))
+        assertEquals(Color.Black.toArgb(), pixel("box") { b -> b.width.value / 2 - 18 to b.height.value / 2 - 18 })
+    }
+
+    @Test
+    fun `a button that brings its own ring has that one alone`() {
+        showButton { m -> TextButton(onClick = { }, modifier = m.tvFocusRingAround(corner = 20.dp, above = 0.dp)) { Text("Try again") } }
+        assertEquals(Color.Red.toArgb(), pixel("box") { b -> 1.5f - TvRingRoom.value to b.height.value / 2 })
+        assertNotEquals(Color.Red.toArgb(), pixel("box") { b -> 1.5f to b.height.value / 2 })
+    }
+
+    @Test
+    fun `a button that lost the highlight as it was switched off has no ring`() {
+        var on by mutableStateOf(true)
+        showButton { m -> TextButton(onClick = { }, modifier = m, enabled = on) { Text("Save") } }
+        assertEquals(Color.Red.toArgb(), down(1.5f))
+        on = false
+        assertNotEquals(Color.Red.toArgb(), down(1.5f))
+    }
+
+    @Test
+    fun `a Material surface's tint doesn't dull its ring`() {
+        val shape = RoundedCornerShape(16.dp)
+        showButton { m -> Surface(onClick = { }, shape = shape, color = Color.Gray, modifier = m.tvSeenRing(shape)) { Box(Modifier.size(90.dp, 40.dp)) } }
+        assertEquals(Color.Red.toArgb(), down(1.5f))
     }
 
     @Test

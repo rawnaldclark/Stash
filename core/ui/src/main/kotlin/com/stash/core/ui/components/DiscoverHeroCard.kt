@@ -160,7 +160,8 @@ fun DiscoverHeroCard(
                         .size(width = 44.dp, height = 36.dp)
                         .clickable(
                             interactionSource = press,
-                            indication = ripple(bounded = false, radius = 18.dp),
+                            // Its tint would lie over a TV's ring, which shows the highlight by itself.
+                            indication = if (isTv()) null else ripple(bounded = false, radius = 18.dp),
                             role = Role.Button,
                             onClick = onCreateMix,
                         ),

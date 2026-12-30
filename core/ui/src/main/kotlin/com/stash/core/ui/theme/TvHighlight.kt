@@ -32,6 +32,12 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.runtime.State
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.geometry.translate
 import com.stash.core.ui.components.isTv
 import kotlinx.coroutines.launch
 
@@ -167,5 +173,37 @@ internal class TvRingedNode : Modifier.Node(), TraversableNode, FocusEventModifi
 
     override fun onFocusEvent(focusState: FocusState) {
         focused = focusState.isFocused
+    }
+}
+
+/** The ring of a button whose click ([seen], while it has the highlight) is smaller than its modifier: tvSeenRing. */
+internal data class TvSeenRing(val seen: State<LayoutCoordinates?>, val shape: Shape, val color: Color) :
+    ModifierNodeElement<TvSeenRingNode>() {
+    override fun create() = TvSeenRingNode(seen, shape, color)
+    override fun update(node: TvSeenRingNode) {
+        node.seen = seen
+        node.shape = shape
+        node.color = color
+        node.invalidateDraw()
+    }
+}
+
+internal class TvSeenRingNode(var seen: State<LayoutCoordinates?>, var shape: Shape, var color: Color) :
+    Modifier.Node(), DrawModifierNode, FocusEventModifierNode {
+    private var focused = false
+
+    override fun onFocusEvent(focusState: FocusState) {
+        if (focused == focusState.hasFocus) return
+        focused = focusState.hasFocus
+        invalidateDraw()
+    }
+
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        val button = seen.value?.takeIf { focused && it.isAttached } ?: return
+        if ((findNearestAncestor(TvRingKey) as? TvRingedNode)?.focused == true) return
+        val at = requireLayoutCoordinates().localBoundingBoxOf(button, clipBounds = false)
+        val edge = shape.createOutline(at.size, layoutDirection, this)
+        drawTvRing(color, ((edge as? Outline.Rounded)?.roundRect ?: RoundRect(edge.bounds)).translate(at.topLeft))
     }
 }
