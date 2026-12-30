@@ -38,7 +38,7 @@ private enum class QualitySheet { WIFI, CELLULAR, DOWNLOAD_MODE, FLAC_TIER, YOUT
  *    Data saver, Prefer Tidal AAC.
  *  - Downloads: the format, and only the switches that format uses, and whether missing tags
  *    are filled in from Apple's catalogue.
- *  - Output: Hi-Res output, Tuning and the Equalizer.
+ *  - Output: Hi-Res output, Tuning, the Equalizer, Volume boost and Loudness normalization.
  *
  * Every control calls the same [SettingsViewModel] method as before.
  */
@@ -46,6 +46,7 @@ private enum class QualitySheet { WIFI, CELLULAR, DOWNLOAD_MODE, FLAC_TIER, YOUT
 fun SettingsAudioQualityScreen(
     onBack: () -> Unit,
     onNavigateToEqualizer: () -> Unit,
+    onNavigateToVolumeBoost: () -> Unit,
     onNavigateToLosslessSources: () -> Unit,
     onNavigateToTidalApp: () -> Unit,
     modifier: Modifier = Modifier,
@@ -267,6 +268,7 @@ fun SettingsAudioQualityScreen(
                         modifier = Modifier.settingsTarget(SettingsKey.EQUALIZER),
                     )
                 },
+                { com.stash.feature.settings.equalizer.VolumeBoostRow(onClick = onNavigateToVolumeBoost) },
                 { com.stash.feature.settings.equalizer.LoudnessRow() },
             ),
         )

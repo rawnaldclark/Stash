@@ -52,7 +52,7 @@ class PlaybackDiagnosticsContributorTest {
         override suspend fun setEnabled(value: Boolean) = Unit
     }
     private val eqStore: EqStore = mockk { coEvery { read() } returns EqState(on = true, look = "bass") }
-    private val loudnessStore: LoudnessStore = mockk { coEvery { read() } returns LoudnessState(enabled = false) }
+    private val loudnessStore: LoudnessStore = mockk { coEvery { read() } returns LoudnessState(enabled = false, boostDb = 6f) }
 
     private val hiRes: com.stash.core.media.output.HiResOutputController = mockk {
         every { diagnostics() } returns "Hi-Res output:          Standard"
@@ -66,6 +66,7 @@ class PlaybackDiagnosticsContributorTest {
         assertThat(s).contains("Crossfade:              on · 6 s")
         assertThat(s).contains("Equalizer:              on · Bass")
         assertThat(s).contains("Loudness normalization: off")
+        assertThat(s).contains("Volume boost:           +6 dB")
         assertThat(s).contains("Autoplay radio:         on")
         assertThat(s).contains("Hi-Res output:          Standard")
         assertThat(s).contains("Recent resolves: none this app run")

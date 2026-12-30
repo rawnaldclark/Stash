@@ -55,7 +55,7 @@ private val samsungSafeSelector = MediaCodecSelector { mimeType, secure, tunneli
  * - **Float output on.** Decoders deliver float (Media3 asks MediaCodec for it
  *   once the sink takes float directly), 24-bit content keeps all 24 bits,
  *   and the AudioTrack is opened at the song's own sample rate.
- * - **Tuning, the EQ, bass, loudness and limiter run in the output stage**, in
+ * - **Tuning, the EQ, bass, loudness, volume boost and limiter run in the output stage**, in
  *   float, only while one of them is actually doing something ([FloatDspChain]).
  *   Off, the samples pass through untouched. Every player built here gets
  *   Tuning (the search and Recap previews included): it lives in this stage.
@@ -118,8 +118,8 @@ class StashRenderersFactory(
                     FloatDspChain(
                         eqPlan = { eqController.plan.value }, // worked out off this thread
                         loudnessState = {
-                            // This player's own song gain (see OutputSession.trackGainDb).
-                            val shared = loudnessController.state.value
+                            // This player's own song gain (see OutputSession.trackGainDb); no boost on a DAC kept bit-perfect.
+                            val shared = loudnessController.state.value.heard(eqController.keepsBitPerfect.value)
                             val own = outputSession.trackGainDb
                             if (own == null || own == shared.currentTrackGainDb) shared
                             else shared.copy(currentTrackGainDb = own)

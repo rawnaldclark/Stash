@@ -20,6 +20,7 @@ import com.stash.core.media.equalizer.BitPerfectDac
 import com.stash.core.media.equalizer.EqController
 import com.stash.core.media.equalizer.EqDacGate
 import com.stash.core.media.equalizer.LoudnessController
+import com.stash.core.media.equalizer.dsp.DspActivation
 import com.stash.core.media.equalizer.dsp.dspActivation
 import com.stash.core.media.output.usb.ExclusiveDac
 import com.stash.core.media.output.usb.ExclusiveMiss
@@ -225,10 +226,10 @@ class HiResOutputController @Inject constructor(
     private val _source = MutableStateFlow<SourceFormat?>(null)
     val source: StateFlow<SourceFormat?> = _source.asStateFlow()
 
-    /** Whether any EQ / normalization stage is currently shaping the sound (the equalizer as the output hears it). */
-    val dspActive: StateFlow<Boolean> =
-        combine(eqController.heard, loudnessController.state) { e, l -> dspActivation(e, l).any }
-            .stateIn(scope, SharingStarted.Eagerly, false)
+    /** What is shaping the sound, as the output hears it: the equalizer, normalization, the volume boost. */
+    private val dsp: StateFlow<DspActivation> =
+        combine(eqController.heard, loudnessController.state, eqController.keepsBitPerfect) { e, l, kept -> dspActivation(e, l.heard(kept)) }
+            .stateIn(scope, SharingStarted.Eagerly, DspActivation(eq = false, tone = false, loudness = false))
 
     /** True while the audible output is bit-perfect: EQ, normalization and crossfade are bypassed. */
     val bitPerfectEngaged: StateFlow<Boolean> =
@@ -246,8 +247,10 @@ class HiResOutputController @Inject constructor(
      * couldn't be built, or a paused one still waiting for its rebuild, isn't called retuned.
      */
     val signalPath: StateFlow<SignalVerdict?> =
-        combine(source, output, dspActive, exclusiveDac.untouched) { s, o, d, untouched ->
-            SignalPathExplainer.explain(s, o, d, tuningHz = o?.tuningHz, untouched = untouched)
+        combine(source, output, dsp, exclusiveDac.untouched) { s, o, d, untouched ->
+            SignalPathExplainer.explain(
+                s, o, dspActive = d.eq || d.tone || d.loudness, tuningHz = o?.tuningHz, untouched = untouched, boosted = d.boost,
+            )
         }.stateIn(scope, SharingStarted.Eagerly, null)
 
     /** Listen Together holds bit-perfect off for its session; see [setBitPerfectHeld]. */

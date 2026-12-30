@@ -1227,6 +1227,8 @@
     <string name="sound_look_vocal">Vocal</string>
     <string name="sound_look_quiet">Quiet listening</string>
     <string name="sound_off">Equalizer off. You hear the song as it was made.</string>
+    <!-- The same while the volume boost is up: the song is louder than it was made. -->
+    <string name="sound_off_boosted">Equalizer off.</string>
     <!-- %1$s is a USB DAC's name, e.g. "FiiO KA3". -->
     <string name="sound_off_bit_perfect">Equalizer off. Bit-perfect to %1$s.</string>
     <string name="sound_comparing">Without the equalizer, at the same loudness</string>
@@ -1240,6 +1242,19 @@
     <string name="sound_saved_as">Saved as %1$s</string>
     <string name="sound_bass">Bass</string>
     <string name="sound_treble">Treble</string>
+    <!-- The Sound sheet's last slider, and its row in Settings: plays music louder than the phone's volume keys go. -->
+    <string name="sound_boost">Volume boost</string>
+    <!-- The volume boost's value at 0 dB. -->
+    <string name="sound_boost_off">Off</string>
+    <!-- Under the slider while it is off. -->
+    <string name="sound_boost_about">Plays music louder than your phone\'s highest volume.</string>
+    <!-- Under the slider while it is up. -->
+    <string name="sound_boost_care">Loud music can harm your hearing and small speakers. Songs that are already loud change less.</string>
+    <!-- The boost can't reach a song another device plays. %1$s is that device, e.g. "Living room TV", "Chrome on Windows". -->
+    <string name="sound_boost_elsewhere">%1$s plays the music itself, so Stash can\'t make it louder.</string>
+    <string name="sound_boost_tidal">Your Tidal app plays this song, so Stash can\'t make it louder.</string>
+    <!-- %1$s is a USB DAC's name, e.g. "FiiO KA3". -->
+    <string name="sound_boost_bit_perfect">%1$s plays bit-perfect, so your songs stay untouched and there\'s no boost.</string>
     <!-- A gain, e.g. "+2 dB", "−0.5 dB", "0 dB". %1$s is the signed number. -->
     <string name="sound_db">%1$s dB</string>
     <string name="sound_axis_db">dB</string>

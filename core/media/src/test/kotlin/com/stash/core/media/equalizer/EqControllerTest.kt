@@ -193,6 +193,23 @@ class EqControllerTest {
     ctrl.planWhere { it.shapes }
   }
 
+  @Test fun `a DAC is kept bit-perfect while the equalizer shapes nothing on it - whatever the reason`() = runTest(dispatcher) {
+    val gate = EqDacGate(store)
+    val ctrl = controller(EqState(on = true, bass = 6.0), gate)
+    suspend fun kept(want: Boolean) = withContext(Dispatchers.Default) { withTimeout(10_000) { ctrl.keepsBitPerfect.first { it == want } } }
+    ctrl.planWhere { it.shapes }
+    assertThat(ctrl.keepsBitPerfect.value).isFalse() // no DAC
+    val dac = BitPerfectDac("usb:KA3", "KA3")
+    gate.setDac(dac)
+    kept(true) // not asked yet
+    gate.answer(dac, useEqualizer = true)
+    kept(false) // the equalizer plays there: bit-perfect has stepped aside
+    ctrl.setBass(0.0)
+    kept(true) // on, and flat
+    gate.setDac(null)
+    kept(false)
+  }
+
   @Test fun `flush forces immediate persist regardless of debounce`() = runTest(dispatcher) {
     val ctrl = controller()
     ctrl.setOn(true)
