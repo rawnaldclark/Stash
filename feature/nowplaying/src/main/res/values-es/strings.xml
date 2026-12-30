@@ -517,4 +517,8 @@
         <item quantity="other">personas pasaron</item>
     </plurals>
     <string name="radio_sheet_start_from">Iniciar radio desde %1$d</string>
+    <string name="session_start">Iniciar una sesión</string>
+    <string name="session_starting">Iniciando…</string>
+    <string name="session_connecting">Conectando…</string>
+    <string name="start_body">Todos los que estén dentro escuchan la misma canción al mismo tiempo.</string>
 </resources>
