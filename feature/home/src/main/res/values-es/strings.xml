@@ -106,5 +106,5 @@
     <string name="home_report_issue_desc">Toma el diagnóstico y abre GitHub</string>
     <string name="home_streaming_dialog_confirm">Entendido</string>
     <string name="home_ticker_announcement_1">Stash es un proyecto de código abierto impulsado por su comunidad, dedicado al amor y crecimiento de la música. Gracias a nuestros colaboradores.</string>
-    <string name="home_delete_mix_text"></string>
+    <string name="home_delete_mix_text">Solo se elimina el mix. Tus canciones, descargas e historial de escucha se quedan. Si compartiste el mix, su enlace deja de funcionar. Esto no se puede deshacer.</string>
 </resources>
