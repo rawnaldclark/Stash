@@ -1842,4 +1842,10 @@
     <string name="tidal_app_open_info">打开应用信息</string>
     <string name="tidal_app_cd_done">已完成</string>
     <string name="tidal_app_cd_todo">尚未完成</string>
+    <string name="settings_lossless_tier_hires_48_short"></string>
+    <string name="settings_lossless_tier_hires_48"></string>
+    <string name="settings_lossless_tier_hires_48_hint"></string>
+    <string name="settings_flac_quality_dac"></string>
+    <string name="settings_flac_quality_not_picked"></string>
+    <string name="settings_flac_quality_note"></string>
 </resources>
