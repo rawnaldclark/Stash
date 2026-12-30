@@ -115,6 +115,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -367,12 +368,13 @@ private fun Offer(state: MadeForYouUiState, vm: MadeForYouViewModel) {
             // Round 5 of the mockups (2026-12-09): what a listener who is not a supporter sees once the week's are used.
             Fan(state.read?.covers.orEmpty().take(3))
             val of = state.allowance?.of?.takeIf { it > 0 } ?: 3
-            val resources = LocalContext.current.resources
+            val resources = LocalResources.current
+            val word = resources.getStringArray(R.array.madeforyou_limit_numbers).getOrNull(of - 1) ?: of.toString()
             // "Used", not "made": many changes can use up the week before the last playlist.
             Kick(stringResource(R.string.madeforyou_limit_kick, of, of))
-            Text(stringResource(R.string.madeforyou_limit_title, of.toString()), style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
+            Text(stringResource(R.string.madeforyou_limit_title, word), style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
             Text(
-                stringResource(R.string.madeforyou_limit_body, of.toString(), MadeForYouViewModel.resetDay(state.allowance, resources)),
+                stringResource(R.string.madeforyou_limit_body, word.replaceFirstChar(Char::uppercase), MadeForYouViewModel.resetDay(state.allowance, resources)),
                 style = body, color = paper(0.9f), modifier = Modifier.padding(top = 16.dp),
             )
             Box(Modifier.padding(top = 26.dp, bottom = 22.dp).fillMaxWidth().height(1.dp).background(paper(0.14f)))
@@ -649,7 +651,7 @@ private fun Picker(state: MadeForYouUiState, vm: MadeForYouViewModel) {
                 }
             }
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
-                state.typed?.let { t -> item(key = "typed") { PickRow(t, on = state.around.any { it.key == t.key }) { vm.toggle(t) } } }
+                state.typed?.let { t -> item(key = "typed") { PickRow(t, on = state.around.any { it.key == t.key }, sub = stringResource(R.string.madeforyou_picker_not_in_stash)) { vm.toggle(t) } } }
                 items(state.rows, key = { it.key }) { s -> PickRow(s, on = state.around.any { it.key == s.key }) { vm.toggle(s) } }
                 if (state.rows.isEmpty() && state.typed == null) {
                     item { Text(stringResource(if (state.tab == 0) R.string.madeforyou_picker_empty_artists else R.string.madeforyou_picker_empty_playlists), style = MaterialTheme.typography.bodyMedium, color = Soft, modifier = Modifier.padding(16.dp)) }
@@ -661,7 +663,7 @@ private fun Picker(state: MadeForYouUiState, vm: MadeForYouViewModel) {
 }
 
 @Composable
-private fun PickRow(source: Source, on: Boolean, onClick: () -> Unit) {
+private fun PickRow(source: Source, on: Boolean, sub: String = source.sub, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(68.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Checkbox, onClick = onClick).semantics { selected = on }.padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -669,7 +671,7 @@ private fun PickRow(source: Source, on: Boolean, onClick: () -> Unit) {
         SourceImage(source, 50.dp)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(source.name, style = MaterialTheme.typography.titleSmall.copy(fontSize = 16.sp), color = Paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (source.sub.isNotBlank()) Text(source.sub, style = MaterialTheme.typography.bodySmall, color = paper(0.66f), maxLines = 1)
+            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = paper(0.66f), maxLines = 1)
         }
         Box(Modifier.size(28.dp).clip(CircleShape).background(if (on) Paper else Color.Transparent).border(2.dp, if (on) Paper else paper(0.32f), CircleShape), contentAlignment = Alignment.Center) {
             if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = Ink, modifier = Modifier.size(16.dp))
@@ -787,8 +789,8 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
     val phase = when {
         listFull -> stringResource(R.string.madeforyou_building_ready, making.count)
         pacer.slots > 0 -> stringResource(R.string.madeforyou_building_choosing)
-        making.refilling -> stringResource(R.string.madeforyou_building_swapping)
-        making.looking -> stringResource(R.string.madeforyou_building_looking)
+        story.any { (it.entry as? Feed.Note)?.about == Feed.Note.About.Refill } -> stringResource(R.string.madeforyou_building_swapping)
+        story.any { (it.entry as? Feed.Note)?.about == Feed.Note.About.Looking } -> stringResource(R.string.madeforyou_building_looking)
         docked -> stringResource(R.string.madeforyou_building_thinking)
         else -> reading
     }
@@ -861,7 +863,7 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
             Column(Modifier.fillMaxWidth().height(height)) {
                 val got = pacer.slots.coerceAtMost(songs)
                 val fresh = making.landed.take(got).count { it.isNew }
-                val resources = LocalContext.current.resources
+                val resources = LocalResources.current
                 Box(Modifier.fillMaxWidth().height(1.dp).background(paper(0.1f)))
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 6.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Kick(stringResource(R.string.madeforyou_the_playlist))
@@ -1059,7 +1061,7 @@ private fun Head(state: MadeForYouUiState, version: Version, vm: MadeForYouViewM
             color = Paper, textAlign = TextAlign.Center, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 22.dp).semantics { heading() },
         )
         val fresh = version.picks.count { it.isNew }
-        val resources = LocalContext.current.resources
+        val resources = LocalResources.current
         Text(
             listOfNotNull(
                 MadeForYouViewModel.songs(version.picks.size, resources),

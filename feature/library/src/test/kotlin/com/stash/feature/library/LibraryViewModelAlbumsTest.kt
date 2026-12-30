@@ -126,8 +126,9 @@ class LibraryViewModelAlbumsTest {
     }
 
     @Test fun `the empty Albums tab says how to fill it`() {
-        assertThat(albumsEmptyMessage(downloadMode = false)).contains("Tap Save on any album")
-        assertThat(albumsEmptyMessage(downloadMode = true)).contains("once every song is on your phone")
+        val resources = RuntimeEnvironment.getApplication().resources
+        assertThat(resources.getString(albumsEmptyMessage(downloadMode = false))).contains("Tap Save on any album")
+        assertThat(resources.getString(albumsEmptyMessage(downloadMode = true))).contains("once every song is on your phone")
     }
 
     // ── harness ─────────────────────────────────────────────────────────

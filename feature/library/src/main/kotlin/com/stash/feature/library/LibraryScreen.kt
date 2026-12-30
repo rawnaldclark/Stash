@@ -1082,7 +1082,7 @@ private fun LibraryContent(
                     )
                     LibraryTab.ALBUMS -> AlbumsGrid(
                         albums = state.albums,
-                        emptyMessage = albumsEmptyMessage(downloadMode = !state.streamingMode),
+                        emptyMessage = stringResource(albumsEmptyMessage(downloadMode = !state.streamingMode)),
                         onPlayAlbum = onPlayAlbum,
                         onAddAlbumToQueue = onAddAlbumToQueue,
                         onRemoveAlbum = onRemoveAlbum,
@@ -3247,7 +3247,7 @@ private fun MadePlaylistCard(playlist: Playlist, onClick: () -> Unit, onLongClic
             }
         }
         if (playlist.pinned) {
-            Icon(imageVector = Icons.Default.PushPin, contentDescription = "Pinned", tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(16.dp))
+            Icon(imageVector = Icons.Default.PushPin, contentDescription = stringResource(R.string.library_cd_pinned), tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(16.dp))
         }
     }
 }

@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class LikedSongsDetailUiState(
-    val title: String = "Liked Songs",
+    val title: String = "",
     val tracks: List<Track> = emptyList(),
     val isLoading: Boolean = true,
     val currentlyPlayingTrackId: Long? = null,
@@ -94,15 +94,8 @@ class LikedSongsDetailViewModel @Inject constructor(
         _searchQuery,
         _showSearch,
     ) { tracks, playerState, query, showSearch ->
-        val title = context.getString(
-            when (sourceFilter) {
-                MusicSource.SPOTIFY -> R.string.library_liked_songs_spotify
-                MusicSource.YOUTUBE -> R.string.library_liked_songs_youtube
-                else -> R.string.library_liked_songs_title
-            },
-        )
         LikedSongsDetailUiState(
-            title = title,
+            title = title(),
             tracks = tracks,
             isLoading = false,
             currentlyPlayingTrackId = playerState.currentTrack?.id,
@@ -113,7 +106,16 @@ class LikedSongsDetailViewModel @Inject constructor(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = LikedSongsDetailUiState(),
+        initialValue = LikedSongsDetailUiState(title = title()),
+    )
+
+    /** The page's name, known before its songs are. */
+    private fun title(): String = context.getString(
+        when (sourceFilter) {
+            MusicSource.SPOTIFY -> R.string.library_liked_songs_spotify
+            MusicSource.YOUTUBE -> R.string.library_liked_songs_youtube
+            else -> R.string.library_liked_songs_title
+        },
     )
 
     fun playTrack(trackId: Long) {

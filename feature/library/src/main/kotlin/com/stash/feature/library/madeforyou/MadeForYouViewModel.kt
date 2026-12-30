@@ -98,7 +98,6 @@ data class Making(
     /** The ask, as the header says it. */
     val title: String = "",
     val refilling: Boolean = false,
-    val looking: Boolean = false,
     val ready: Boolean = false,
     val count: Int = Brief.DEFAULT_COUNT,
     /** A change to a playlist already made, not a first playlist: stopping it goes back to that playlist. */
@@ -119,8 +118,8 @@ data class Making(
             val song = Feed.Song(event.pick)
             m.add(if (aside.isEmpty() || Thinking.isMeta(aside)) listOf(song) else listOf(song, Feed.Para(aside, ref = "${event.pick.title} \u00B7 ${event.pick.artist}")))
         }
-        is Live.Looking -> closed().add(listOf(Feed.Note(looking(event.artists, resources)))).copy(looking = true)
-        Live.Refill -> closed().add(listOf(Feed.Note(resources.getString(R.string.madeforyou_refill_note)))).copy(refilling = true)
+        is Live.Looking -> closed().add(listOf(Feed.Note(looking(event.artists, resources), Feed.Note.About.Looking)))
+        Live.Refill -> closed().add(listOf(Feed.Note(resources.getString(R.string.madeforyou_refill_note), Feed.Note.About.Refill))).copy(refilling = true)
     }
 
     /** The answer is whole: the paragraph still arriving is finished, and [count] is what it came to. */
@@ -232,7 +231,7 @@ data class MadeForYouUiState(
 
     /** An artist typed that the library does not have: offered as it was typed. */
     val typed: Source?
-        get() = query.trim().takeIf { tab == 0 && it.length >= 2 && artists.none { a -> a.name.equals(it, ignoreCase = true) } }?.let { Source(it, null, "Not in your Stash yet") }
+        get() = query.trim().takeIf { tab == 0 && it.length >= 2 && artists.none { a -> a.name.equals(it, ignoreCase = true) } }?.let { Source(it, null) }
 
     val canMake: Boolean get() = read?.thin == false
 }
@@ -811,7 +810,7 @@ class MadeForYouViewModel @Inject constructor(
         private const val DOWNLOADS_MIX = "stash_downloads_mix"
 
         internal fun songs(n: Int, resources: Resources): String =
-            resources.getQuantityString(R.plurals.library_songs_count, n, n)
+            resources.getQuantityString(R.plurals.madeforyou_songs_count, n, n)
 
         internal fun day(epochSec: Long): String =
             DateTimeFormatter.ofPattern("MMMM d", Locale.getDefault()).format(Instant.ofEpochSecond(epochSec).atZone(ZoneId.systemDefault()))

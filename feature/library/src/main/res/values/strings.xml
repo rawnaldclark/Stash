@@ -191,7 +191,7 @@
     <string name="share_mix_stop_sharing_confirm">Tap again to stop sharing</string>
     <string name="share_mix_stop_sharing">Stop sharing</string>
     <string name="share_mix_export_title">Export</string>
-    <string name="share_mix_export_desc">A text file with a song a line, "Artist - Title". Other apps and playlist converters can read it.</string>
+    <string name="share_mix_export_desc">A text file with a song a line, \"Artist - Title\". Other apps and playlist converters can read it.</string>
     <string name="share_mix_saving">Saving…</string>
     <string name="share_mix_save_text_file">Save as text file</string>
     <string name="share_mix_clipboard_label">Stash mix</string>
@@ -392,6 +392,11 @@
     <string name="madeforyou_balance_new">New</string>
     <string name="madeforyou_stop">Stop</string>
     <string name="madeforyou_refill_note">A few of those didn\'t hold up. Finding others.</string>
+    <!-- How long a playlist is, with the thousands set apart: "1,027 songs". -->
+    <plurals name="madeforyou_songs_count">
+        <item quantity="one">%,d song</item>
+        <item quantity="other">%,d songs</item>
+    </plurals>
     <string name="madeforyou_tally_of">%1$d of %2$d</string>
     <string name="madeforyou_looking_artists">Looking up songs by %s.</string>
     <string name="madeforyou_looking_artists_more">Looking up songs by %1$s and %2$d more.</string>
@@ -440,7 +445,18 @@
     <string name="madeforyou_offer_body">Say what you want to hear, or let it choose. Stash Bot reads your likes, plays, skips and playlists, builds from them, and finds new songs that fit.</string>
     <string name="madeforyou_offer_note">Supporters get about 40 playlists a month.</string>
     <string name="madeforyou_limit_kick">%1$d of %2$d used this week</string>
+    <!-- The week's playlists as a word, for the two lines below: the first item is 1. A higher number is written in digits. Use digits here too if the word would change with the sentence. -->
+    <string-array name="madeforyou_limit_numbers">
+        <item>one</item>
+        <item>two</item>
+        <item>three</item>
+        <item>four</item>
+        <item>five</item>
+        <item>six</item>
+    </string-array>
+    <!-- %s = how many playlists, from madeforyou_limit_numbers: "That's this week's three." -->
     <string name="madeforyou_limit_title">That\'s this week\'s %s.</string>
+    <!-- %1$s = the same number, with a capital: "Three more on January 5." %2$s = the day. -->
     <string name="madeforyou_limit_body">%1$s more on %2$s. The ones you made are in your Library, and they play as often as you like.</string>
     <string name="madeforyou_supporting_kick">Supporting Stash</string>
     <string name="madeforyou_supporting_title">About 40 playlists a month</string>
@@ -471,7 +487,7 @@
     <string name="madeforyou_ask_cd">Say what you want to hear</string>
     <string name="madeforyou_ask_hint">Say it in your own words</string>
     <string name="madeforyou_thin_listening">Play and like a little more first: there isn\'t enough listening yet to make one from.</string>
-    <string name="madeforyou_thin_cloud_note"> Songs from your cloud storage don\'t count, because Stash Bot never sees them.</string>
+    <string name="madeforyou_thin_cloud_note">" Songs from your cloud storage don\'t count, because Stash Bot never sees them."</string>
     <string name="madeforyou_surprise_title">Surprise me</string>
     <string name="madeforyou_surprise_body">It reads what you play, like and skip, then decides.</string>
     <string name="madeforyou_tray_around">Build it around</string>
@@ -489,6 +505,8 @@
     <string name="madeforyou_picker_hint_playlist">One of your playlists</string>
     <string name="madeforyou_picker_tab_artists">Artists</string>
     <string name="madeforyou_picker_tab_playlists">Your playlists</string>
+    <!-- Under an artist's name that was typed and isn't in the library. -->
+    <string name="madeforyou_picker_not_in_stash">Not in your Stash yet</string>
     <string name="madeforyou_picker_empty_artists">No artists here yet.</string>
     <string name="madeforyou_picker_empty_playlists">No playlists by that name.</string>
     <string name="madeforyou_building_changing">Changing the playlist</string>
@@ -520,7 +538,7 @@
     <string name="madeforyou_saved">Saved</string>
     <string name="madeforyou_save">Save</string>
     <string name="madeforyou_shuffle">Shuffle</string>
-    <string name="madeforyou_saved_hint">On Home and in your Library. </string>
+    <string name="madeforyou_saved_hint">"On Home and in your Library. "</string>
     <string name="madeforyou_show_me">Show me</string>
     <string name="madeforyou_saving_hint">Saving to your Library</string>
     <string name="madeforyou_undo">Undo</string>
@@ -819,6 +837,9 @@
         <item quantity="one">This will delete the 1 downloaded song by this artist from your device.</item>
         <item quantity="other">This will delete all %d downloaded songs by this artist from your device.</item>
     </plurals>
+    <!-- Library > Albums with no saved album. The first is for Offline mode, where only albums that are whole on the phone show ("Online" is the other mode's name). -->
+    <string name="library_albums_empty_download_mode">Albums show here once every song is on your phone. Save an album and download it, or switch to Online to see them all.</string>
+    <string name="library_albums_empty">Albums you save show here, every song in order. Tap Save on any album, or sync your saved albums from YouTube Music.</string>
     <string name="library_cd_play_album">Play %1$s</string>
     <string name="library_album_tracks_dot">· %1$d</string>
     <string name="library_album_play">Play Album</string>
