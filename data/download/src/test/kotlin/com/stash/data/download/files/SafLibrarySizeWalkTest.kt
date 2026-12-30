@@ -1,10 +1,22 @@
 package com.stash.data.download.files
 
+import android.content.Context
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.provider.DocumentsContract.Document
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.data.db.dao.DownloadsSize
+import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.data.prefs.StoragePreference
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import java.io.File
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -16,6 +28,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [33])
 class SafLibrarySizeWalkTest {
+
+    @get:Rule val tmp = TemporaryFolder()
 
     private data class Child(val id: String, val mime: String?, val size: Long?, val name: String?)
 
@@ -104,6 +118,28 @@ class SafLibrarySizeWalkTest {
         val size = FileOrganizer.sumDocumentTree("root", provider::children)
 
         assertThat(size.totalBytes).isEqualTo(400L)
+    }
+
+    /** "Storage used" said how many songs are on the phone, with the size of only one of the places they are in. */
+    @Test fun `songs outside the chosen place count too`() = runTest {
+        val files = tmp.newFolder("files")
+        File(files, "music/a").mkdirs()
+        File(files, "music/a/1.flac").writeBytes(ByteArray(300))
+        File(files, "music/a/2.opus").writeBytes(ByteArray(40))
+        val dao = mockk<TrackDao> { coEvery { getSizeOutside(null, null) } returns DownloadsSize(5_000, 2_000, 1) }
+        val organizer = FileOrganizer(
+            mockk<Context> { every { filesDir } returns files },
+            mockk<StoragePreference> { every { externalTreeUri } returns flowOf(null) },
+            dao,
+        )
+
+        assertThat(organizer.computeMusicLibrarySize())
+            .isEqualTo(LibrarySizeBreakdown(totalBytes = 5_340, losslessBytes = 2_300, losslessFileCount = 2, inStashBytes = 340))
+    }
+
+    @Test fun `a folder's files are found by their path, not by a folder that only starts like it`() {
+        assertThat(FileOrganizer.documentsUnder("primary:Music/Stash")).isEqualTo("/document/primary%3AMusic%2FStash%2F")
+        assertThat(FileOrganizer.documentsUnder("1A2B-3C4D:")).isEqualTo("/document/1A2B-3C4D%3A")
     }
 
     @Test fun `a folder listed under its own child is walked once`() {

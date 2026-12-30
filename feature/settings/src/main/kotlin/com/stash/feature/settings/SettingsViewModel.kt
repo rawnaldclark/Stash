@@ -772,7 +772,7 @@ class SettingsViewModel @Inject constructor(
         val youTubeAuth = v.next<AuthState>()
         val discordAuth = v.next<AuthState>()
         val trackCount = v.next<Int>()
-        val storageBytes = (v.next<LibrarySizeBreakdown>()).totalBytes
+        val librarySize = v.next<LibrarySizeBreakdown>()
         val quality = v.next<QualityTier>()
         val theme = v.next<ThemeMode>()
         val externalTree = v.next<Uri?>()
@@ -830,7 +830,8 @@ class SettingsViewModel @Inject constructor(
             themeMode = theme,
             amoledDark = amoledDark,
             downloadNetworkMode = downloadNetworkMode,
-            totalStorageBytes = storageBytes,
+            totalStorageBytes = librarySize.totalBytes,
+            storageInStashBytes = librarySize.inStashBytes,
             totalTracks = trackCount,
             showSpotifyWebLogin = local.showSpotifyWebLogin,
             showYouTubeWebLogin = local.showYouTubeWebLogin,

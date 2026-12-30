@@ -42,13 +42,13 @@ import java.text.NumberFormat
 /**
  * Settings > Library & Storage > Song cache: a phone-storage bar, the limit slider, what the cache holds, and Clear.
  * It governs only the streamed-song cache. [downloadsBytes] is the library's size, shown for scale; downloads are
- * never touched here. [downloadsOnPhone] is false when they live on an SD card or USB drive, which the phone-storage
- * bar below does not measure.
+ * never touched here. [downloadsInStashBytes] is the part of them in Stash's own folder: a picked folder can be on an SD
+ * card or USB drive, which the phone-storage bar below does not measure.
  */
 @Composable
 fun StreamCacheCard(
     downloadsBytes: Long,
-    downloadsOnPhone: Boolean,
+    downloadsInStashBytes: Long,
     modifier: Modifier = Modifier,
     viewModel: StreamCacheViewModel = hiltViewModel(),
 ) {
@@ -70,7 +70,7 @@ fun StreamCacheCard(
             {
                 PhoneStorageMeter(
                     downloadsBytes = downloadsBytes,
-                    downloadsOnPhone = downloadsOnPhone,
+                    downloadsInStashBytes = downloadsInStashBytes,
                     cacheBytes = state.usedBytes,
                     phoneTotal = state.phoneTotalBytes,
                     phoneFree = state.phoneFreeBytes,
@@ -177,7 +177,7 @@ fun StreamCacheCard(
 @Composable
 private fun PhoneStorageMeter(
     downloadsBytes: Long,
-    downloadsOnPhone: Boolean,
+    downloadsInStashBytes: Long,
     cacheBytes: Long,
     phoneTotal: Long,
     phoneFree: Long,
@@ -186,9 +186,8 @@ private fun PhoneStorageMeter(
     val downloadsColor = MaterialTheme.colorScheme.primary
     val cacheColor = MaterialTheme.colorScheme.tertiary
     val otherColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-    // Downloads on an SD card or USB drive are not on the phone's storage this bar measures.
-    val barDownloads = if (downloadsOnPhone) downloadsBytes else 0L
-    val otherBytes = (phoneTotal - phoneFree - barDownloads - cacheBytes).coerceAtLeast(0L)
+    // Downloads in a picked folder can be on an SD card or USB drive, not on the phone's storage this bar measures.
+    val otherBytes = (phoneTotal - phoneFree - downloadsInStashBytes - cacheBytes).coerceAtLeast(0L)
 
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 14.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -218,7 +217,7 @@ private fun PhoneStorageMeter(
                 // The cache's share keeps a sliver so a small cache is still visible.
                 val parts = listOf(
                     otherBytes to otherColor,
-                    barDownloads to downloadsColor,
+                    downloadsInStashBytes to downloadsColor,
                     cacheBytes to cacheColor,
                 )
                 parts.forEach { (bytes, color) ->

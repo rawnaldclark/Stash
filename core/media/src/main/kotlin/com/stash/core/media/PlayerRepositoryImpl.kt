@@ -5232,8 +5232,10 @@ class PlayerRepositoryImpl @Inject constructor(
      * round-trip sticks. Cheap: one LRU lookup per state refresh, and it
      * short-circuits the moment the extras DO carry an origin.
      */
-    private fun withLiveStreamQuality(track: Track, item: MediaItem?): Track {
-        if (item?.localConfiguration?.uri?.scheme in listOf("file", "content")) return track
+    internal fun withLiveStreamQuality(track: Track, item: MediaItem?): Track {
+        val uri = item?.localConfiguration?.uri
+        if (uri?.scheme in listOf("file", "content")) return track
+        asOwnFile(track, uri)?.let { return it }
         if (track.streamOrigin != null && track.streamOrigin != "soundcloud") return track
         val trackId = item?.mediaMetadata?.extras?.getLong(EXTRA_TRACK_ID, 0L) ?: 0L
         if (trackId == 0L) return track
@@ -5249,6 +5251,24 @@ class PlayerRepositoryImpl @Inject constructor(
             streamOrigin = stream.origin ?: track.streamOrigin,
             soundCloudPreview = if (stream.origin == "soundcloud") stream.isPreview else track.soundCloudPreview,
             isDownloaded = if (stream.origin == "soundcloud") false else track.isDownloaded,
+        )
+    }
+
+    /**
+     * [track] with the format and origin of the listener's own file, when [uri] is a placeholder and "Play my own files first"
+     * has one for the song: the data source opens that file for it ([com.stash.core.media.streaming.LocalCopy]). A queue of
+     * this app's own names the file in the item ([toOwnFileMediaItem]); a session's song and a car's don't, and their badge
+     * read "OPUS" over a FLAC. Null for the host's other recording, which plays as a stream.
+     */
+    private fun asOwnFile(track: Track, uri: android.net.Uri?): Track? {
+        if (uri?.scheme != com.stash.core.media.streaming.STASH_RESOLVE_SCHEME || com.stash.core.media.streaming.isRowOverride(uri)) return null
+        val own = track.ownFile() ?: return null
+        return track.copy(
+            fileFormat = own.fileFormat.ifBlank { track.fileFormat },
+            bitsPerSample = null,
+            sampleRateHz = null,
+            qualityKbps = 0,
+            streamOrigin = OwnFiles.ORIGIN,
         )
     }
 

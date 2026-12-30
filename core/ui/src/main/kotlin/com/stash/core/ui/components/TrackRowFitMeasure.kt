@@ -117,7 +117,7 @@ internal fun rememberTrackListItemFit(
             val statusWidth = when {
                 isResolving -> ResolvingSize.roundToPx()
                 isPlaying -> PlayingIconSize.roundToPx()
-                else -> textWidth(trailingText ?: formatDuration(track.durationMs), smallStyle)
+                else -> textWidth(trailingText ?: songLengthText(track.durationMs), smallStyle)
             }
 
             // Source indicator: the coloured dots only. Source names are never drawn in a row, so their

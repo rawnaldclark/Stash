@@ -11,13 +11,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material3.Button
@@ -81,41 +84,48 @@ internal fun ArrivalSheet(
                 .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (spotifyConnected) BrandDotLabel(StashTheme.extendedColors.spotifyGreen, stringResource(R.string.sync_source_spotify))
-                    if (youTubeConnected) BrandDotLabel(StashTheme.extendedColors.youtubeRed, stringResource(R.string.sync_source_youtube_music))
-                    if (soundCloudConnected) BrandDotLabel(androidx.compose.ui.graphics.Color(0xFFFF5500), stringResource(R.string.sync_source_soundcloud))
+            // Large text makes the two choices taller than the phone: they scroll, and Sync now stays whole under them. In one
+            // plain column the button got what was left, a strip of it.
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        if (spotifyConnected) BrandDotLabel(StashTheme.extendedColors.spotifyGreen, stringResource(R.string.sync_source_spotify))
+                        if (youTubeConnected) BrandDotLabel(StashTheme.extendedColors.youtubeRed, stringResource(R.string.sync_source_youtube_music))
+                        if (soundCloudConnected) BrandDotLabel(androidx.compose.ui.graphics.Color(0xFFFF5500), stringResource(R.string.sync_source_soundcloud))
+                    }
+                    Text(
+                        text = stringResource(R.string.sync_arrival_title),
+                        fontFamily = SpaceGrotesk,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
-                Text(
-                    text = stringResource(R.string.sync_arrival_title),
-                    fontFamily = SpaceGrotesk,
-                    fontWeight = FontWeight.SemiBold,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+
+                ArrivalOption(
+                    selected = streamEverything,
+                    title = stringResource(R.string.sync_arrival_stream_title),
+                    badge = stringResource(R.string.sync_arrival_recommended),
+                    body = stringResource(R.string.sync_arrival_stream_body),
+                    art = { SleeveFanArt() },
+                    onClick = { streamEverything = true },
+                )
+                ArrivalOption(
+                    selected = !streamEverything,
+                    title = stringResource(R.string.sync_arrival_save_title),
+                    badge = null,
+                    body = stringResource(R.string.sync_arrival_save_body),
+                    art = { PhoneArt() },
+                    onClick = { streamEverything = false },
                 )
             }
 
-            ArrivalOption(
-                selected = streamEverything,
-                title = stringResource(R.string.sync_arrival_stream_title),
-                badge = stringResource(R.string.sync_arrival_recommended),
-                body = stringResource(R.string.sync_arrival_stream_body),
-                art = { SleeveFanArt() },
-                onClick = { streamEverything = true },
-            )
-            ArrivalOption(
-                selected = !streamEverything,
-                title = stringResource(R.string.sync_arrival_save_title),
-                badge = null,
-                body = stringResource(R.string.sync_arrival_save_body),
-                art = { PhoneArt() },
-                onClick = { streamEverything = false },
-            )
-
             Button(
                 onClick = { onChoose(streamEverything) },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 shape = RoundedCornerShape(28.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.onSurface,

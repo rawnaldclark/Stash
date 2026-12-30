@@ -781,7 +781,7 @@ fun SettingsLibraryStorageScreen(
         Spacer(Modifier.height(12.dp))
         StreamCacheCard(
             downloadsBytes = uiState.totalStorageBytes,
-            downloadsOnPhone = externalTree == null,
+            downloadsInStashBytes = uiState.storageInStashBytes,
             modifier = Modifier.settingsTarget(SettingsKey.CACHE_LIMIT),
         )
         if (showLayoutSheet) {
