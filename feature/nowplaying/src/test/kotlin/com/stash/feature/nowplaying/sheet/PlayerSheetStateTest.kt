@@ -323,6 +323,17 @@ class PlayerSheetStateTest {
     }
 
     @Test
+    fun `in a card made taller by large text the cover stays in the middle`() = runTest {
+        val s = sheet()
+        val card = Rect(22f, 1800f, 1058f, 2035f)
+        s.miniCardRect = card
+        val art = s.miniArtRect()
+        assertEquals(card.center.y, art.center.y, 1e-3f)
+        assertEquals(44f * density, art.height, 1e-3f)
+        assertEquals(card.left + 8f * density, art.left, 1e-3f)
+    }
+
+    @Test
     fun `without a mini player the sheet grows from where it would be`() = runTest {
         val s = sheet()
         s.miniCardRect = null

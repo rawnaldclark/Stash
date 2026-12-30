@@ -148,8 +148,8 @@ class PlayerSheetState(
     }
 
     /**
-     * The mini player's cover: 44 dp, 8 dp in from the card's top start corner (MiniPlayer's layout;
-     * the right end in RTL). Derived from the card's resting rect rather than measured, so a press,
+     * The mini player's cover: 44 dp, 8 dp in from the card's start (the right end in RTL) and centred in its
+     * height, which grows with large text (MiniPlayer's layout). Derived from the card's resting rect rather than measured, so a press,
      * a swipe in progress or the dip can never leave the cover's start point off by their offset.
      */
     fun miniArtRect(): Rect {
@@ -157,7 +157,7 @@ class PlayerSheetState(
         val inset = 8f * density
         val side = 44f * density
         val left = if (isRtl) card.right - inset - side else card.left + inset
-        return Rect(Offset(left, card.top + inset), Size(side, side))
+        return Rect(Offset(left, card.top + (card.height - side) / 2f), Size(side, side))
     }
 
     /** The big cover, or an estimate (centred square under the top row) before it was first laid out. */
