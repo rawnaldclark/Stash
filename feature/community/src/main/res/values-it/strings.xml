@@ -176,4 +176,11 @@
     <string name="community_play_all">Riproduci tutto</string>
     <string name="sessions_title">Sessioni</string>
     <string name="station_share_text">Sintonizzati su %1$s su Stash: %2$s</string>
+    <string name="community_kind_playlist">Playlist</string>
+    <string name="community_kind_mix">Mix</string>
+    <plurals name="community_age_hours">
+        <item quantity="one">%d ora fa</item>
+        <item quantity="many">%d ore fa</item>
+        <item quantity="other">%d ore fa</item>
+    </plurals>
 </resources>
