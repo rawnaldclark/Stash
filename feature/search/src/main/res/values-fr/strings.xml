@@ -1,3 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="mood_back">Retour</string>
+    <string name="mood_retry">Réessayer</string>
+    <string name="mood_song_card">%1$s de %2$s</string>
+    <string name="search_section_songs">Titres</string>
+    <string name="search_section_artists">Artistes</string>
 </resources>
