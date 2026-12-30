@@ -1106,6 +1106,13 @@ class StashPlaybackService : MediaLibraryService() {
                 }
         }
 
+        // Evening out streamed songs switched under a playing one: its player hears it by itself, this is for what shows
+        // the sound's path.
+        serviceScope.launch {
+            loudnessController.state.map { it.streams }.distinctUntilChanged().drop(1)
+                .collect { onTrackTransitionForLoudness(crossfadeEngine?.masterPlayer?.currentMediaItem) }
+        }
+
         // The service is up — tell the repository so it (re)connects its
         // controller. This is the half the reverted design was missing: it
         // makes state observation recover for playback the app didn't start
@@ -2370,7 +2377,8 @@ class StashPlaybackService : MediaLibraryService() {
      * media item to a track row (matching the heart-button's
      * `mediaId.toLongOrNull()` convention) and pushes the computed gain
      * to [LoudnessController]: from its own measurement, else from what the
-     * service of its stream says ([songLevels]), else 0 dB, the safe bypass.
+     * service of its stream says ([songLevels]) while the listener has streamed
+     * songs evened out, else 0 dB, the safe bypass.
      * No-ops when the id can't be parsed, or when there is neither a row nor
      * a stream that says how loud it is.
      *
@@ -2384,7 +2392,8 @@ class StashPlaybackService : MediaLibraryService() {
         val trackId = mediaItem?.mediaId?.toLongOrNull() ?: return
         serviceScope.launch {
             if (!songLevels.read(trackId) && !songLevels.isStated(trackId)) return@launch
-            songLevels.gainDb(mediaItem.mediaId)?.let(loudnessController::setCurrentTrackGain)
+            val gain = songLevels.gain(mediaItem.mediaId) ?: return@launch
+            loudnessController.setCurrentTrackGain(gain.heardDb(loudnessController.state.value.streams))
         }
     }
 
@@ -2431,7 +2440,7 @@ class StashPlaybackService : MediaLibraryService() {
         }
     }
 
-    /** Looks up [mediaItem]'s loudness and sets it as [session]'s own gain (0 dB when unmeasured or unknown). */
+    /** Looks up [mediaItem]'s measured loudness and sets it as [session]'s own gain (0 dB when unmeasured or unknown). */
     private fun updateSessionLoudness(
         session: com.stash.core.media.output.OutputSession,
         mediaItem: MediaItem?,

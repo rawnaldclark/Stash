@@ -10,6 +10,10 @@ import kotlinx.serialization.Serializable
  * ramp has run to completion); `currentTargetGainDb` is what we're ramping
  * toward when a track transition fires.
  *
+ * `streams` has streamed songs evened out too, by what their service says of how loud they are ([SongGain.stated]). Off by
+ * default, for everyone: a stream then plays as it is, unless its song was measured from a file on the phone. It counts
+ * only while `enabled` is on.
+ *
  * `boostDb` is the volume boost: how much louder than full volume every song plays, in dB, 0 (off, the default) to
  * [BOOST_MAX_DB]. It has nothing to do with `enabled` (normalization): either works without the other.
  */
@@ -19,6 +23,7 @@ data class LoudnessState(
     val targetLufs: Float = -14f,
     val currentTrackGainDb: Float = 0f,
     val currentTargetGainDb: Float = 0f,
+    val streams: Boolean = false,
     val boostDb: Float = 0f,
 ) {
     /**

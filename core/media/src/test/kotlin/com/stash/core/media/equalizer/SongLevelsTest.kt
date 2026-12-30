@@ -17,6 +17,8 @@ class SongLevelsTest {
     private val rows = HashMap<Long, MeasuredLevel>()
     private val book = SongLevelBook { rows[it] }
 
+    private fun SongLevelBook.db(key: String): Float? = gain(key)?.db
+
     // --- how much ---
 
     @Test fun `a stream louder than the target is turned down to it`() {
@@ -46,16 +48,16 @@ class SongLevelsTest {
 
     @Test fun `nothing is known until the song's row was read`() = runTest {
         book.heard(1, StatedLevel(-8f))
-        assertThat(book.gainDb("1")).isNull()
+        assertThat(book.db("1")).isNull()
         assertThat(book.read(1)).isFalse()
-        assertThat(book.gainDb("1")).isWithin(1e-4f).of(-6f)
+        assertThat(book.db("1")).isWithin(1e-4f).of(-6f)
     }
 
     @Test fun `our own measurement wins over the service's word`() = runTest {
         rows[1] = MeasuredLevel(lufs = -10f, peakDbfs = 0f)
         assertThat(book.read(1)).isTrue()
         book.heard(1, StatedLevel(-6f))
-        assertThat(book.gainDb("1")).isWithin(1e-4f).of(-4f)
+        assertThat(book.db("1")).isWithin(1e-4f).of(-4f)
     }
 
     @Test fun `a row with no measurement, or a failed one, leaves it to the service`() = runTest {
@@ -64,7 +66,7 @@ class SongLevelsTest {
         for (id in 1L..2L) {
             book.read(id)
             book.heard(id, StatedLevel(-9f))
-            assertThat(book.gainDb("$id")).isWithin(1e-4f).of(-5f)
+            assertThat(book.db("$id")).isWithin(1e-4f).of(-5f)
         }
     }
 
@@ -75,34 +77,34 @@ class SongLevelsTest {
         assertThat(book.isStated(1)).isTrue()
         book.heard(1, null)
         assertThat(book.isStated(1)).isFalse()
-        assertThat(book.gainDb("1")).isEqualTo(0f)
+        assertThat(book.db("1")).isEqualTo(0f)
     }
 
     @Test fun `a file measured since the last play is found by reading again`() = runTest {
         rows[1] = MeasuredLevel(null, null)
         book.read(1)
-        assertThat(book.gainDb("1")).isEqualTo(0f)
+        assertThat(book.db("1")).isEqualTo(0f)
         rows[1] = MeasuredLevel(-11f, 0f)
         book.read(1)
-        assertThat(book.gainDb("1")).isWithin(1e-4f).of(-3f)
+        assertThat(book.db("1")).isWithin(1e-4f).of(-3f)
     }
 
     @Test fun `a Listen Together recording has no level here`() = runTest {
         book.read(1)
-        assertThat(book.gainDb("pin:yt:abc")).isNull()
+        assertThat(book.db("pin:yt:abc")).isNull()
     }
 
     @Test fun `it remembers the songs around the playing one, not every song ever played`() = runTest {
         for (id in 1L..200L) book.read(id)
-        assertThat(book.gainDb("1")).isNull()
-        assertThat(book.gainDb("200")).isEqualTo(0f)
+        assertThat(book.db("1")).isNull()
+        assertThat(book.db("200")).isEqualTo(0f)
     }
 
     // --- held for the play ---
 
     private val songs = SongStreams()
     private val gains = HashMap<String, Float?>()
-    private val hold = SongLevelHold(songs, SongLevels { gains[it] })
+    private val hold = SongLevelHold(songs, SongLevels { key -> gains[key]?.let { SongGain(it, stated = true) } })
 
     private fun tap(key: String?, resumed: Boolean = false) {
         songs.onFlush()
@@ -119,48 +121,100 @@ class SongLevelsTest {
     @Test fun `what is learned while a song plays waits for its next play`() {
         gains["1"] = -6f
         tap("1")
-        assertThat(hold.gainDb()).isEqualTo(-6f)
+        assertThat(hold.gainDb(streams = true)).isEqualTo(-6f)
         gains["1"] = -2f // its file was measured, or its stream looked up again
-        assertThat(hold.gainDb()).isEqualTo(-6f)
+        assertThat(hold.gainDb(streams = true)).isEqualTo(-6f)
         tap("1", resumed = true) // a seek inside the song
-        assertThat(hold.gainDb()).isEqualTo(-6f)
+        assertThat(hold.gainDb(streams = true)).isEqualTo(-6f)
         tap("1") // played again from the top
-        assertThat(hold.gainDb()).isEqualTo(-2f)
+        assertThat(hold.gainDb(streams = true)).isEqualTo(-2f)
     }
 
     @Test fun `a song nobody could level stays so to its end`() {
         gains["1"] = 0f
         tap("1")
-        assertThat(hold.gainDb()).isEqualTo(0f)
+        assertThat(hold.gainDb(streams = true)).isEqualTo(0f)
         gains["1"] = -7f
-        assertThat(hold.gainDb()).isEqualTo(0f)
+        assertThat(hold.gainDb(streams = true)).isEqualTo(0f)
     }
 
     @Test fun `the next song takes its own gain at its first frame, not before`() {
         gains["1"] = -6f
         gains["2"] = -1f
         tap("1")
-        assertThat(hold.gainDb()).isEqualTo(-6f)
+        assertThat(hold.gainDb(streams = true)).isEqualTo(-6f)
         songs.onStreamRead(500_000, "2", fresh = false) // read ahead: the first song still plays
-        assertThat(hold.gainDb()).isEqualTo(-6f)
+        assertThat(hold.gainDb(streams = true)).isEqualTo(-6f)
         songs.onBuffer()
         songs.onOutputStream(500_000)
-        assertThat(hold.gainDb()).isEqualTo(-1f)
+        assertThat(hold.gainDb(streams = true)).isEqualTo(-1f)
     }
 
     @Test fun `while the row is being read there is no answer, and the first one is held`() {
         tap("1")
-        assertThat(hold.gainDb()).isNull()
+        assertThat(hold.gainDb(streams = true)).isNull()
         gains["1"] = -5f
-        assertThat(hold.gainDb()).isEqualTo(-5f)
+        assertThat(hold.gainDb(streams = true)).isEqualTo(-5f)
         gains["1"] = -9f
-        assertThat(hold.gainDb()).isEqualTo(-5f)
+        assertThat(hold.gainDb(streams = true)).isEqualTo(-5f)
     }
 
     @Test fun `a player that can't name its song, or was given nowhere to ask, has no answer`() {
         tap(null)
-        assertThat(hold.gainDb()).isNull()
-        assertThat(SongLevelHold(songs).gainDb()).isNull()
+        assertThat(hold.gainDb(streams = true)).isNull()
+        assertThat(SongLevelHold(songs).gainDb(streams = true)).isNull()
+    }
+
+    // --- streamed songs have a switch of their own ---
+
+    @Test fun `only a service's word waits for the switch, a measurement never does`() = runTest {
+        rows[1] = MeasuredLevel(lufs = -10f, peakDbfs = 0f)
+        book.read(1)
+        book.heard(1, StatedLevel(-6f)) // the measured song, streamed
+        book.read(2)
+        book.heard(2, StatedLevel(-6f)) // YouTube gives no peak
+        book.read(3)
+        book.heard(3, StatedLevel(-20f, peakDbfs = -12f)) // Qobuz and Tidal do
+        book.read(4) // nobody said anything
+        fun heard(key: String, streams: Boolean) = book.gain(key)!!.heardDb(streams)
+
+        assertThat(heard("1", streams = false)).isWithin(1e-4f).of(-4f)
+        assertThat(heard("1", streams = true)).isWithin(1e-4f).of(-4f)
+        assertThat(heard("2", streams = false)).isEqualTo(0f)
+        assertThat(heard("2", streams = true)).isWithin(1e-4f).of(-8f)
+        assertThat(heard("3", streams = false)).isEqualTo(0f)
+        assertThat(heard("3", streams = true)).isWithin(1e-4f).of(6f)
+        assertThat(heard("4", streams = false)).isEqualTo(0f)
+        assertThat(heard("4", streams = true)).isEqualTo(0f)
+    }
+
+    @Test fun `the switch is heard under a playing stream, both ways, at the gain the song started with`() {
+        gains["1"] = -6f
+        tap("1")
+        assertThat(hold.gainDb(streams = false)).isEqualTo(0f)
+        gains["1"] = -9f // looked up again meanwhile: still for the next play
+        assertThat(hold.gainDb(streams = true)).isEqualTo(-6f)
+        assertThat(hold.gainDb(streams = false)).isEqualTo(0f)
+    }
+
+    /** A crossfade plays two songs on two players: each by its own rule. */
+    @Test fun `while a measured song fades out, the stream fading in beside it plays as it is`() = runTest {
+        rows[1] = MeasuredLevel(lufs = -9f, peakDbfs = 0f)
+        book.read(1)
+        book.read(2)
+        book.heard(2, StatedLevel(-8f))
+        fun player(key: String): SongLevelHold {
+            val songs = SongStreams()
+            songs.onFlush()
+            songs.onStreamRead(1_000, key, fresh = true)
+            songs.onOutputStream(1_000)
+            return SongLevelHold(songs, book)
+        }
+        val (leaving, coming) = player("1") to player("2")
+        assertThat(leaving.gainDb(streams = false)).isWithin(1e-4f).of(-5f)
+        assertThat(coming.gainDb(streams = false)).isEqualTo(0f)
+        assertThat(leaving.gainDb(streams = true)).isWithin(1e-4f).of(-5f)
+        assertThat(coming.gainDb(streams = true)).isWithin(1e-4f).of(-6f)
     }
 
     // --- as it sounds ---
@@ -170,7 +224,7 @@ class SongLevelsTest {
         val state = LoudnessState(enabled = true)
         val chain = FloatDspChain(
             eqPlan = { EqPlan.of(EqState(), comparing = false) },
-            loudnessState = { state.copy(currentTrackGainDb = hold.gainDb() ?: 0f) },
+            loudnessState = { state.copy(currentTrackGainDb = hold.gainDb(streams = true) ?: 0f) },
         )
         gains["1"] = -6f
         gains["2"] = -12f

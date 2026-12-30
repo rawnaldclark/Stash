@@ -47,6 +47,18 @@ class LoudnessControllerTest {
     assertThat(ctrl.state.value.enabled).isFalse()
   }
 
+  @Test fun `setStreams is a switch of its own and is kept`() = runTest(dispatcher) {
+    coEvery { store.read() } returns LoudnessState()
+    val ctrl = LoudnessController(store)
+    ctrl.awaitInit()
+    ctrl.setStreams(true)
+    assertThat(ctrl.state.value).isEqualTo(LoudnessState(streams = true))
+    ctrl.setEnabled(false) // what was chosen for streams stays for when normalization is back
+    assertThat(ctrl.state.value.streams).isTrue()
+    advanceTimeBy(250)
+    coVerify { store.write(match { it.streams && !it.enabled }) }
+  }
+
   @Test fun `setCurrentTrackGain updates both current and target gain`() = runTest(dispatcher) {
     coEvery { store.read() } returns LoudnessState()
     val ctrl = LoudnessController(store)
