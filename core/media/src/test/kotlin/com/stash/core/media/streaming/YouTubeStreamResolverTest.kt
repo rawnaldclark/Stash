@@ -285,6 +285,7 @@ class YouTubeStreamResolverTest {
         val ytMusic: YTMusicApiClient = mockk()
         coEvery { extractor.extractStreamUrl("abc123def45", true, false) } returns "https://raced/abc123def45"
         every { extractor.observedCodec("abc123def45") } returns "opus"
+        every { extractor.statedLevel(any()) } returns null
         val gate = YouTubeSearchGate().apply { note(403) }
         val resolver = YouTubeStreamResolver(extractor, ytMusic, policy(), gate)
 

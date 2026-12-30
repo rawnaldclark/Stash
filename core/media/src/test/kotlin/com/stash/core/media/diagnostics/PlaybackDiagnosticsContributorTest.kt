@@ -78,6 +78,13 @@ class PlaybackDiagnosticsContributorTest {
         assertThat(s).contains("Recent playback errors: none this app run")
     }
 
+    @Test fun `says when streamed songs are evened out too`() = runTest {
+        coEvery { loudnessStore.read() } returns LoudnessState(streams = true)
+        assertThat(contributor().section()).contains("Loudness normalization: on · streamed songs too")
+        coEvery { loudnessStore.read() } returns LoudnessState()
+        assertThat(contributor().section()).contains("Loudness normalization: on\n")
+    }
+
     @Test fun `names the outputs Android routes media to, by type`() = runTest {
         val media = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
         shadowOf(context.getSystemService(AudioManager::class.java)).setAudioDevicesForAttributes(

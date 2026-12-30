@@ -32,11 +32,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
 /**
- * Loudness normalization's switch, and the measuring still to do for it (the backfill worker's progress); the volume
- * boost as its row says it.
+ * Loudness normalization's switch, the one for streamed songs, and the measuring still to do (the backfill worker's
+ * progress); the volume boost as its row says it.
  */
 data class LoudnessUiState(
     val enabled: Boolean = true,
+    /** Streamed songs are evened out too, as the listener chose it: it counts only while [enabled]. */
+    val streams: Boolean = false,
     val boostDb: Float = 0f,
     val backfillRemaining: Int = 0,
     val backfillTotal: Int = 0,
@@ -53,6 +55,7 @@ class LoudnessViewModel @Inject constructor(
     ) { settings, progress ->
         LoudnessUiState(
             enabled = settings.enabled,
+            streams = settings.streams,
             boostDb = settings.boostDb,
             backfillRemaining = progress.remaining,
             backfillTotal = progress.total,
@@ -60,6 +63,8 @@ class LoudnessViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LoudnessUiState())
 
     fun setEnabled(enabled: Boolean) = loudnessController.setEnabled(enabled)
+
+    fun setStreams(streams: Boolean) = loudnessController.setStreams(streams)
 }
 
 /** Settings › Audio & Quality › Output: Volume boost and where it stands; opens the Sound sheet at its slider. */
@@ -94,6 +99,30 @@ fun LoudnessRow(viewModel: LoudnessViewModel = hiltViewModel()) {
         },
     )
 }
+
+/**
+ * Under it: streamed songs too. Off by default, so a stream plays as its service sends it. Without Loudness normalization
+ * it does nothing: it shows off and says what it needs, and what the listener chose here comes back with it.
+ */
+@Composable
+fun StreamLoudnessRow(viewModel: LoudnessViewModel = hiltViewModel()) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    StreamLoudnessRow(state = state, onChange = viewModel::setStreams)
+}
+
+@Composable
+internal fun StreamLoudnessRow(state: LoudnessUiState, onChange: (Boolean) -> Unit) = SettingsToggleRow(
+    title = stringResource(R.string.settings_stream_loudness_title),
+    subtitle = if (state.enabled) {
+        stringResource(R.string.settings_stream_loudness_desc)
+    } else {
+        stringResource(R.string.settings_stream_loudness_needs, stringResource(R.string.settings_loudness_title))
+    },
+    checked = state.enabled && state.streams,
+    onCheckedChange = onChange,
+    enabled = state.enabled,
+    modifier = Modifier.settingsTarget(SettingsKey.STREAM_LOUDNESS),
+)
 
 @Composable
 private fun BackfillProgress(remaining: Int, total: Int) {

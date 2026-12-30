@@ -7,14 +7,23 @@ import com.stash.core.model.StatedLevel
 /** What a file on the phone was measured at (its library row). */
 data class MeasuredLevel(val lufs: Float?, val peakDbfs: Float?)
 
+/**
+ * A song's loudness gain: [db], and whether it is the word of its stream's service ([stated]) or our own measurement of
+ * its file. The first counts only while the listener has streamed songs evened out ([LoudnessState.streams]).
+ */
+data class SongGain(val db: Float, val stated: Boolean = false) {
+    /** What the song plays at, with streamed songs evened out or not ([streams]). */
+    fun heardDb(streams: Boolean): Float = if (stated && !streams) 0f else db
+}
+
 /** Where a starting song's loudness gain comes from ([SongLevelHold]). */
 fun interface SongLevels {
     /**
-     * The gain, in dB, for the song named [key] ([com.stash.core.media.tuning.songKey]) as it stands now, 0 for one that
+     * The gain for the song named [key] ([com.stash.core.media.tuning.songKey]) as it stands now, 0 dB for one that
      * nobody measured; null while its library row is still being read, or for a key this doesn't know. Called on a
      * playback thread: answers from memory.
      */
-    fun gainDb(key: String): Float?
+    fun gain(key: String): SongGain?
 }
 
 /**
@@ -28,8 +37,9 @@ fun computeGain(level: StatedLevel): Float = computeGain(level.lufs, level.peakD
  * How loud the songs that are playing or about to are, in memory, so that a song's first frame finds its gain.
  *
  * A song's own measurement ([row]: a file on the phone was decoded whole) always wins. Without one, a stream has what
- * its service said of it ([heard]). A file nobody measured yet has nothing, whatever a stream of it said before: it may
- * be another copy.
+ * its service said of it ([heard]), and that gain is marked so ([SongGain.stated]): it is heard only while the listener
+ * has streamed songs evened out. A file nobody measured yet has nothing, whatever a stream of it said before: it may be
+ * another copy.
  *
  * The playback service reads the rows of the playing song and the next one ahead of time ([read]), and tells each
  * stream as the player opens it.
@@ -64,14 +74,14 @@ class SongLevelBook(
         if (level != null && level != before) log("the stream of track $trackId says ${level.lufs} LUFS, peak ${level.peakDbfs ?: "not said"}")
     }
 
-    override fun gainDb(key: String): Float? {
+    override fun gain(key: String): SongGain? {
         val trackId = trackIdOf(key) ?: return null
         val (measured, stated) = synchronized(lock) { (rows[trackId] ?: return null) to streams[trackId] }
         val own = measured.lufs?.takeUnless { it.isNaN() }
         return when {
-            own != null -> computeGain(own, measured.peakDbfs)
-            stated != null -> computeGain(stated)
-            else -> 0f
+            own != null -> SongGain(computeGain(own, measured.peakDbfs))
+            stated != null -> SongGain(computeGain(stated), stated = true)
+            else -> NO_GAIN
         }
     }
 
@@ -84,6 +94,7 @@ class SongLevelBook(
         const val MAX_SONGS = 64
 
         val NO_ROW = MeasuredLevel(null, null)
+        val NO_GAIN = SongGain(0f)
     }
 }
 
@@ -94,28 +105,36 @@ class SongLevelBook(
  * is for Tuning, whose rules these are: a seek inside the song, or its output built again, is the same play.
  *
  * While the song's row is still being read there is no answer yet, and the first one that comes is held.
+ *
+ * What the listener switches is heard at once, under a playing song too: evening out streamed songs is asked for on
+ * every call ([gainDb]) and only decides whether a stated gain counts.
  */
 class SongLevelHold(
     private val songs: SongStreams,
     /** Set once by the playback service; null for the previews, which play a stream as it is. */
     @Volatile var levels: SongLevels? = null,
 ) {
-    private class Held(val serial: Int, val key: String?, val gainDb: Float)
+    private class Held(val serial: Int, val key: String?, val gain: SongGain)
 
     @Volatile private var held: Held? = null
 
-    /** The gain for the frames written next, or null when nothing is known of their song. Playback thread only. */
-    fun gainDb(): Float? {
+    /**
+     * The gain in dB for the frames written next, or null when nothing is known of their song. With [streams] off a song
+     * that has only its service's word plays at 0 dB, as it is. Playback thread only.
+     */
+    fun gainDb(streams: Boolean): Float? = gain()?.heardDb(streams)
+
+    private fun gain(): SongGain? {
         val levels = levels ?: return null
         val song = songs.current
         held?.let { last ->
-            if (last.serial == song.serial) return last.gainDb
+            if (last.serial == song.serial) return last.gain
             if (song.resumed && !song.joined && song.key != null && song.key == last.key) {
-                held = Held(song.serial, last.key, last.gainDb)
-                return last.gainDb
+                held = Held(song.serial, last.key, last.gain)
+                return last.gain
             }
         }
-        val gain = song.key?.let(levels::gainDb) ?: return null
+        val gain = song.key?.let(levels::gain) ?: return null
         held = Held(song.serial, song.key, gain)
         return gain
     }
