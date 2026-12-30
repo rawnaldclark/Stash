@@ -880,7 +880,7 @@ fun PlaylistDetailScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Text(
-                                    text = "Blocked songs never re-download. Unblock in Settings later.",
+                                    text = stringResource(R.string.library_block_note),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -951,7 +951,7 @@ fun PlaylistDetailScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Text(
-                                    text = "Blocked songs never re-download. Unblock in Settings later.",
+                                    text = stringResource(R.string.library_block_note),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

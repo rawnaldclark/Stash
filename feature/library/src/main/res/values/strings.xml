@@ -27,6 +27,9 @@
 
     <!-- Delete a playlist, signed in to a Stash account: a delete there is on every device (nothing to choose). Under the dialog's text. -->
     <string name="library_playlist_deleted_on_all_devices">It\'s deleted on all your devices.</string>
+    <!-- Under "Also block this song from future syncs" in every question before a delete. The words in quotes are the row on the
+         Sync tab that leads to Blocked Songs (sync_history_row in feature/sync): keep them the same as there. -->
+    <string name="library_block_note">Blocked songs never re-download. You can unblock them in Sync, under “History, blocked songs, undo”.</string>
     <!-- Remove a playlist from the library, signed in to a Stash account: it goes on every device too. Under the dialog's text. -->
     <string name="library_playlist_removed_on_all_devices">It\'s removed on all your devices.</string>
 
