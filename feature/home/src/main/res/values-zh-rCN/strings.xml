@@ -103,5 +103,5 @@
     <string name="home_album_added_to_queue">专辑已添加到队列</string>
     <string name="home_lossless_banner_action">设置 →</string>
     <string name="home_album_view_artist">查看艺人</string>
-    <string name="home_delete_mix_text"></string>
+    <string name="home_delete_mix_text">只会删除混音。你的歌曲、下载和收听记录都会保留。如果你分享过该混音，其链接将失效。此操作无法撤销。</string>
 </resources>
