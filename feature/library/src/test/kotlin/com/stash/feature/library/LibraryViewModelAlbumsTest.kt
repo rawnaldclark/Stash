@@ -23,6 +23,10 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
@@ -35,6 +39,8 @@ import org.mockito.kotlin.verify
  * albums, the Playlists tab leaves them out, and a card plays and removes its own album.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class LibraryViewModelAlbumsTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -167,5 +173,6 @@ class LibraryViewModelAlbumsTest {
         libraryDeepLinkController = com.stash.core.data.navigation.LibraryDeepLinkController(),
         artistImageDao = mock { on { observeAll() } doReturn flowOf(emptyList()) },
         sharedMixRepository = mock { on { observeActiveFollowedIds() } doReturn flowOf(emptyList()) },
+        context = RuntimeEnvironment.getApplication(),
     )
 }

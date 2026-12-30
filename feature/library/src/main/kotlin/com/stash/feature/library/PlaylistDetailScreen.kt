@@ -1,5 +1,8 @@
 package com.stash.feature.library
 
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.material.icons.filled.DragHandle
@@ -362,7 +365,12 @@ fun PlaylistDetailScreen(
                 follow?.takeIf { it.readOnly }?.let { f ->
                     item(key = "follow") {
                         Column(Modifier.fillMaxWidth().padding(horizontal = HeaderGutter, vertical = 8.dp)) {
-                            Text("Following · from ${f.sharedBy ?: "a friend"}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            val sharer = f.sharedBy ?: stringResource(R.string.playlist_following_friend)
+                            Text(
+                                stringResource(R.string.playlist_following_from, sharer),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                             downloadButton?.takeIf { it.followed }?.let { button ->
                                 DownloadButton(
                                     state = button,
@@ -374,7 +382,10 @@ fun PlaylistDetailScreen(
                             // Unfollow removes the playlist (and can take its downloads): second tap confirms.
                             var confirmUnfollow by remember { mutableStateOf(false) }
                             TextButton(onClick = { if (confirmUnfollow) viewModel.unfollow(onBack) else confirmUnfollow = true }) {
-                                Text(if (confirmUnfollow) "Tap again to unfollow" else "Unfollow", color = MaterialTheme.colorScheme.error)
+                                Text(
+                                    stringResource(if (confirmUnfollow) R.string.playlist_unfollow_confirm else R.string.playlist_unfollow),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
                             }
                         }
                     }
@@ -399,12 +410,12 @@ fun PlaylistDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                "Drag ≡ to move a song",
+                                stringResource(R.string.playlist_order_drag_hint),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = extendedColors.textTertiary,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(onClick = { viewModel.stopEditOrder() }) { Text("Done") }
+                            TextButton(onClick = { viewModel.stopEditOrder() }) { Text(stringResource(R.string.playlist_order_done)) }
                         }
                     }
                 } else if (!savedAlbum && !selection.isActive && state.searchQuery.isEmpty() && state.tracks.size >= 2) {
@@ -429,7 +440,7 @@ fun PlaylistDetailScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            TextButton(onClick = { selection.clear(); viewModel.startEditOrder() }) { Text("Edit order") }
+                            TextButton(onClick = { selection.clear(); viewModel.startEditOrder() }) { Text(stringResource(R.string.playlist_order_edit)) }
                         }
                     }
                 }
@@ -444,7 +455,7 @@ fun PlaylistDetailScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "No matching songs",
+                                text = stringResource(R.string.library_no_matching_songs),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -468,12 +479,12 @@ fun PlaylistDetailScreen(
                             ) {
                                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                                 Text(
-                                    text = "Building your mix…",
+                                    text = stringResource(R.string.playlist_mix_building_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = "Finding fresh tracks from your genres — this can take a moment.",
+                                    text = stringResource(R.string.playlist_mix_building_body),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -490,12 +501,12 @@ fun PlaylistDetailScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = "Couldn't find tracks",
+                                    text = stringResource(R.string.playlist_mix_empty_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = "Try editing this mix with different genres or moods.",
+                                    text = stringResource(R.string.playlist_mix_empty_body),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -553,16 +564,21 @@ fun PlaylistDetailScreen(
                             onClick = {},
                             onLongPress = {},
                             trailing = {
+                                val moveDesc = stringResource(R.string.playlist_cd_move_song, track.title)
+                                val moveUpLabel = stringResource(R.string.playlist_a11y_move_up)
+                                val moveDownLabel = stringResource(R.string.playlist_a11y_move_down)
+                                val moveBeginningLabel = stringResource(R.string.playlist_a11y_move_beginning)
+                                val moveEndLabel = stringResource(R.string.playlist_a11y_move_end)
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
                                         .semantics {
-                                            contentDescription = "Move ${track.title}"
+                                            contentDescription = moveDesc
                                             customActions = listOf(
-                                                CustomAccessibilityAction("Move up") { moveByAction(liveIdx, liveIdx - 1); true },
-                                                CustomAccessibilityAction("Move down") { moveByAction(liveIdx, liveIdx + 1); true },
-                                                CustomAccessibilityAction("Move to beginning") { moveByAction(liveIdx, 0); true },
-                                                CustomAccessibilityAction("Move to end") { moveByAction(liveIdx, orderRows.lastIndex); true },
+                                                CustomAccessibilityAction(moveUpLabel) { moveByAction(liveIdx, liveIdx - 1); true },
+                                                CustomAccessibilityAction(moveDownLabel) { moveByAction(liveIdx, liveIdx + 1); true },
+                                                CustomAccessibilityAction(moveBeginningLabel) { moveByAction(liveIdx, 0); true },
+                                                CustomAccessibilityAction(moveEndLabel) { moveByAction(liveIdx, orderRows.lastIndex); true },
                                             )
                                         }
                                         .pointerInput(track.id) {
@@ -629,7 +645,7 @@ fun PlaylistDetailScreen(
                 if (editingOrder && customOrder) {
                     item(key = "order-reset") {
                         Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
-                            TextButton(onClick = { confirmResetOrder = true }) { Text(orderSourceLabel(state.playlist)) }
+                            TextButton(onClick = { confirmResetOrder = true }) { Text(stringResource(orderSourceLabelRes(state.playlist))) }
                         }
                     }
                 }
@@ -704,14 +720,14 @@ fun PlaylistDetailScreen(
             )
         }
         val selectionActions = listOfNotNull(
-            SelectionAction("add_queue", "Add to queue", Icons.Default.PlaylistAdd) {
+            SelectionAction("add_queue", stringResource(R.string.library_action_add_to_queue), Icons.Default.PlaylistAdd) {
                 viewModel.addSelectedToQueue(selectedTracks); selection.clear()
             }.takeIf { listenRole.canQueue }, // a guest who suggests has no queue to add to
-            SelectionAction("add_playlist", "Add to playlist", Icons.Default.PlaylistAddCheck) {
+            SelectionAction("add_playlist", stringResource(R.string.library_action_add_to_playlist), Icons.Default.PlaylistAddCheck) {
                 showBatchSave = true
             },
             if (allDownloaded) {
-                SelectionAction("remove_download", "Remove download", Icons.Default.DownloadDone) {
+                SelectionAction("remove_download", stringResource(R.string.library_action_remove_download), Icons.Default.DownloadDone) {
                     if (removeDownloadsNeedsConfirm(selectedTracks.size)) {
                         confirmRemoveDownloads = selectedTracks
                     } else {
@@ -719,15 +735,15 @@ fun PlaylistDetailScreen(
                     }
                 }
             } else {
-                SelectionAction("download", "Download", Icons.Default.Download) {
+                SelectionAction("download", stringResource(R.string.library_download), Icons.Default.Download) {
                     viewModel.downloadSelected(selectedIds); selection.clear()
                 }
             },
             // A saved album is a release: no song is taken out of it (Remove the album instead).
-            if (readOnly || savedAlbum) null else SelectionAction("delete", "Delete", Icons.Default.Delete) {
+            if (readOnly || savedAlbum) null else SelectionAction("delete", stringResource(R.string.library_action_delete), Icons.Default.Delete) {
                 showBatchDelete = true
             },
-            SelectionAction("play_next", com.stash.core.ui.components.playNextLabel(listenRole, "Play next"), Icons.Default.PlaylistPlay) {
+            SelectionAction("play_next", com.stash.core.ui.components.playNextLabel(listenRole, stringResource(R.string.library_action_play_next)), Icons.Default.PlaylistPlay) {
                 viewModel.playSelectedNext(selectedTracks); selection.clear()
             },
         )
@@ -923,18 +939,21 @@ fun PlaylistDetailScreen(
             onDismissRequest = { showBatchDelete = false },
             title = {
                 Text(
-                    if (isDownloadsMix) "Delete $n song${if (n != 1) "s" else ""} from library?"
-                    else "Remove $n song${if (n != 1) "s" else ""} from this playlist?"
+                    pluralStringResource(
+                        if (isDownloadsMix) R.plurals.playlist_delete_library_dialog_title
+                        else R.plurals.playlist_remove_playlist_dialog_title,
+                        n,
+                        n,
+                    ),
                 )
             },
             text = {
                 Column {
                     Text(
-                        text = if (isDownloadsMix) {
-                            "These tracks will be deleted from your library and their audio files removed from disk."
-                        } else {
-                            "Removes the songs from this playlist. If any are also in Liked Songs or an in-app playlist, the file stays so those lists keep playing."
-                        },
+                        text = stringResource(
+                            if (isDownloadsMix) R.string.playlist_delete_library_dialog_body
+                            else R.string.playlist_remove_playlist_dialog_body,
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     if (!isDownloadsMix) {
@@ -950,11 +969,11 @@ fun PlaylistDetailScreen(
                             Spacer(modifier = Modifier.width(4.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Also block these songs from future syncs",
+                                    text = stringResource(R.string.playlist_block_future_syncs),
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Text(
-                                    text = "Blocked songs never re-download. Unblock in Settings later.",
+                                    text = stringResource(R.string.playlist_block_future_syncs_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -972,27 +991,31 @@ fun PlaylistDetailScreen(
                     },
                 ) {
                     Text(
-                        text = if (isDownloadsMix) "Delete" else if (alsoBlacklist) "Delete & Block" else "Delete",
+                        text = stringResource(
+                            if (isDownloadsMix) R.string.library_action_delete
+                            else if (alsoBlacklist) R.string.playlist_delete_and_block
+                            else R.string.library_action_delete,
+                        ),
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showBatchDelete = false }) { Text("Cancel") }
+                TextButton(onClick = { showBatchDelete = false }) { Text(stringResource(R.string.library_cancel)) }
             },
         )
     }
 
     if (confirmResetOrder) {
-        val label = orderSourceLabel(state.playlist)
+        val label = stringResource(orderSourceLabelRes(state.playlist))
         AlertDialog(
             onDismissRequest = { confirmResetOrder = false },
-            title = { Text("$label?") },
-            text = { Text("Your order for this playlist is replaced. Songs keep downloading and playing as before.") },
+            title = { Text(stringResource(R.string.playlist_reset_order_title, label)) },
+            text = { Text(stringResource(R.string.playlist_reset_order_body)) },
             confirmButton = {
-                TextButton(onClick = { confirmResetOrder = false; viewModel.resetOrder() }) { Text("Replace") }
+                TextButton(onClick = { confirmResetOrder = false; viewModel.resetOrder() }) { Text(stringResource(R.string.playlist_reset_order_confirm)) }
             },
-            dismissButton = { TextButton(onClick = { confirmResetOrder = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmResetOrder = false }) { Text(stringResource(R.string.library_cancel)) } },
         )
     }
 
@@ -1005,13 +1028,14 @@ fun PlaylistDetailScreen(
 }
 
 /** Edit order's way back to the order the playlist came in: named after where that order comes from. */
-private fun orderSourceLabel(playlist: Playlist?): String = when {
-    playlist == null -> "Use original order"
-    playlist.type == PlaylistType.DAILY_MIX || playlist.type == PlaylistType.STASH_MIX -> "Use mix order"
-    playlist.sourceId.startsWith("album:") -> "Use album order"
-    playlist.source == MusicSource.SPOTIFY -> "Use Spotify order"
-    playlist.source == MusicSource.YOUTUBE -> "Use YouTube order"
-    else -> "Use original order"
+@androidx.annotation.StringRes
+private fun orderSourceLabelRes(playlist: Playlist?): Int = when {
+    playlist == null -> R.string.playlist_order_original
+    playlist.type == PlaylistType.DAILY_MIX || playlist.type == PlaylistType.STASH_MIX -> R.string.playlist_order_mix
+    playlist.sourceId.startsWith("album:") -> R.string.playlist_order_album
+    playlist.source == MusicSource.SPOTIFY -> R.string.playlist_order_spotify
+    playlist.source == MusicSource.YOUTUBE -> R.string.playlist_order_youtube
+    else -> R.string.playlist_order_original
 }
 
 // ── Header composable ───────────────────────────────────────────────────────
@@ -1053,7 +1077,7 @@ private fun PlaylistHeader(
             if (playlist.artUrl != null) {
                 AsyncImage(
                     model = playlist.artUrl,
-                    contentDescription = "${playlist.name} artwork",
+                    contentDescription = stringResource(R.string.library_cd_album_artwork, playlist.name),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                 )
@@ -1112,7 +1136,7 @@ private fun PlaylistHeader(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = stringResource(R.string.library_back),
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
@@ -1149,7 +1173,8 @@ private fun PlaylistHeader(
 
             if (albumArtist != null) {
                 Text(
-                    text = if (albumArtist.isBlank()) "Album" else "Album • $albumArtist",
+                    text = if (albumArtist.isBlank()) stringResource(R.string.playlist_album_label)
+                    else stringResource(R.string.playlist_album_by, albumArtist),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1181,7 +1206,7 @@ private fun PlaylistHeader(
 
                 val trackCount = state.tracks.size
                 Text(
-                    text = "$trackCount track${if (trackCount != 1) "s" else ""}",
+                    text = pluralStringResource(R.plurals.library_tracks_count, trackCount, trackCount),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1219,7 +1244,7 @@ private fun PlaylistHeader(
                         contentPadding = PaddingValues(vertical = 12.dp),
                         shape = RoundedCornerShape(12.dp),
                     ) {
-                        IconLabel(Icons.Default.PlayArrow, "Play All")
+                        IconLabel(Icons.Default.PlayArrow, stringResource(R.string.library_action_play_all))
                     }
                 }
 
@@ -1234,7 +1259,7 @@ private fun PlaylistHeader(
                         contentPadding = PaddingValues(vertical = 12.dp),
                         shape = RoundedCornerShape(12.dp),
                     ) {
-                        IconLabel(Icons.Default.Shuffle, "Shuffle")
+                        IconLabel(Icons.Default.Shuffle, stringResource(R.string.library_action_shuffle))
                     }
                 }
 
@@ -1250,7 +1275,7 @@ private fun PlaylistHeader(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Search,
-                        contentDescription = "Filter tracks",
+                        contentDescription = stringResource(R.string.library_cd_filter_tracks),
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -1266,7 +1291,7 @@ private fun PlaylistHeader(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Share,
-                        contentDescription = "Share mix",
+                        contentDescription = stringResource(R.string.playlist_cd_share_mix),
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -1283,7 +1308,7 @@ private fun PlaylistHeader(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Image,
-                            contentDescription = "Set cover image",
+                            contentDescription = stringResource(R.string.playlist_cd_set_cover),
                             tint = MaterialTheme.colorScheme.onSurface,
                         )
                     }
@@ -1335,6 +1360,7 @@ private fun DownloadButton(
     modifier: Modifier = Modifier,
 ) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
     val color = if (state.complete) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    val stateDesc = stringResource(if (state.on) R.string.playlist_state_on else R.string.playlist_state_off)
     OutlinedButton(
         onClick = onClick,
         // TalkBack: "Downloading 3 of 12, On, Button", as the switch it replaced said On/Off.
@@ -1342,7 +1368,7 @@ private fun DownloadButton(
         modifier = Modifier
             .weight(1f, fill = false)
             .animateContentSize()
-            .semantics { stateDescription = if (state.on) "On" else "Off" },
+            .semantics { stateDescription = stateDesc },
         shape = RoundedCornerShape(12.dp),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = color),
@@ -1363,10 +1389,11 @@ private fun DownloadButton(
             }
         }
         Spacer(Modifier.width(8.dp))
-        Text(state.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val resources = LocalResources.current
+        Text(state.label(resources), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     if (state.stalled) {
         Spacer(Modifier.width(8.dp))
-        TextButton(onClick = onTurnOff) { Text("Turn off", style = MaterialTheme.typography.labelLarge) }
+        TextButton(onClick = onTurnOff) { Text(stringResource(R.string.playlist_download_turn_off), style = MaterialTheme.typography.labelLarge) }
     }
 }

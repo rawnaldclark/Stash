@@ -1,6 +1,8 @@
 package com.stash.feature.library
 
+import android.content.Context
 import androidx.lifecycle.SavedStateHandle
+import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stash.core.data.repository.MusicRepository
@@ -41,6 +43,7 @@ data class LikedSongsDetailUiState(
 @HiltViewModel
 class LikedSongsDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
+    @param:ApplicationContext private val context: Context,
     private val musicRepository: MusicRepository,
     private val playerRepository: PlayerRepository,
     private val streamingPreference: com.stash.core.data.prefs.StreamingPreference,
@@ -91,11 +94,13 @@ class LikedSongsDetailViewModel @Inject constructor(
         _searchQuery,
         _showSearch,
     ) { tracks, playerState, query, showSearch ->
-        val title = when (sourceFilter) {
-            MusicSource.SPOTIFY -> "Liked Songs \u2022 Spotify"
-            MusicSource.YOUTUBE -> "Liked Songs \u2022 YouTube"
-            else -> "Liked Songs"
-        }
+        val title = context.getString(
+            when (sourceFilter) {
+                MusicSource.SPOTIFY -> R.string.library_liked_songs_spotify
+                MusicSource.YOUTUBE -> R.string.library_liked_songs_youtube
+                else -> R.string.library_liked_songs_title
+            },
+        )
         LikedSongsDetailUiState(
             title = title,
             tracks = tracks,
@@ -227,7 +232,7 @@ class LikedSongsDetailViewModel @Inject constructor(
                     .onFailure { e -> if (e is CancellationException) throw e }
             }
             if (succeeded > 0) {
-                _userMessages.tryEmit("Queued $succeeded ${songs(succeeded)} for download.")
+                _userMessages.tryEmit(context.resources.getQuantityString(R.plurals.library_queued_songs_for_download, succeeded, succeeded))
             }
         }
     }
@@ -245,7 +250,7 @@ class LikedSongsDetailViewModel @Inject constructor(
                     .onFailure { e -> if (e is CancellationException) throw e }
             }
             if (succeeded > 0) {
-                _userMessages.tryEmit("Removed downloads for $succeeded ${songs(succeeded)}.")
+                _userMessages.tryEmit(context.resources.getQuantityString(R.plurals.library_removed_downloads_for_songs, succeeded, succeeded))
             }
         }
     }
@@ -280,13 +285,10 @@ class LikedSongsDetailViewModel @Inject constructor(
                     .onFailure { e -> if (e is CancellationException) throw e }
             }
             if (removed > 0) {
-                _userMessages.tryEmit("Removed $removed ${songs(removed)} from Liked Songs.")
+                _userMessages.tryEmit(context.resources.getQuantityString(R.plurals.library_removed_from_liked_songs, removed, removed))
             }
         }
     }
-
-    /** "song" / "songs" for [count]-aware roll-up messages. */
-    private fun songs(count: Int): String = if (count == 1) "song" else "songs"
 
     private val _userMessages = kotlinx.coroutines.flow.MutableSharedFlow<String>(
         extraBufferCapacity = 1,

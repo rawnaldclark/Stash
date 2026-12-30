@@ -1,6 +1,9 @@
 package com.stash.feature.library
 
+import android.content.Context
+import android.content.res.Resources
 import androidx.lifecycle.SavedStateHandle
+import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
@@ -95,11 +98,11 @@ data class DownloadButtonState(
      */
     val stalled: Boolean get() = on && !complete && nothingQueued
 
-    val label: String get() = when {
-        !on -> "Download"
-        complete -> "Downloaded"
-        stalled -> "Download ${total - downloaded} more"
-        else -> "Downloading $downloaded of $total"
+    fun label(resources: Resources): String = when {
+        !on -> resources.getString(R.string.library_download)
+        complete -> resources.getString(R.string.playlist_download_downloaded)
+        stalled -> resources.getString(R.string.playlist_download_more, total - downloaded)
+        else -> resources.getString(R.string.playlist_downloading_progress, downloaded, total)
     }
 }
 
@@ -116,6 +119,7 @@ data class DownloadButtonState(
 @HiltViewModel
 class PlaylistDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
+    @param:ApplicationContext private val context: Context,
     private val musicRepository: MusicRepository,
     private val playerRepository: PlayerRepository,
     private val playlistImageHelper: PlaylistImageHelper,
@@ -209,8 +213,8 @@ class PlaylistDetailViewModel @Inject constructor(
             val moved = runCatching { orderDao.move(playlistId, trackId, beforeTrackId, afterTrackId) }
                 .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
             when {
-                moved.isFailure -> _userMessages.tryEmit("Couldn't change the order. Try again.")
-                moved.getOrNull() == false -> _userMessages.tryEmit("That song is no longer in this playlist.")
+                moved.isFailure -> _userMessages.tryEmit(context.getString(R.string.playlist_err_reorder))
+                moved.getOrNull() == false -> _userMessages.tryEmit(context.getString(R.string.playlist_err_song_missing))
             }
         }
     }
@@ -345,11 +349,11 @@ class PlaylistDetailViewModel @Inject constructor(
                 }
                 _userMessages.tryEmit(
                     when {
-                        !changed -> "Couldn't change that. Try again."
-                        !on -> "Stopped. Downloaded songs stay on your phone."
-                        queued > 0 -> "Downloading $queued ${songs(queued)}"
-                        button.downloaded >= button.total -> "Every song is already on your phone."
-                        else -> "Nothing more to download."
+                        !changed -> context.getString(R.string.playlist_err_change_download)
+                        !on -> context.getString(R.string.playlist_download_stopped)
+                        queued > 0 -> context.resources.getQuantityString(R.plurals.playlist_downloading_count, queued, queued)
+                        button.downloaded >= button.total -> context.getString(R.string.playlist_download_all_on_phone)
+                        else -> context.getString(R.string.playlist_download_nothing_more)
                     },
                 )
                 if (on && queued > 0) {
@@ -364,7 +368,7 @@ class PlaylistDetailViewModel @Inject constructor(
     /** [onDone] runs only once the follow is really gone. */
     fun unfollow(onDone: () -> Unit) = viewModelScope.launch {
         if (followAction("unfollow") { sharedMixRepository.unfollow(playlistId) }) onDone()
-        else _userMessages.tryEmit("Couldn't unfollow this mix. Try again.")
+        else _userMessages.tryEmit(context.getString(R.string.playlist_err_unfollow))
     }
 
     /** A failed DB/IO call becomes false (and a log line), never a crash. */
@@ -512,7 +516,7 @@ class PlaylistDetailViewModel @Inject constructor(
             val tapped = uiState.value.tracks.firstOrNull { it.id == trackId }
             if (tapped != null && tapped.isStreamable && !tapped.isDownloaded) {
                 if (!connectivityMonitor.isConnected()) {
-                    _userMessages.tryEmit("No internet connection, and this song isn't downloaded.")
+                    _userMessages.tryEmit(context.getString(SONG_NEEDS_CONNECTION))
                     return@launch
                 }
             }
@@ -630,11 +634,13 @@ class PlaylistDetailViewModel @Inject constructor(
     fun queueDownload(trackId: Long) {
         viewModelScope.launch {
             _userMessages.tryEmit(
-                when (musicRepository.requestDownload(trackId)) {
-                    DownloadRequestResult.QUEUED -> "Queued for download."
-                    DownloadRequestResult.ALREADY_ON_PHONE -> "Already on your phone."
-                    DownloadRequestResult.NOT_QUEUED -> "Couldn't queue download."
-                },
+                context.getString(
+                    when (musicRepository.requestDownload(trackId)) {
+                        DownloadRequestResult.QUEUED -> R.string.library_queued_for_download
+                        DownloadRequestResult.ALREADY_ON_PHONE -> R.string.library_already_on_phone
+                        DownloadRequestResult.NOT_QUEUED -> R.string.playlist_err_queue_download
+                    },
+                ),
             )
         }
     }
@@ -646,7 +652,7 @@ class PlaylistDetailViewModel @Inject constructor(
     fun removeDownload(trackId: Long) {
         viewModelScope.launch {
             musicRepository.removeDownload(trackId)
-            _userMessages.tryEmit("Download removed.")
+            _userMessages.tryEmit(context.getString(R.string.library_download_removed))
         }
     }
 
@@ -658,21 +664,19 @@ class PlaylistDetailViewModel @Inject constructor(
                 fromPlaylistId = playlistId,
                 alsoBlacklist = alsoBlacklist,
             )
-            val msg = if (isDownloadsMix) {
-                "Deleted from your library."
-            } else {
-                when {
-                    summary.keptProtected > 0 ->
-                        "Removed from this playlist. Kept on disk (also in Liked Songs or a custom playlist)."
-                    summary.keptElsewhere > 0 ->
-                        "Removed from this playlist. Kept on disk (in other playlists)."
-                    summary.blacklisted > 0 ->
-                        "Deleted and blocked from future syncs."
-                    summary.deleted > 0 ->
-                        "Deleted from your device."
-                    else -> "Removed."
-                }
-            }
+            val msg = context.getString(
+                if (isDownloadsMix) {
+                    R.string.playlist_deleted_from_library
+                } else {
+                    when {
+                        summary.keptProtected > 0 -> R.string.playlist_removed_kept_protected_single
+                        summary.keptElsewhere > 0 -> R.string.playlist_removed_kept_elsewhere_single
+                        summary.blacklisted > 0 -> R.string.playlist_deleted_and_blocked_single
+                        summary.deleted > 0 -> R.string.playlist_deleted_from_device_single
+                        else -> R.string.playlist_removed_single
+                    }
+                },
+            )
             _userMessages.tryEmit(msg)
         }
     }
@@ -721,7 +725,7 @@ class PlaylistDetailViewModel @Inject constructor(
                     .onFailure { e -> if (e is CancellationException) throw e }
             }
             if (succeeded > 0) {
-                _userMessages.tryEmit("Queued $succeeded ${songs(succeeded)} for download.")
+                _userMessages.tryEmit(context.resources.getQuantityString(R.plurals.library_queued_songs_for_download, succeeded, succeeded))
             }
         }
     }
@@ -739,7 +743,7 @@ class PlaylistDetailViewModel @Inject constructor(
                     .onFailure { e -> if (e is CancellationException) throw e }
             }
             if (succeeded > 0) {
-                _userMessages.tryEmit("Removed downloads for $succeeded ${songs(succeeded)}.")
+                _userMessages.tryEmit(context.resources.getQuantityString(R.plurals.library_removed_downloads_for_songs, succeeded, succeeded))
             }
         }
     }
@@ -785,28 +789,20 @@ class PlaylistDetailViewModel @Inject constructor(
                 }.onFailure { e -> if (e is CancellationException) throw e }
             }
             if (removed == 0) return@launch
-            val msg = if (isDownloadsMix) {
-                "Deleted $removed ${songs(removed)} from your library."
+            val msgRes = if (isDownloadsMix) {
+                R.plurals.playlist_deleted_from_library_count
             } else {
-                val base = "Removed $removed ${songs(removed)}"
                 when {
-                    keptProtected > 0 ->
-                        "$base. Kept on disk (also in Liked Songs or a custom playlist)."
-                    keptElsewhere > 0 ->
-                        "$base. Kept on disk (in other playlists)."
-                    blacklisted > 0 ->
-                        "$base. Blocked from future syncs."
-                    deleted > 0 ->
-                        "Deleted $removed ${songs(removed)} from your device."
-                    else -> base + "."
+                    keptProtected > 0 -> R.plurals.playlist_removed_kept_protected_count
+                    keptElsewhere > 0 -> R.plurals.playlist_removed_kept_elsewhere_count
+                    blacklisted > 0 -> R.plurals.playlist_removed_blocked_count
+                    deleted > 0 -> R.plurals.playlist_deleted_from_device_count
+                    else -> R.plurals.playlist_removed_count
                 }
             }
-            _userMessages.tryEmit(msg)
+            _userMessages.tryEmit(context.resources.getQuantityString(msgRes, removed, removed))
         }
     }
-
-    /** "song" / "songs" for [count]-aware roll-up messages. */
-    private fun songs(count: Int): String = if (count == 1) "song" else "songs"
 
     private val _userMessages = kotlinx.coroutines.flow.MutableSharedFlow<String>(
         extraBufferCapacity = 1,
@@ -869,7 +865,7 @@ class PlaylistDetailViewModel @Inject constructor(
         viewModelScope.launch {
             var renamed = false
             followAction("rename") { renamed = musicRepository.renamePlaylist(playlistId, name) }
-            if (!renamed) _userMessages.tryEmit("Couldn't rename this playlist. Try again.")
+            if (!renamed) _userMessages.tryEmit(context.getString(R.string.playlist_err_rename))
         }
     }
 
