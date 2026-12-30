@@ -255,6 +255,61 @@ class MusicPageFinderTest {
         assertEquals(MusicPageFinder.ONLINE_LOOKUP_MS, testScheduler.currentTime)
     }
 
+    // ── the catalog lists the album in another version only ───────────────────────────────────
+
+    /** "Blinding Lights" is kept on After Hours alone, and its instrumental single has a page (Pixel 5, Dec 30). */
+    private val lights = MusicPageQuery(title = "Blinding Lights", artist = "The Weeknd", album = "Blinding Lights", videoId = "vidB")
+    private val instrumental = AlbumSummary("MPRE_i", "Blinding Lights (Instrumental)", "The Weeknd", "http://i", "2020")
+    private val afterHours = YTSong(
+        videoId = "vidB", title = "Blinding Lights", artist = "The Weeknd", album = "After Hours",
+        durationMs = 200_000L, thumbnailUrl = "http://h", albumId = "MPRE_h",
+    )
+
+    @Test fun `a single listed as an instrumental only opens the album its song is on`() = runTest {
+        coEvery { api.resolveAlbum("Blinding Lights", "The Weeknd") } returns instrumental
+        coEvery { api.getSong("vidB") } returns afterHours
+
+        assertEquals(MusicPage.OnlineAlbum("MPRE_h", "After Hours", "http://h", "The Weeknd"), finder.albumPage(lights))
+    }
+
+    @Test fun `with no album from the song either, the library's page opens and never the instrumental, karaoke or remix`() = runTest {
+        coEvery { api.getSong(any()) } returns afterHours.copy(album = null, albumId = null)
+        coEvery { api.searchCanonicalVideoId(any(), any(), any()) } returns null
+
+        for (other in listOf("Instrumental", "Karaoke Version", "Chromatics Remix")) {
+            coEvery { api.resolveAlbum(any(), any()) } returns instrumental.copy(title = "Blinding Lights ($other)")
+            librarySongs(artist = 0, album = 1)
+            assertEquals(other, MusicPage.LibraryAlbum("Blinding Lights", "The Weeknd"), finder.albumPage(lights))
+            librarySongs(artist = 0, album = 0)
+            assertEquals(other, MusicPage.NotFound(MusicPage.Kind.ALBUM), finder.albumPage(lights))
+        }
+    }
+
+    @Test fun `a live album stands for one the song can't name`() = runTest {
+        coEvery { api.resolveAlbum(any(), any()) } returns loveless.copy(title = "Loveless (Live)")
+        coEvery { api.getSong(any()) } returns null
+        coEvery { api.searchCanonicalVideoId(any(), any(), any()) } returns null
+
+        assertEquals("MPRE_l", (finder.albumPage(song) as MusicPage.OnlineAlbum).id)
+    }
+
+    @Test fun `an instrumental asked for by name opens, and the song isn't asked`() = runTest {
+        coEvery { api.resolveAlbum(any(), any()) } returns instrumental
+
+        val asked = lights.copy(album = "Blinding Lights (Instrumental)")
+        assertEquals("MPRE_i", (finder.albumPage(asked) as MusicPage.OnlineAlbum).id)
+        coVerify(exactly = 0) { api.getSong(any()) }
+    }
+
+    @Test fun `an album with no song to ask keeps to the library`() = runTest {
+        coEvery { api.resolveAlbum(any(), any()) } returns instrumental
+        librarySongs(artist = 0, album = 2)
+
+        assertEquals(MusicPage.LibraryAlbum("Blinding Lights", "The Weeknd"), finder.albumPage(lights.copy(title = "", videoId = null)))
+        coVerify(exactly = 0) { api.getSong(any()) }
+        coVerify(exactly = 0) { api.searchCanonicalVideoId(any(), any(), any()) }
+    }
+
     // ── a lookup that never answers (virtual time: nothing here waits) ─────────────────────────
 
     @Test fun `an artist lookup that never answers falls back to the library's page when its time is up`() = runTest {

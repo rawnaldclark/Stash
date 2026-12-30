@@ -754,7 +754,8 @@ class YTMusicApiClient @Inject constructor(
      *  4. When what 1 to 3 picked names another version than [album] does ("Blinding
      *     Lights (Instrumental)" for "Blinding Lights"), the release titled as asked,
      *     by [artist], is opened instead: from the same answer, else from the
-     *     albums-filtered search, which lists more. With neither, the pick stands.
+     *     albums-filtered search, which lists more. With neither, the pick stands, and the
+     *     caller that knows the song asks it first (`MusicPageFinder` in core:data).
      *
      * Used by the Now Playing / Library "View Album" actions, which open
      * the real remote album page — distinct from the local Albums library
