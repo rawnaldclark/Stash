@@ -133,24 +133,16 @@ class LibraryViewModelShuffleSongsTest {
         assertThat(queued()).containsExactly(4L)
     }
 
-    @Test fun a_search_with_no_match_says_so_and_leaves_the_queue_alone() = runTest {
+    @Test fun a_search_with_no_match_leaves_the_queue_alone() = runTest {
         for (streaming in listOf(false, true)) {
             val vm = buildVm(listOf(opus, flac), streaming = streaming)
             vm.setSearchQuery("zzz")
             val state = vm.uiState.first { !it.isLoading && it.searchQuery == "zzz" && it.streamingMode == streaming }
 
-            assertThat(shuffle(vm, state)).containsExactly("No songs match “zzz”")
+            shuffle(vm, state)
         }
         verifyBlocking(player, never()) { setQueue(any(), any(), any()) }
         verifyBlocking(player, never()) { shuffleLibrary() }
-    }
-
-    @Test fun an_empty_library_in_stream_only_says_so() = runTest {
-        val vm = buildVm(emptyList(), streaming = true)
-        val state = vm.uiState.first { !it.isLoading && it.streamingMode }
-
-        assertThat(shuffle(vm, state)).containsExactly("No songs yet")
-        verifyBlocking(player, never()) { setQueue(any(), any(), any()) }
     }
 
     @Test fun a_big_list_is_queued_whole_each_song_once() = runTest {
@@ -174,7 +166,7 @@ class LibraryViewModelShuffleSongsTest {
     private fun TestScope.shuffle(vm: LibraryViewModel, state: LibraryUiState): List<String> {
         val said = mutableListOf<String>()
         val listening = backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { vm.userMessages.collect { said += it } }
-        vm.shuffleSongs(state, emptyLibrary = "No songs yet")
+        vm.shuffleSongs(state)
         advanceUntilIdle()
         listening.cancel()
         return said

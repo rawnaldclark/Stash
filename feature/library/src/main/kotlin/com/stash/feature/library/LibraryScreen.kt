@@ -279,13 +279,12 @@ fun LibraryScreen(
     val playlistInfos = remember(userPlaylists) {
         userPlaylists.map { com.stash.core.ui.components.PlaylistInfo(it.id, it.name, it.trackCount) }
     }
-    val noSongsYet = stringResource(R.string.library_empty_title)
     Box(modifier = modifier.fillMaxSize()) {
         LibraryContent(
             state = state,
             searchQuery = searchQuery,
             importState = importState,
-            onShuffleLibrary = { viewModel.shuffleSongs(state, emptyLibrary = noSongsYet) },
+            onShuffleLibrary = { viewModel.shuffleSongs(state) },
             onShuffleLiked = viewModel::shuffleLiked,
             onShuffleDevice = deviceViewModel::shuffle,
             onTabSelected = viewModel::selectTab,

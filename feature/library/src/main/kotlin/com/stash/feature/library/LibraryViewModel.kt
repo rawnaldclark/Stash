@@ -969,8 +969,14 @@ class LibraryViewModel @Inject constructor(
     // ── Playlist actions ────────────────────────────────────────────────
 
     /**
-     * Shuffle the entire downloaded library: replaces the current queue with every downloaded track in a random
-     * order (v0.9.14, after per-playlist shuffle queues felt like the same 30 songs with 1700+ tracks downloaded).
+     * v0.9.14: Shuffle the entire downloaded library. Replaces the current
+     * queue with a freshly-randomised snapshot of every downloaded track and
+     * arms the player's auto-grow watcher so playback runs indefinitely
+     * without the user having to rebuild a queue every album.
+     *
+     * Driven by the "Shuffle Library" card at the top of the Library tab —
+     * a fix for the v0.9.13 complaint that per-playlist shuffle queues felt
+     * like the same 30 songs on repeat with 1700+ tracks downloaded.
      */
     private fun shuffleLibrary() {
         viewModelScope.launch {
@@ -985,19 +991,15 @@ class LibraryViewModel @Inject constructor(
      * [state], its search and filter included. Download mode used to shuffle every downloaded song whatever Songs
      * was narrowed to. With nothing narrowing it, or on a page that doesn't show the filter, it still does
      * ([shuffleLibrary]).
-     *
-     * @param emptyLibrary said when there are no songs and no search or filter to blame.
      */
-    fun shuffleSongs(state: LibraryUiState, emptyLibrary: String) {
-        val noMatch = noMatchMessage("songs", state.searchQuery, state.sourceFilter, state.flacRate)
-        val narrowed = noMatch != null && state.activeTab == LibraryTab.TRACKS
-        when {
-            !state.streamingMode && !narrowed -> shuffleLibrary()
-            // A tap that does nothing reads as a dead button.
-            state.tracks.isEmpty() -> _userMessages.tryEmit(noMatch ?: emptyLibrary)
-            else -> viewModelScope.launch {
-                playerRepository.setQueue(state.tracks.shuffled(), 0, source = com.stash.core.model.PlaybackSource.Library)
-            }
+    fun shuffleSongs(state: LibraryUiState) {
+        val narrowed = state.activeTab == LibraryTab.TRACKS &&
+            (state.searchQuery.isNotBlank() || state.sourceFilter != SourceFilter.ALL)
+        if (!state.streamingMode && !narrowed) return shuffleLibrary()
+        // Songs itself says why it's empty.
+        if (state.tracks.isEmpty()) return
+        viewModelScope.launch {
+            playerRepository.setQueue(state.tracks.shuffled(), 0, source = com.stash.core.model.PlaybackSource.Library)
         }
     }
 
