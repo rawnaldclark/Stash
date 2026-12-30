@@ -1,4 +1,4 @@
-package com.stash.feature.nowplaying.listen
+package com.stash.feature.nowplaying.session
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.LocalContentColor
@@ -14,9 +14,14 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.model.listen.RoomMember
+import com.stash.core.model.share.SharedTrack
 import com.stash.core.ui.theme.StashTheme
+import com.stash.feature.nowplaying.R
 import com.stash.feature.nowplaying.ui.FullArtTheme
 import com.stash.feature.nowplaying.ui.NpInkLight
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -25,12 +30,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The colour "Listening with Mia" is laid out with, under the real FullArtTheme. A content colour no theme would use
- * stands in for whatever is above the bar: the title must wear Now Playing's ink, never that.
+ * The colour a session's name is laid out with in the player's top bar, under the real FullArtTheme. A content colour no
+ * theme would use stands in for whatever is above the bar: the title must wear Now Playing's ink, never that.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class SessionBarTitleTest {
+class SessionTopBarTitleTest {
 
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
@@ -39,12 +44,16 @@ class SessionBarTitleTest {
         code = "R2YHWS55",
         url = "https://example.invalid/l/R2YHWS55",
         myId = "me",
-        isHost = true,
-        hostId = "me",
+        isHost = false,
+        hostId = "mia",
         members = listOf(RoomMember("me", "Rawn"), RoomMember("mia", "Mia")),
         suggestions = emptyList(),
+        track = SharedTrack("Xtal", "Aphex Twin"),
     )
     private val contentColor = Color(0xFF123456)
+    private val viewModel = mockk<SessionRoomViewModel>(relaxed = true) {
+        every { state } returns MutableStateFlow(SessionRoomViewModel.UiState())
+    }
 
     private var appDark by mutableStateOf(true)
     private var fullArt by mutableStateOf(false)
@@ -53,7 +62,12 @@ class SessionBarTitleTest {
         rule.setContent {
             StashTheme(darkTheme = appDark) {
                 CompositionLocalProvider(LocalContentColor provides contentColor) {
-                    FullArtTheme(on = fullArt) { SessionBar(room, onClick = {}) }
+                    FullArtTheme(on = fullArt) {
+                        SessionTopBar(
+                            room = room, playing = true, hasSong = true, fullArt = null, dismissDescription = "Close", onDismiss = {},
+                            ui = rememberSessionUiState(), onSongOptions = {}, onToggleFullArt = {}, onEnd = {}, viewModel = viewModel,
+                        )
+                    }
                 }
             }
         }
@@ -62,8 +76,7 @@ class SessionBarTitleTest {
     private fun titleColor(): Color {
         rule.waitForIdle()
         val layouts = mutableListOf<TextLayoutResult>()
-        // The bar is clickable, so its words merge into one node; the title's own node is in the unmerged tree.
-        rule.onNodeWithText("Listening with Mia", useUnmergedTree = true)
+        rule.onNodeWithText(rule.activity.getString(R.string.private_hosted, "Mia"), useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         return layouts.single().layoutInput.style.color
     }
@@ -75,6 +88,16 @@ class SessionBarTitleTest {
         assertEquals(Color.White, titleColor())
         appDark = false
         assertEquals(NpInkLight, titleColor())
+    }
+
+    @Test
+    fun `under the name it says private and how many are here`() {
+        show()
+        rule.waitForIdle()
+        rule.onNodeWithText(rule.activity.getString(R.string.private_mark), useUnmergedTree = true).assertExists()
+        rule.onNodeWithText(rule.activity.getString(R.string.private_here, 2), substring = true, useUnmergedTree = true).assertExists()
+        // Nobody is on the air here.
+        rule.onNodeWithText(rule.activity.getString(R.string.room_live), useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

@@ -13,11 +13,34 @@ import com.stash.core.mornye.MornyeException
 import com.stash.core.mornye.MornyeLease
 import com.stash.core.mornye.MornyeLog
 import com.stash.core.mornye.MornyePlays
+import com.stash.core.mornye.MornyeTrouble
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InterruptedIOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.runBlocking
+
+/**
+ * The song a `stash-mornye://` address names cannot be had: its extension wants its page passed again, its service refuses or
+ * fails, or the address is an old one. A [FileNotFoundException], because Media3 tries any other failure of an open three times
+ * more, seconds apart, while nothing sounds; this one is final, and another source plays the song ([LazyResolvingDataSource],
+ * `onPlayerError`). Known by its message too: an error keeps no more of its cause on the way to the player's listeners.
+ */
+class MornyeSongLostException(message: String) : FileNotFoundException(message) {
+    constructor(trouble: MornyeTrouble) : this("$MESSAGE_PREFIX (${MornyeLog.safe(trouble)})")
+
+    companion object {
+        internal const val MESSAGE_PREFIX = "The Mornye song could not be opened"
+
+        /** Whether [error], or what caused it, is such a song. */
+        fun isIn(error: Throwable?): Boolean = generateSequence(error) { it.cause }.take(MAX_CAUSES).any {
+            it is MornyeSongLostException || it.message?.startsWith(MESSAGE_PREFIX) == true
+        }
+
+        private const val MAX_CAUSES = 8
+    }
+}
 
 /**
  * Plays a song a Mornye extension downloaded, from `stash-mornye://play/<handle>` ([MornyePlays]): the bytes are read from
@@ -46,6 +69,12 @@ class MornyeDataSource(
     private var bytesRemaining = C.LENGTH_UNSET.toLong()
     private var opened = false
 
+    /** The count of samples the open FLAC's header leaves out, put in as it is read; null for any other song. */
+    private var flacSamples: Long? = null
+
+    /** The song [flacSamples] is about: a source can be opened again for another. */
+    private var flacUri: Uri? = null
+
     /** Set by [close], possibly from another thread than the one reading: a read in progress gives up at its next slice. */
     @Volatile
     private var closed = false
@@ -53,6 +82,7 @@ class MornyeDataSource(
     override fun open(dataSpec: DataSpec): Long {
         closed = false
         uri = dataSpec.uri
+        if (flacUri != dataSpec.uri) flacSamples = null
         transferInitializing(dataSpec)
         try {
             val handle = MornyePlays.handleOf(dataSpec.uri.toString())
@@ -61,7 +91,12 @@ class MornyeDataSource(
                 runBlocking { plays.open(handle) }
             } catch (e: MornyeException) {
                 // What the exception says is an extension's words, made safe: no cause is kept, so nothing else can print them.
-                throw IOException("The Mornye song could not be opened (${MornyeLog.safe(e.trouble)})")
+                throw MornyeSongLostException(e.trouble)
+            } catch (e: InterruptedIOException) {
+                throw e
+            } catch (e: IOException) {
+                // Named by a link from an earlier run, or one of so long ago that it was forgotten.
+                throw MornyeSongLostException("${MornyeSongLostException.MESSAGE_PREFIX} (${e.message})")
             } catch (e: InterruptedException) {
                 // The player cancelled the load: the thread's flag stays set for it.
                 Thread.currentThread().interrupt()
@@ -77,6 +112,7 @@ class MornyeDataSource(
                 else -> C.LENGTH_UNSET.toLong()
             }
             opened = true
+            openedHere.set(this)
             transferStarted(dataSpec)
             return bytesRemaining
         } catch (e: Throwable) {
@@ -125,6 +161,7 @@ class MornyeDataSource(
                 }
                 read == 0 -> return C.RESULT_END_OF_INPUT
                 else -> {
+                    flacSamples?.let { FlacLength.write(it, position, buffer, offset, read) }
                     position += read
                     if (bytesRemaining != C.LENGTH_UNSET.toLong()) bytesRemaining -= read
                     bytesTransferred(read)
@@ -145,10 +182,48 @@ class MornyeDataSource(
         throw InterruptedIOException("The Mornye source was cancelled")
     }
 
+    /**
+     * Looks at the open song when it is whole, for what Media3 needs to seek in it: the index of an MP4 in pieces that has
+     * none ([FragmentIndex]) is the answer, and a FLAC that does not say how long it is ([FlacLength]) says so from now on.
+     * Read beside the song being played: where [read] stands does not change.
+     */
+    internal fun makeSeekable(): FragmentIndex? {
+        val held = lease ?: return null
+        return try {
+            val now = runBlocking { engine.status(held.token) }
+            val length = now.total?.takeIf { now.done && now.failure == null && it > 0 } ?: return null
+            val file = FragmentIndex.Bytes { position, into -> readFully(held.token, position, into) }
+            flacSamples = FlacLength.missing(file, length)
+            flacUri = uri
+            if (flacSamples != null) null else FragmentIndex.of(file, length)
+        } catch (e: MornyeException) {
+            null
+        } catch (e: InterruptedIOException) {
+            Thread.currentThread().interrupt()
+            null
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            null
+        } catch (e: IOException) {
+            null
+        }
+    }
+
+    private fun readFully(token: String, position: Long, into: ByteArray): Boolean {
+        var have = 0
+        while (have < into.size) {
+            val n = engine.readAt(token, position + have, into, have, into.size - have, readWaitMs)
+            if (n <= 0) return false // its end, or not there: the file is whole, so nothing is waited for
+            have += n
+        }
+        return true
+    }
+
     override fun getUri(): Uri? = uri
 
     override fun close() {
         closed = true
+        if (openedHere.get() === this) openedHere.remove()
         try {
             if (opened) {
                 opened = false
@@ -178,6 +253,12 @@ class MornyeDataSource(
     }
 
     companion object {
+        /** The source last opened on this thread and still open: a song's extractors are made right after ([MornyeExtractors]). */
+        private val openedHere = ThreadLocal<MornyeDataSource>()
+
+        /** The Mornye song this thread just opened, told once; null when it opened something else. */
+        internal fun takeOpened(): MornyeDataSource? = openedHere.get()?.also { openedHere.remove() }
+
         /** One wait of a read: short, so a close or a seek is noticed quickly. */
         const val READ_WAIT_MS = 400
 

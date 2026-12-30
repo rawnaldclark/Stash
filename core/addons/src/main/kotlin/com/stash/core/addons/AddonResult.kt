@@ -85,6 +85,13 @@ sealed interface AddonFailure {
      */
     data object SteppedAside : AddonFailure
 
+    /**
+     * Asked, and at work on the song: it is still coming in (a Mornye extension downloads a song to play it), too slowly for the
+     * play that asked. Nothing is wrong with the song or the add-on, so nothing is stamped and the breaker hears nothing; asked
+     * again in a while, it takes up where it is.
+     */
+    data object NotReadyYet : AddonFailure
+
     /** A miss the host may remember (not_found, quality_unavailable, region_unavailable). Never a failure of the add-on. */
     val isMiss: Boolean get() = this is Refused && code.isMiss
 

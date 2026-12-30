@@ -51,6 +51,8 @@ import javax.inject.Singleton
 class YTMusicApiClient @Inject constructor(
     private val innerTubeClient: InnerTubeClient,
 ) {
+    /** Whether YouTube refuses searches just now ([YouTubeSearchGate]): a caller with many to make stops, one in a hurry doesn't ask. */
+    val searchRefused: Boolean get() = innerTubeClient.searchGate.refuses
 
     companion object {
         private const val TAG = "StashYTApi"

@@ -152,6 +152,20 @@ class StreamErrorCascadeGuardTest {
     }
 
     @Test
+    fun onPlayAgain_startsOverAfterAHaltOnly() {
+        val guard = StreamErrorCascadeGuard(threshold = 3)
+        assertThat(guard.onError("a")).isEqualTo(StreamErrorCascadeGuard.Verdict.RetrySameItem)
+        assertThat(guard.onError("a")).isEqualTo(StreamErrorCascadeGuard.Verdict.Recover)
+        guard.onPlayAgain() // in the middle of a run: the song doesn't get its retry back, the count goes on
+        assertThat(guard.onError("a")).isEqualTo(StreamErrorCascadeGuard.Verdict.Recover)
+        assertThat(guard.onError(null)).isEqualTo(StreamErrorCascadeGuard.Verdict.Halt(3))
+
+        guard.onPlayAgain()
+        assertThat(guard.consecutiveErrorCount).isEqualTo(0)
+        assertThat(guard.onError(null)).isEqualTo(StreamErrorCascadeGuard.Verdict.Recover)
+    }
+
+    @Test
     fun localSkipLimitZero_rejected() {
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
             StreamErrorCascadeGuard(localSkipLimit = 0)
