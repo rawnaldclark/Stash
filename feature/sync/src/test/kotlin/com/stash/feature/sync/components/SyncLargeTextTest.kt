@@ -48,9 +48,11 @@ class SyncLargeTextTest {
         return layouts.single()
     }
 
+    /** Not by `hasVisualOverflow`: a plain text's layout for the tests has all the room there was, and says so of any shorter one. */
     private fun assertWhole(text: String) = with(layoutOf(text)) {
-        assertFalse(text, hasVisualOverflow)
+        assertFalse(text, didOverflowHeight)
         for (line in 0 until lineCount) {
+            assertTrue("$text is cut at the side", getLineRight(line) <= size.width + 1f)
             assertFalse(text, isLineEllipsized(line))
             // A line ends where a word does.
             val end = getLineEnd(line)
