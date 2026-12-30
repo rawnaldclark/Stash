@@ -1141,6 +1141,9 @@ class PlayerRepositoryImpl @Inject constructor(
         // ends, so ordinary queues send nothing.
         if (window != null || hadWindow) setKeepTimelineOrder(controller, window != null)
         tapRadioSeedId = if (seed != null) items.single().queueTrackId() else null
+        // A song tapped in a list, or Play All, is a deliberate pick like Play: songs that failed before it don't count
+        // against it. After a stop its first failure stopped the music again, though the next song could play.
+        if (play) cascadeGuard.onUserTransport()
         controller.setMediaItems(items, built.startSlot, startPositionMs)
         // After Listen Together the user's queue comes back paused and unprepared, like the cold-start
         // ghost: nothing resolves until they press play (Media3 prepares an idle player on play).
@@ -1490,12 +1493,17 @@ class PlayerRepositoryImpl @Inject constructor(
     /**
      * An add-on that leaves [addons] (removed, switched off, turned off by Stash) is not asked again,
      * and no link it handed out plays again: [resolveAgainLinksFrom]. The song playing plays to its end.
+     * A Mornye extension that comes back (its page is passed again) is asked for the songs others stood in for meanwhile, the one
+     * playing among them, on their next play.
      */
     internal suspend fun resolveAgainWhenAnAddonLeaves(addons: kotlinx.coroutines.flow.Flow<List<com.stash.core.addons.InstalledAddon>>) {
         var on = emptySet<String>()
         addons.collect { list ->
             val now = list.mapTo(HashSet()) { it.id }
             val left = on - now
+            if (list.any { it.id !in on && it.dialect == com.stash.core.addons.AddonDialect.MORNYE }) {
+                streamUrlCache.standInsForThisPlayOnly()
+            }
             on = now
             if (left.isEmpty()) return@collect
             val origins = left.mapTo(HashSet()) { com.stash.core.media.streaming.AddonStreamRung.ORIGIN_PREFIX + it }
@@ -2132,6 +2140,7 @@ class PlayerRepositoryImpl @Inject constructor(
             // replace the queue and start from the top.
             currentQueueTracks = firstBatch
             resetPlayHistory()
+            cascadeGuard.onUserTransport() // a new queue, as in setQueueBuilding
             controller.setMediaItems(firstBatch.map { it.toQueueMediaItem() }, 0, 0L)
             controller.prepare()
             controller.play()
@@ -3427,13 +3436,14 @@ class PlayerRepositoryImpl @Inject constructor(
             playGhostQueueFrom(index)
             return
         }
+        cascadeGuard.onUserTransport() // a deliberate pick, like Play
         val controller = ensureController() ?: return
         // A big queue: the rows are the window's slots. The window then slides around the new song.
         activeWindow(controller)?.let { window ->
             if (index !in 0 until window.count) return
             val target = currentQueueTracks.getOrNull(index)
             if (target == null || prepareExplicitTimelineTarget(controller, index, target)) {
-                controller.seekToDefaultPosition(index)
+                playSlot(controller, index)
             }
             return
         }
@@ -3443,7 +3453,7 @@ class PlayerRepositoryImpl @Inject constructor(
             if (slot !in 0 until controller.mediaItemCount) return
             val target = queueTrackAtTimelineIndex(controller, slot)
             if (target == null || prepareExplicitTimelineTarget(controller, slot, target)) {
-                controller.seekToDefaultPosition(slot)
+                playSlot(controller, slot)
             }
             return
         }
@@ -3456,7 +3466,7 @@ class PlayerRepositoryImpl @Inject constructor(
             )
             if (timelineIdx >= 0) {
                 if (prepareExplicitTimelineTarget(controller, timelineIdx, target)) {
-                    controller.seekToDefaultPosition(timelineIdx)
+                    playSlot(controller, timelineIdx)
                 }
             } else {
                 // The tapped queue row was dropped from the timeline by the
@@ -3471,9 +3481,19 @@ class PlayerRepositoryImpl @Inject constructor(
         if (index in 0 until controller.mediaItemCount) {
             val target = queueTrackAtTimelineIndex(controller, index)
             if (target == null || prepareExplicitTimelineTarget(controller, index, target)) {
-                controller.seekToDefaultPosition(index)
+                playSlot(controller, index)
             }
         }
+    }
+
+    /**
+     * Plays the queue row the user picked, from its start. A pick is a wish to hear the song, as a tap on it anywhere else:
+     * while the music was paused, or had stopped after songs that failed, the row was only marked and waited for Play.
+     * In a Listen Together session the room decides what plays, so there the pick is only passed on.
+     */
+    private fun playSlot(controller: MediaController, index: Int) {
+        controller.seekToDefaultPosition(index)
+        if (!inListenTogether) controller.play()
     }
 
     /**
@@ -3866,6 +3886,19 @@ class PlayerRepositoryImpl @Inject constructor(
         explicit = explicit,
     )
 
+    /**
+     * Whether this row's download is the song [item] shows, and its file is there to play. A row found by the result's words
+     * may be another cut of the song (an album's, under a music video): the lengths tell, where both are known.
+     */
+    private suspend fun TrackEntity.isTheFileOf(item: TrackItem): Boolean {
+        val path = filePath
+        if (!isDownloaded || path.isNullOrBlank()) return false
+        val itemMs = (item.durationSeconds * 1000).toLong()
+        val sameLength = itemMs <= 0 || durationMs <= 0 || kotlin.math.abs(durationMs - itemMs) <= SAME_CUT_MS
+        if (youtubeId != item.videoId && !sameLength) return false
+        return withContext(Dispatchers.IO) { filePathExistsOnDisk(path) }
+    }
+
     private suspend fun playFromStreamInner(item: TrackItem, trackId: Long): StreamRoutingResult {
 
         // Search-tab tap: no library row yet, so synthesize a transient
@@ -3882,6 +3915,8 @@ class PlayerRepositoryImpl @Inject constructor(
         // the on-stream art swap below judges. The result's own thumbnail is a YouTube video frame,
         // so judging that replaced a good library cover with whatever copy the chain picked.
         val stored = trackDao.getById(trackId)
+        // Downloaded: its file plays, as from the song's album or the Library. Every tap in Search used to stream it again.
+        val onPhone = stored?.takeIf { it.isTheFileOf(item) }
         val transient = TrackEntity(
             id = trackId,
             title = item.title,
@@ -3905,7 +3940,7 @@ class PlayerRepositoryImpl @Inject constructor(
             explicit = item.explicit ?: stored?.explicit,
         )
         // The library row's length when the result has none: the add-on stream check judges a stub by it.
-        val result = buildMediaItemForTrack(transient, knownSongMs = stored?.durationMs ?: 0L)
+        val result = buildMediaItemForTrack(onPhone ?: transient, knownSongMs = stored?.durationMs ?: 0L)
         if (result is StreamRoutingResult.Item) {
             // Single-item replacement: drop the stale logical queue so the
             // queue display falls back to the (one-item) timeline.
@@ -4139,6 +4174,7 @@ class PlayerRepositoryImpl @Inject constructor(
         dropWindow("a single song replaced the queue")
         resetPlayHistory()
         tapRadioSeedId = if (tapRadio) mediaItem.queueTrackId() else null
+        cascadeGuard.onUserTransport() // a new queue, as in setQueueBuilding
         controller.setMediaItem(mediaItem)
         controller.prepare()
         controller.play()
@@ -4367,6 +4403,9 @@ class PlayerRepositoryImpl @Inject constructor(
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
+            // The listener picked another place in the song: loading from there is a first load too, not a stall
+            // (resolveAgainIfBusyFallbackStalls). The player says so before it says it is buffering.
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) playedTrackId = null
             controllerDeferred?.let { updateState(it) }
         }
 
@@ -4377,6 +4416,8 @@ class PlayerRepositoryImpl @Inject constructor(
          */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             val controller = controllerDeferred ?: return
+            // Play after a stop, pressed outside the app (the notification, a headset, a car): it never comes through [play].
+            if (playWhenReady) cascadeGuard.onPlayAgain()
             updateState(controller)
             // Play on a paused song whose audio can't be decoded: it would only "play" in silence.
             if (playWhenReady && undecodableAudioFormat(controller.currentTracks) != null) checkUndecodableSoon()
@@ -4518,6 +4559,28 @@ class PlayerRepositoryImpl @Inject constructor(
                 return
             }
 
+            // Nothing has the song while YouTube's search refuses this phone. Trying it again now would only ask the same
+            // sources again in silence, so it is no same-item retry: the queue moves on and the listener is told why. A run of
+            // such songs stops like any other. Paused, it is left as it is: nobody waits for it, and Play tries it again.
+            if (com.stash.core.media.streaming.YouTubeSearchRefusedException.isIn(error)) {
+                if (!resume) {
+                    note("SEARCH_REFUSED (paused, left as it is)")
+                    return
+                }
+                val verdict = cascadeGuard.onError(null)
+                note("SEARCH_REFUSED → $verdict")
+                Log.i(TAG, "onPlayerError: YouTube refuses searches and nothing else has track $failingId; verdict=$verdict")
+                if (verdict is StreamErrorCascadeGuard.Verdict.Halt) {
+                    controller?.pause()
+                    _userMessages.tryEmit(UnplayableMessages.SEARCH_REFUSED_STOPPED)
+                } else if (controller?.recoverOrStop(resume) == true) {
+                    _userMessages.tryEmit(UnplayableMessages.SEARCH_REFUSED_STOPPED)
+                } else if (cascadeGuard.firstNoticeInRun()) {
+                    _userMessages.tryEmit(UnplayableMessages.searchRefused(failingTitle))
+                }
+                return
+            }
+
             // The error code alone is NOT enough to decide recovery. A streamed
             // track that gets a 200 serving empty/garbage bytes fails with
             // ERROR_CODE_PARSING_CONTAINER_MALFORMED — a "non-IO" code. The old
@@ -4619,7 +4682,19 @@ class PlayerRepositoryImpl @Inject constructor(
                         // is never consulted — YouTube slots then self-heal via
                         // RefreshingDataSource, while qbdlx slots get
                         // nothing. Closing that is a separate change.
-                        StreamErrorCascadeGuard.Verdict.RetrySameItem -> {
+                        //
+                        // A Mornye extension's kept song that can't be opened (its verification ran out, its service refuses:
+                        // on the Pixel 5, 12-29, two songs in a row, 30 s of silence): its slot may hold that very link, so
+                        // opening it again would only fail again, and the song was skipped. It is resolved again instead, once
+                        // like any retry: the extension answers at once that it can't, and the next source plays the song.
+                        StreamErrorCascadeGuard.Verdict.RetrySameItem -> if (
+                            controller != null && current != null && failingId != null &&
+                            com.stash.core.media.streaming.MornyeSongLostException.isIn(error)
+                        ) {
+                            Log.i(TAG, "onPlayerError: an extension's kept song for track $failingId can't be opened; resolving it again")
+                            val failedIndex = controller.currentMediaItemIndex
+                            scope.launch { resolveAgainAfterRefusal(controller, current, failedIndex, failingId) }
+                        } else {
                             current?.mediaMetadata?.extras
                                 ?.getLong(EXTRA_TRACK_ID, 0L)
                                 ?.takeIf { it != 0L }
@@ -4682,8 +4757,8 @@ class PlayerRepositoryImpl @Inject constructor(
     }
 
     /**
-     * The song the player has played (reached READY on) since it last moved to a song: buffering on
-     * it after that is a stall, not its first load ([resolveAgainIfBusyFallbackStalls]). Main thread.
+     * The song the player has played (reached READY on) since it last moved to a song, or to another
+     * place in it: buffering on it after that is a stall, not its first load ([resolveAgainIfBusyFallbackStalls]). Main thread.
      */
     private var playedTrackId: Long? = null
 
@@ -5422,6 +5497,9 @@ class PlayerRepositoryImpl @Inject constructor(
          * notification, a headset, Android Auto) does with its default maxSeekToPreviousPosition.
          */
         private const val RESTART_THRESHOLD_MS = 3_000L
+
+        /** How far a Search result's length may be from a downloaded row's to be the same cut of the song. */
+        private const val SAME_CUT_MS = 5_000L
     }
 
     /**

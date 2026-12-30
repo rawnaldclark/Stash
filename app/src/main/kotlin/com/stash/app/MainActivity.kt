@@ -163,6 +163,10 @@ class MainActivity : AppCompatActivity() {
     @Inject
     lateinit var existingClipCheckState: com.stash.data.download.clips.ExistingClipCheckState
 
+    /** The Mornye extension that has to be verified again, said once in a snackbar. */
+    @Inject
+    lateinit var mornyeRunOut: com.stash.core.addons.MornyeRunOut
+
     /**
      * What every song Share sheet's "Stash link" uses to make a short link (via [LocalCreateTrackLink]). Null on any
      * failure: the sheet then shares the long link, so sharing still works.
@@ -331,6 +335,8 @@ class MainActivity : AppCompatActivity() {
                         onTidyNoticeShown = duplicateCleanupState::noticeShown,
                         clipNotices = existingClipCheckState.pendingNotice,
                         onClipNoticeShown = existingClipCheckState::noticeShown,
+                        runOutNotices = mornyeRunOut.pending,
+                        onRunOutNoticeShown = mornyeRunOut::told,
                     )
                 }
             }
