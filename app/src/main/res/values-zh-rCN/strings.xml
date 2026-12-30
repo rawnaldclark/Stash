@@ -21,5 +21,15 @@
     <string name="widget_play">播放</string>
     <string name="widget_pause">暂停</string>
     <string name="widget_next">下一首</string>
-    <string name="widget_preview_artist">艺术家</string>
+    <string name="widget_preview_artist">艺人</string>
+    <string name="music_page_album_not_found">找不到这张专辑</string>
+    <string name="music_page_artist_not_found">找不到这位艺人</string>
+    <string name="nav_library">曲库</string>
+    <string name="music_page_looking_artist">正在查找艺人…</string>
+    <string name="music_page_looking_album">正在查找专辑…</string>
+    <string name="nav_home">首页</string>
+    <string name="nav_search">搜索</string>
+    <string name="nav_sync">同步</string>
+    <string name="cast_speaker_failing">扬声器无法播放这些歌曲。请确认扬声器和这台手机连的是同一个 Wi-Fi，然后再试一次。</string>
+    <string name="nav_settings">设置</string>
 </resources>
