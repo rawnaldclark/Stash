@@ -281,11 +281,13 @@ class SoundSheetContentTest {
     fun `with large text every word on the sheet is whole, and none lies over another`() {
         val dac = BitPerfectDac("usb:FiiO KA3", "FiiO KA3")
         val car = Look("u_1", "Car", EqLooks.builtIn("warm")!!.bands)
+        val long = Look("u_2", "Late night on the couch", EqLooks.builtIn("warm")!!.bands) // 23 letters: 24 is the most
         val states = mapOf(
             "on" to SoundUiState(on = true, bands = List(10) { if (it % 2 == 0) -11.5 else -10.5 }, bass = -5.5, treble = -5.5, look = null),
             "off" to SoundUiState(),
             "comparing" to bass.copy(comparing = true),
             "a saved look" to bass.copy(bands = car.bands, look = car.id, savedLooks = listOf(car)),
+            "a saved look with a long name" to bass.copy(bands = long.bands, look = long.id, savedLooks = listOf(car, long)),
             "a DAC, bit-perfect" to SoundUiState(dac = dac),
             "a DAC, not bit-perfect" to bass.copy(dac = dac),
             "casting" to bass.copy(castingTo = "Living room TV"),
@@ -317,8 +319,9 @@ class SoundSheetContentTest {
             // 31 Hz: 6.46 % along the plot, from 26 dp in to 6 dp before the card's end; its slider 16 dp to each side.
             near("the first band", box("sound_band_0").left, 16.dp + 26.dp + (w - 64).dp * 0.0646f - 16.dp)
             near("the plot's top", box("sound_band_0").top - card.top, 28.dp)
-            near("where Bass's slider starts", box("sound_tone_Bass").left, (16 + 52 + 12).dp)
-            near("where it ends", box("sound_tone_Bass").right, (w - 16 - 56 - 12).dp)
+            // Between its name's 52 dp and its value's 56 (by its middle: a slider's node reaches past it at both ends).
+            val slider = box("sound_tone_Bass")
+            near("Bass's slider", (slider.left + slider.right) / 2, ((16 + 52 + 12) + (w - 16 - 56 - 12)).dp / 2)
             near("Bass's row", box("sound_tone_Treble").top - box("sound_tone_Bass").top, 44.dp)
             near("the compare button", box("sound_compare").right, (w - 16).dp)
             near("the compare button's height", box("sound_compare").height, 44.dp)

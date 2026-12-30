@@ -764,8 +764,8 @@ private fun CurveCard(state: SoundUiState, enabled: Boolean, onBand: (Int, Doubl
             scale = small.copy(fontFamily = numbers, fontSize = 11.sp),
             units = listOf(dbUnit, hzUnit),
         )
-        val labelSize = 11.sp * labels.size
-        val labelLine = 16.sp * labels.size
+        // Letters, lines and the space between letters, all smaller by the same.
+        val sized = small.copy(fontSize = 11.sp * labels.size, lineHeight = 16.sp * labels.size, letterSpacing = small.letterSpacing * labels.size)
         val top = labels.top
         val plotWidth = width - labels.left - labels.right
         val bandX = List(10) { labels.left + plotWidth * across(EqMath.BAND_HZ[it]) }
@@ -774,16 +774,11 @@ private fun CurveCard(state: SoundUiState, enabled: Boolean, onBand: (Int, Doubl
         Spacer(Modifier.height(labels.card))
 
         // The numbers above the bands: what each plays at its centre (Bass and Treble included).
-        AxisRow(top = 8.dp, unit = dbUnit, xs = bandX, labels = labels) { i ->
+        AxisRow(top = 8.dp, unit = dbUnit, xs = bandX, labels = labels, style = sized) { i ->
             val a = active == i
             Text(
                 formatDb(atBands[i].toDouble()),
-                style = small.copy(
-                    fontFamily = numbers,
-                    fontSize = labelSize,
-                    lineHeight = labelLine,
-                    fontWeight = if (a) FontWeight.Bold else FontWeight.Medium,
-                ),
+                style = sized.copy(fontFamily = numbers, fontWeight = if (a) FontWeight.Bold else FontWeight.Medium),
                 color = when {
                     a -> onSurface
                     abs(atBands[i]) < 0.05f -> muted
@@ -881,7 +876,7 @@ private fun CurveCard(state: SoundUiState, enabled: Boolean, onBand: (Int, Doubl
         for ((db, label) in SCALE) {
             Text(
                 label,
-                style = small.copy(fontFamily = numbers, fontSize = labelSize, lineHeight = scaleLine),
+                style = sized.copy(fontFamily = numbers, lineHeight = scaleLine),
                 color = muted,
                 textAlign = TextAlign.End,
                 modifier = Modifier.width(labels.scale).offset(y = yOf(db.toFloat()) - halfLine),
@@ -916,8 +911,8 @@ private fun CurveCard(state: SoundUiState, enabled: Boolean, onBand: (Int, Doubl
             )
         }
 
-        AxisRow(top = labels.below, unit = hzUnit, xs = bandX, labels = labels) { i ->
-            Text(HZ_LABELS[i], style = small.copy(fontSize = labelSize, lineHeight = labelLine), color = muted, maxLines = 1)
+        AxisRow(top = labels.below, unit = hzUnit, xs = bandX, labels = labels, style = sized) { i ->
+            Text(HZ_LABELS[i], style = sized, color = muted, maxLines = 1)
         }
 
         if (state.comparing) {
@@ -947,16 +942,11 @@ private fun CurveCard(state: SoundUiState, enabled: Boolean, onBand: (Int, Doubl
  * last line, right-aligned over the dB scale.
  */
 @Composable
-private fun AxisRow(top: Dp, unit: String, xs: List<Dp>, labels: PlotLabels, label: @Composable (Int) -> Unit) {
+private fun AxisRow(top: Dp, unit: String, xs: List<Dp>, labels: PlotLabels, style: TextStyle, label: @Composable (Int) -> Unit) {
     Layout(
         modifier = Modifier.offset(y = top).fillMaxWidth().height(labels.line * labels.lines),
         content = {
-            Text(
-                unit,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp * labels.size, lineHeight = 16.sp * labels.size),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
+            Text(unit, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             for (i in xs.indices) Box { label(i) }
         },
     ) { measurables, constraints ->
@@ -1243,7 +1233,10 @@ private fun BoostTrack(share: Float, fill: Color, onSurface: Color) {
     }
 }
 
-/** Reset and "Save as look" side by side, or one under the other where half the width is too little for their words. */
+/**
+ * Reset and "Save as look" side by side, or one under the other where half the width is too little for their words. With
+ * large text that goes for a saved look's name too; at the ordinary size a long one ends in dots, as it always did.
+ */
 @Composable
 private fun ButtonsRow(state: SoundUiState, enabled: Boolean, onReset: () -> Unit, onSave: () -> Unit) {
     val primary = MaterialTheme.colorScheme.primary
@@ -1252,6 +1245,8 @@ private fun ButtonsRow(state: SoundUiState, enabled: Boolean, onReset: () -> Uni
     val saved = state.savedLook
     val reset = stringResource(R.string.sound_reset)
     val save = stringResource(R.string.sound_save_look)
+    val savedAs = saved?.let { stringResource(R.string.sound_saved_as, it.name) }
+    val largeText = LocalDensity.current.fontScale > 1f
     val resetStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium)
     val saveStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     val resetButton: @Composable (Modifier) -> Unit = { modifier ->
@@ -1278,20 +1273,22 @@ private fun ButtonsRow(state: SoundUiState, enabled: Boolean, onReset: () -> Uni
                 .background(if (saved != null) primary.copy(alpha = 0.35f) else primary)
                 .border(1.dp, primary, shape)
                 .clickable(enabled = enabled && saved == null, role = Role.Button, onClick = onSave)
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                if (saved != null) stringResource(R.string.sound_saved_as, saved.name) else save,
+                savedAs ?: save,
                 style = saveStyle,
                 color = if (saved != null) onSurface else MaterialTheme.colorScheme.onPrimary,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = if (largeText) 3 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
     }
     BoxWithConstraints(Modifier.padding(horizontal = 16.dp).fillMaxWidth().alpha(if (enabled) 1f else 0.4f)) {
-        val words = maxOf(widest(listOf(reset), resetStyle) + 26.dp, widest(listOf(save), saveStyle)) + 24.dp
+        val said = if (largeText && savedAs != null) listOf(save, savedAs) else listOf(save)
+        val words = maxOf(widest(listOf(reset), resetStyle) + 26.dp, widest(said, saveStyle)) + 24.dp
         if (words <= (maxWidth - 10.dp) / 2) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 resetButton(Modifier.weight(1f))
