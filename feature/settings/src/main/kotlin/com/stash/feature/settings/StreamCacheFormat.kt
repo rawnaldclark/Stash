@@ -2,6 +2,7 @@ package com.stash.feature.settings
 
 import com.stash.core.data.prefs.StreamCacheLimitPreference
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private const val MB = 1024L * 1024
 
@@ -34,6 +35,13 @@ internal fun songsRoom(limitMb: Long): Int = when (limitMb) {
     10240L -> 2100
     else -> (limitMb / 5).toInt()
 }
+
+/**
+ * The limit at a slider [position]: the nearest stop, not the one below. The slider works its stops out from pixels, so a stop
+ * can come as 1.9999999, and dropping the decimals made that the stop before it: on some widths 1 GB couldn't be picked.
+ */
+internal fun stopAt(position: Float): Long =
+    StreamCacheLimitPreference.STOPS_MB[position.roundToInt().coerceIn(0, StreamCacheLimitPreference.STOPS_MB.lastIndex)]
 
 /** The slider position (0..5) of a saved limit; an unknown value reads as the default stop. */
 internal fun stopIndex(limitMb: Long): Int =

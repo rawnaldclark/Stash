@@ -392,12 +392,6 @@ class StashPlaybackService : MediaLibraryService() {
          */
         private const val PREPARE_AT_MS = 90_000L
 
-        /** Slack left on the outgoing when the fade ends, so it doesn't hit its natural end. */
-        private const val HANDOFF_MARGIN_MS = 500L
-
-        /** Below this much usable fade, skip the crossfade (hard cut). */
-        private const val MIN_FADE_MS = 800L
-
         /** Separate, low-priority channel for the sleep-timer status notification. */
         private const val SLEEP_TIMER_CHANNEL_ID = "stash_sleep_timer"
 
@@ -2109,14 +2103,10 @@ class StashPlaybackService : MediaLibraryService() {
         // Phase 2 — fire only when the spare has buffered at least the fade
         // length ahead, so it can't stall mid-fade (a barely-READY spare
         // glitches on cold streams). Buffer is song time: the fade plays fade × speed of it.
-        if (remaining <= fade && engine.isPreparedFor(nextItem) &&
-            engine.spareBufferedMs() >= wallToMediaMs(fade, speed)
-        ) {
-            val fadeMs = minOf(fade, remaining - HANDOFF_MARGIN_MS)
-            if (fadeMs >= MIN_FADE_MS) {
-                crossfadePollJob?.cancel() // swap restarts the poll on the new master
-                engine.performTransition(fadeMs) { newMaster -> onCrossfadeSwap(newMaster) }
-            }
+        val fadeMs = crossfadeLengthNow(remaining, fade) ?: return
+        if (engine.isPreparedFor(nextItem) && engine.spareBufferedMs() >= wallToMediaMs(fade, speed)) {
+            crossfadePollJob?.cancel() // swap restarts the poll on the new master
+            engine.performTransition(fadeMs) { newMaster -> onCrossfadeSwap(newMaster) }
         }
     }
 

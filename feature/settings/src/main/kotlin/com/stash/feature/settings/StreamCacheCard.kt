@@ -61,7 +61,7 @@ fun StreamCacheCard(
     var dragging by remember { mutableStateOf(false) }
     // Follow the saved limit unless the thumb is in the user's hand.
     LaunchedEffect(state.limitMb) { if (!dragging) dragIndex = stopIndex(state.limitMb).toFloat() }
-    val shownMb = stops[dragIndex.toInt().coerceIn(0, stops.lastIndex)]
+    val shownMb = stopAt(dragIndex)
     var confirmClear by rememberSaveable { mutableStateOf(false) }
 
     SettingsGroupCard(
@@ -84,10 +84,10 @@ fun StreamCacheCard(
                         subtitle = stringResource(R.string.settings_cache_limit_desc),
                         valueLabel = stopLabel(shownMb),
                         value = dragIndex,
-                        onValueChange = { dragging = true; dragIndex = it.toInt().toFloat() },
+                        onValueChange = { dragging = true; dragIndex = stopIndex(stopAt(it)).toFloat() },
                         onValueChangeFinished = {
                             dragging = false
-                            val mb = stops[dragIndex.toInt().coerceIn(0, stops.lastIndex)]
+                            val mb = stopAt(dragIndex)
                             if (mb != state.limitMb) viewModel.setLimitMb(mb)
                         },
                         valueRange = 0f..stops.lastIndex.toFloat(),
