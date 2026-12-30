@@ -101,6 +101,12 @@ class StashMediaSourceFactory(
      * what the playing song shows by it ([PlayingAsKeeper]). Null in tests that don't ask.
      */
     private val onSlotOpened: ((slot: android.net.Uri, stream: StreamUrl?) -> Unit)? = null,
+    /**
+     * Told which stream each placeholder plays (null: the row's downloaded file), before any of it does: as its data
+     * source opens it, or as its manifest gets a source. Never for a Listen Together item, which plays the host's
+     * recording. The service levels the song by it. Any thread. Null in tests that don't ask.
+     */
+    private val onStreamPicked: ((trackId: Long, stream: StreamUrl?) -> Unit)? = null,
     /** Called before a song is looked up: waits while another app is to play it ([PlayingSongClock.leaveTo]). Null: none does. */
     private val beforeResolve: (suspend (com.stash.core.data.db.entity.TrackEntity) -> Unit)? = null,
 ) : MediaSource.Factory {
@@ -162,7 +168,10 @@ class StashMediaSourceFactory(
                 streamAllowed = streamAllowed,
                 addonDelegate = addonSourceFactory?.let { f -> { f.createDataSource() } },
                 onOpened = onOpenedFor(OpenedStream.beingCreated()),
-                onSlotOpened = onSlotOpened,
+                onSlotOpened = { slot, stream ->
+                    onSlotOpened?.invoke(slot, stream)
+                    slot.lastPathSegment?.toLongOrNull()?.let { onStreamPicked?.invoke(it, stream) }
+                },
                 beforeResolve = beforeResolve,
                 answered = { uri -> handedOn.remove(uri)?.takeIf { it.expiresAtMs > System.currentTimeMillis() } },
             )
@@ -422,6 +431,7 @@ class StashMediaSourceFactory(
                     // A manifest's segments are read by the DASH source, never by a placeholder's data
                     // source: which add-on answered is noted here (a progressive child notes it as it opens).
                     if (resolved != null) addonCheck?.opened(trackId, resolved.origin)
+                    if (resolved != null && (resolved.isDash || resolved.isHls) && !isRowOverride(uri)) onStreamPicked?.invoke(trackId, resolved)
                     if (resolved != null && !urlCache.isServable(resolved)) {
                         // Its add-on left or was set aside since it answered, and the note above may have come
                         // too late for the queue to see (review-888 m1): the lazy child resolves again as it

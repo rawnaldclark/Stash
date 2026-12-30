@@ -76,6 +76,19 @@ class LoudnessMeasurerDeferralTest {
     }
 
     @Test
+    fun `a song saved to a picked folder is left for the backfill worker, on the charger too`() {
+        val bridge = SignallingBridge()
+        val trackDao = mockk<TrackDao>(relaxed = true)
+        val measurer = LoudnessMeasurer(bridge, trackDao, FakeCharging(charging = true), tunings)
+
+        // ffmpeg can't open it by name: it failed, and the row was marked so for good.
+        measurer.measureAndPersistInBackground(trackId = 7L, file = File("content://com.android.externalstorage.documents/tree/a/document/b"))
+
+        assertThat(bridge.calls).isEqualTo(0)
+        coVerify(exactly = 0) { trackDao.markLoudnessFailed(any(), any()) }
+    }
+
+    @Test
     fun `a finished download's tuning is measured there and then, on battery too`() {
         val file = tempFile()
         val measurer = LoudnessMeasurer(SignallingBridge(), mockk(relaxed = true), FakeCharging(charging = false), tunings)

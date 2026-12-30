@@ -315,6 +315,12 @@ data class SourceResult(
      * cover, so the file says what its audio is; the row's own words are left alone.
      */
     val catalog: com.stash.core.model.CatalogDetails? = null,
+
+    /**
+     * How loud the source says this recording is, or null: only the user's own Qobuz says today. For a stream, which
+     * loudness normalization can't measure; a download is measured from its own file.
+     */
+    val level: com.stash.core.model.StatedLevel? = null,
 )
 
 /** Which song of which Mornye extension to keep, and the quality range asked for. */

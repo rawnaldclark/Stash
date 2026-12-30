@@ -347,6 +347,10 @@ class StashPlaybackService : MediaLibraryService() {
          * (review-882 N4).
          */
         const val EXTRA_STREAM_DASH = "stash_stream_dash"
+        /** How loud the stream's service says it is, in LUFS ([com.stash.core.model.StatedLevel]); absent when it doesn't. */
+        const val EXTRA_STREAM_LUFS = "stash_stream_lufs"
+        /** With [EXTRA_STREAM_LUFS]: the stream's highest peak in dBFS; absent when its service doesn't say. */
+        const val EXTRA_STREAM_PEAK = "stash_stream_peak"
 
         /**
          * The song's length as the stream's source knew it ([com.stash.core.media.streaming.StreamUrl.songMs]),
@@ -936,6 +940,8 @@ class StashPlaybackService : MediaLibraryService() {
             cloudCopies = cloudCopyFinder,
             // What each placeholder really opened, for what the playing song shows.
             onSlotOpened = playingAsKeeper::onSlotOpened,
+            // What each placeholder's service says of how loud it is, before its first frame.
+            onStreamPicked = { trackId, stream -> onStreamLevel(trackId, stream?.level) },
             // A song the Tidal app will play isn't looked up here too.
             beforeResolve = { song ->
                 playingSongClock.leaveTo(song.id) {
@@ -1912,6 +1918,8 @@ class StashPlaybackService : MediaLibraryService() {
         // Tuning: each play asks the readings book once, at its first frame, and tells what it settled on.
         session.shift.readings = songReadings
         session.shift.onHeld = tuningController::reportHeld
+        // Loudness: each play takes its song's gain once, at its first frame.
+        session.level.levels = songLevels
         renderersFactory.onSongReading = { reading -> songReadings.heard(session, session.shift.held, reading) }
         // Each player normalizes its OWN song: the crossfade spare primes the
         // next song (a transition on the spare), so it fades in at that song's
@@ -1919,12 +1927,16 @@ class StashPlaybackService : MediaLibraryService() {
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 updateSessionLoudness(session, mediaItem)
+                prepareSongLevels(player)
                 prepareSongReadings(player)
             }
 
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                 // The next song may be another one now (a queue edit, shuffle).
-                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) prepareSongReadings(player)
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
+                    prepareSongLevels(player)
+                    prepareSongReadings(player)
+                }
             }
         })
         player.addAnalyticsListener(object : AnalyticsListener {
@@ -2349,9 +2361,13 @@ class StashPlaybackService : MediaLibraryService() {
      * Test-visible per-transition hook for loudness gain. Resolves the
      * media item to a track row (matching the heart-button's
      * `mediaId.toLongOrNull()` convention) and pushes the computed gain
-     * to [LoudnessController]. No-ops when the id can't be parsed, the
-     * row is missing, or the track has no measured loudness yet — in
-     * those cases [computeGain] returns 0 dB which is the safe bypass.
+     * to [LoudnessController]: from its own measurement, else from what the
+     * service of its stream says ([songLevels]), else 0 dB, the safe bypass.
+     * No-ops when the id can't be parsed, or when there is neither a row nor
+     * a stream that says how loud it is.
+     *
+     * This is what the app knows of the song's gain (the sound's path as shown);
+     * what a player plays by is its own [com.stash.core.media.equalizer.SongLevelHold].
      *
      * Visibility is `internal` so unit tests can invoke the hook directly
      * without booting a full [MediaLibraryService] / [ExoPlayer].
@@ -2359,9 +2375,50 @@ class StashPlaybackService : MediaLibraryService() {
     internal fun onTrackTransitionForLoudness(mediaItem: MediaItem?) {
         val trackId = mediaItem?.mediaId?.toLongOrNull() ?: return
         serviceScope.launch {
-            val track = trackDao.getById(trackId) ?: return@launch
-            val gainDb = computeGain(track.loudnessLufs, track.truePeakDbfs)
-            loudnessController.setCurrentTrackGain(gainDb)
+            if (!songLevels.read(trackId) && !songLevels.isStated(trackId)) return@launch
+            songLevels.gainDb(mediaItem.mediaId)?.let(loudnessController::setCurrentTrackGain)
+        }
+    }
+
+    /**
+     * How loud the songs about to play are, known before their first frames
+     * ([com.stash.core.media.equalizer.SongLevelHold] takes it there, once per play).
+     */
+    internal val songLevels: com.stash.core.media.equalizer.SongLevelBook by lazy {
+        com.stash.core.media.equalizer.SongLevelBook(
+            row = { trackId ->
+                trackDao.getById(trackId)?.let { com.stash.core.media.equalizer.MeasuredLevel(it.loudnessLufs, it.truePeakDbfs) }
+            },
+        )
+    }
+
+    /** Reads how loud [player]'s current song and the one after it are, so their first frames find the answer waiting. */
+    private fun prepareSongLevels(player: Player) {
+        val next = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let(player::getMediaItemAt)
+        for (item in listOfNotNull(player.currentMediaItem, next)) {
+            val trackId = item.mediaId.toLongOrNull() ?: continue
+            // A Listen Together item plays the host's recording: nothing said of the row is about it.
+            if (com.stash.core.media.output.songKeyOf(item) != item.mediaId) continue
+            when (item.localConfiguration?.uri?.scheme?.lowercase()) {
+                // A placeholder: said when its stream is picked ([onStreamLevel]).
+                com.stash.core.media.streaming.STASH_RESOLVE_SCHEME, null -> Unit
+                // A stream's own address carries what its service said.
+                "http", "https" -> songLevels.heard(trackId, com.stash.core.media.streaming.StreamStamp.levelOn(item.mediaMetadata.extras))
+                // A file: only its own measurement says.
+                else -> songLevels.heard(trackId, null)
+            }
+            serviceScope.launch { songLevels.read(trackId) }
+        }
+    }
+
+    /** The stream picked for [trackId] is [level] loud by its service's word (null: it doesn't say, or it is a file). Any thread. */
+    private fun onStreamLevel(trackId: Long, level: com.stash.core.model.StatedLevel?) {
+        songLevels.heard(trackId, level)
+        if (level == null) return
+        // The song that is up now was looked up before its stream was found: what shows the sound's path hears of it too.
+        serviceScope.launch {
+            val playing = crossfadeEngine?.masterPlayer?.currentMediaItem ?: return@launch
+            if (playing.mediaId == trackId.toString()) onTrackTransitionForLoudness(playing)
         }
     }
 

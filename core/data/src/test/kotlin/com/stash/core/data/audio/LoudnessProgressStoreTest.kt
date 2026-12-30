@@ -35,6 +35,19 @@ class LoudnessProgressStoreTest {
 
     @After fun tearDown() { file.delete() }
 
+    @Test fun `the new try for a picked folder's songs is given once, ever`() = runBlocking {
+        var given = 0
+        repeat(3) { store.oncePickedFolder { given++ } }
+        assertEquals(1, given)
+    }
+
+    @Test fun `a new try that didn't get through is given again`() = runBlocking {
+        runCatching { store.oncePickedFolder { throw IllegalStateException("the library was closed") } }
+        var given = 0
+        store.oncePickedFolder { given++ }
+        assertEquals(1, given)
+    }
+
     @Test fun `flow emits zero snapshot by default`() = runBlocking {
         val snap = store.flow.first()
         assertEquals(0, snap.remaining)

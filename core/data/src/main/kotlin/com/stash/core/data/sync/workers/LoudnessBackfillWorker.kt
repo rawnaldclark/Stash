@@ -12,6 +12,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.stash.core.data.audio.LoudnessMeasurer
 import com.stash.core.data.audio.LoudnessProgressStore
+import com.stash.core.data.audio.PickedFolderFiles
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.sync.enqueueUniquePeriodicWorkReviving
 import dagger.assisted.Assisted
@@ -71,10 +72,13 @@ open class LoudnessBackfillWorker @AssistedInject constructor(
     private val trackDao: TrackDao,
     private val measurer: LoudnessMeasurer,
     private val progressStore: LoudnessProgressStore,
+    private val pickedFolder: PickedFolderFiles,
 ) : CoroutineWorker(ctx, params) {
 
     override suspend fun doWork(): Result {
         val deadline = System.currentTimeMillis() + MAX_RUN_MS
+        // Songs in a picked folder that a download on the charger marked as failed before Stash could read them: once more.
+        progressStore.oncePickedFolder { trackDao.forgetFailedPickedFolderLoudness() }
         var page = trackDao.tracksNeedingLoudness(afterId = 0L, limit = BATCH_SIZE)
         if (page.isEmpty()) {
             progressStore.setRemaining(0)
@@ -84,8 +88,8 @@ open class LoudnessBackfillWorker @AssistedInject constructor(
         Log.i(TAG, "LoudnessBackfill: up to $BATCH_SIZE tracks to measure")
         var batchCompleted = 0
         var skipped = 0
-        // Rows it cannot measure (missing file, SAF content:// path) are left
-        // unstamped so a re-download still gets measured, so the worker pages
+        // Rows it cannot measure (a missing file, a picked folder it may not read) are
+        // left unstamped so a re-download still gets measured, so the worker pages
         // past them by id instead of re-reading one fixed first page. Before,
         // 250 such rows at the front meant every run measured nothing.
         paging@ while (page.isNotEmpty()) {
@@ -93,12 +97,14 @@ open class LoudnessBackfillWorker @AssistedInject constructor(
                 if (batchCompleted >= BATCH_SIZE || shouldStop() ||
                     System.currentTimeMillis() > deadline
                 ) break@paging
-                val file = track.filePath?.let { File(it) }?.takeIf { it.exists() }
-                if (file == null) {
+                val measured = withFile(track.filePath) { file ->
+                    measureOne(track.id, file)
+                    true
+                }
+                if (measured == null) {
                     skipped++
                     continue
                 }
-                measureOne(track.id, file)
                 batchCompleted++
                 onTrackProcessed()
             }
@@ -111,6 +117,13 @@ open class LoudnessBackfillWorker @AssistedInject constructor(
         )
         Log.i(TAG, "LoudnessBackfill complete: processed $batchCompleted, skipped $skipped unmeasurable")
         return Result.success()
+    }
+
+    /** [use]s the song at [path]: the file itself, or a copy of one in a picked folder. Null when there is none to read. */
+    private suspend fun <T : Any> withFile(path: String?, use: suspend (File) -> T): T? = when {
+        path == null -> null
+        PickedFolderFiles.isIn(path) -> pickedFolder.withCopy(path, use)
+        else -> File(path).takeIf { it.exists() }?.let { use(it) }
     }
 
     /** Measures one file and writes the result, or the failed stamp, back. */

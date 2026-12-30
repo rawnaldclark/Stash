@@ -2,12 +2,14 @@ package com.stash.core.data.audio
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /**
@@ -64,7 +66,15 @@ class LoudnessProgressStore @Inject constructor(
         }
     }
 
+    /** Runs [forget] the first time it is asked, ever: the songs in a picked folder get their one new try. */
+    suspend fun oncePickedFolder(forget: suspend () -> Unit) {
+        if (dataStore.data.first()[KEY_PICKED_FOLDER] == true) return
+        forget()
+        dataStore.edit { it[KEY_PICKED_FOLDER] = true }
+    }
+
     private companion object {
+        val KEY_PICKED_FOLDER = booleanPreferencesKey("loudness_backfill_picked_folder")
         val KEY_REMAINING = intPreferencesKey("loudness_backfill_remaining")
         val KEY_TOTAL = intPreferencesKey("loudness_backfill_total")
         val KEY_LAST = longPreferencesKey("loudness_backfill_last_completed_at")
