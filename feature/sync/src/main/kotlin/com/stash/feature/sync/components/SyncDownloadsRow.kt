@@ -14,7 +14,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,16 +61,11 @@ internal fun SyncDownloadsRow(
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = stringResource(R.string.sync_downloads_row),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+            TitleAndTrailing(
+                title = stringResource(R.string.sync_downloads_row),
+                trailing = trailing,
                 modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = trailing,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (summary.hold == SyncViewModel.DownloadsHold.STORAGE_FULL ||
+                trailingColor = if (summary.hold == SyncViewModel.DownloadsHold.STORAGE_FULL ||
                     (summary.failed > 0 && summary.downloading == 0)
                 ) {
                     MaterialTheme.colorScheme.error

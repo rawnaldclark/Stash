@@ -7,9 +7,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -939,16 +941,17 @@ private fun AccountCards(
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         cards.chunked(2).forEach { line ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Both as tall as the taller one: large text can take one card's name to a second line.
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 line.forEach { card ->
                     androidx.compose.runtime.key(card.key) {
-                        AccountCardFor(card, Modifier.weight(1f))
+                        AccountCardFor(card, Modifier.weight(1f).fillMaxHeight())
                     }
                 }
                 if (line.size == 1) {
                     if (cards.size == 1) {
                         // One account connected: the other half offers the second.
-                        AddAccountTile(missingSpotify = !uiState.spotifyConnected, onClick = onAddAccount, modifier = Modifier.weight(1f))
+                        AddAccountTile(missingSpotify = !uiState.spotifyConnected, onClick = onAddAccount, modifier = Modifier.weight(1f).fillMaxHeight())
                     } else {
                         Spacer(Modifier.weight(1f))
                     }

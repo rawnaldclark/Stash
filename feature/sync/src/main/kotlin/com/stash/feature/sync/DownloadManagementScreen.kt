@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.data.sync.QueueRunState
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.streaming.StreamingModeChip
 import com.stash.core.ui.components.streaming.StreamingModeSheet
 import com.stash.core.ui.theme.StashTheme
@@ -365,7 +366,7 @@ private fun ClearButton(label: String, onClick: () -> Unit, confirm: String? = n
         androidx.compose.material3.TextButton(onClick = { if (confirm == null) onClick() else asking = true }) { Text(label) }
     }
     if (asking && confirm != null) {
-        androidx.compose.material3.AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { asking = false },
             title = { Text(stringResource(R.string.sync_downloads_clear_confirm_title, label)) },
             text = { Text(confirm) },

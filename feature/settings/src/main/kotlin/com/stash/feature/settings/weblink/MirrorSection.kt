@@ -1,5 +1,6 @@
 package com.stash.feature.settings.weblink
 
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.clickable
@@ -385,7 +386,7 @@ private fun FirstMergeDialog(q: LikesQuestion, onAnswer: (FirstMergeChoice) -> U
     // the browser's extras there.
     val removesHere = (q.here - q.both - q.externalHere).coerceAtLeast(0)
     val removesThere = q.there - q.both
-    AlertDialog(
+    StashAlertDialog(
         onDismissRequest = {},
         containerColor = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.large,

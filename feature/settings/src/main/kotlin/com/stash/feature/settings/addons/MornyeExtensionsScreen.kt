@@ -53,6 +53,7 @@ import com.stash.core.mornye.MornyeAccess
 import com.stash.core.mornye.MornyeCatalogueEntry
 import com.stash.core.mornye.MornyeExtension
 import com.stash.core.mornye.MornyeRepository
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.StashSwitch
 import com.stash.feature.settings.R
 import com.stash.feature.settings.components.SettingsGroupCard
@@ -325,7 +326,7 @@ internal fun MornyeExtensionsContent(
 
     val toRemove = removing?.let { key -> ui.installed.firstOrNull { it.key == key } }
     if (toRemove != null) {
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { removing = null },
             title = { Text(stringResource(R.string.settings_mornye_remove_title, extensionName(toRemove))) },
             text = { Text(stringResource(R.string.settings_mornye_remove_body)) },

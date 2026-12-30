@@ -1,6 +1,7 @@
 package com.stash.feature.library
 
 import android.net.Uri
+import com.stash.core.ui.components.StashAlertDialog
 import kotlin.math.absoluteValue
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -491,7 +492,7 @@ fun LibraryScreen(
             .filter { it.id in selection.selectedIds }
         val n = batchTracks.size
         var alsoBlacklist by remember(showBatchDelete) { mutableStateOf(false) }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { showBatchDelete = false },
             title = { Text("Delete $n song${if (n != 1) "s" else ""}?") },
             text = {
@@ -556,7 +557,7 @@ fun LibraryScreen(
                 android.os.StatFs(context.filesDir.path).availableBytes
             }.getOrDefault(Long.MAX_VALUE)
         }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { showFlacConfirm = false },
             title = { Text("Upgrade to FLAC?") },
             text = {
@@ -1307,7 +1308,7 @@ private fun LikedTab(
     // ── Delete confirmation dialog ──────────────────────────────────────
     trackToDelete?.let { track ->
         var alsoBlacklist by remember(track.id) { mutableStateOf(false) }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { trackToDelete = null },
             title = { Text("Delete “${track.title}”?") },
             text = {
@@ -1930,7 +1931,7 @@ private fun PlaylistsGrid(
     playlistToRemove?.let { playlist ->
         // A Stash account's space: removing it here removes it on every device (sync-v1 §11.6), said before anything goes.
         val allDevices = remember(playlist.id) { deleteGoesEverywhere(playlist.id) }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { playlistToRemove = null },
             title = { Text("Remove “${playlist.name}”?") },
             text = {
@@ -1974,7 +1975,7 @@ private fun PlaylistsGrid(
         // A Stash account's space: there is no "only here" (sync-v1 §11.6). No choice, one line, and it goes everywhere.
         val allDevices = remember(playlist.id) { deleteGoesEverywhere(playlist.id) }
         var everywhere by remember(playlist.id) { mutableStateOf(allDevices) }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { playlistToDelete = null },
             title = { Text("Delete “${playlist.name}”?") },
             text = {
@@ -2269,7 +2270,7 @@ private fun TracksTab(
     // ── Delete confirmation dialog ──────────────────────────────────────
     trackToDelete?.let { track ->
         var alsoBlacklist by remember(track.id) { mutableStateOf(false) }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { trackToDelete = null },
             title = { Text("Delete “${track.title}”?") },
             text = {
@@ -2552,7 +2553,7 @@ private fun ArtistsGrid(
 
     // Delete artist confirmation
     artistToDelete?.let { artist ->
-        androidx.compose.material3.AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { artistToDelete = null },
             title = { Text("Delete all by ${artist.name}?") },
             // downloadedCount, not trackCount: the card counts every song its page lists, but
@@ -2789,7 +2790,7 @@ private fun AlbumsGrid(
     }
 
     albumToRemove?.let { album ->
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { albumToRemove = null },
             title = { Text("Remove “${album.name}”?") },
             text = { Text("The album leaves your library. Its songs stay, and downloaded ones stay on your phone.") },

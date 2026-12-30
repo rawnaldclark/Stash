@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import com.stash.core.data.backcover.BackCoverAlbum
 import com.stash.core.data.prefs.NowPlayingAction
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.feature.nowplaying.ui.CompactCover
 import com.stash.feature.nowplaying.ui.LyricsMenuButton
 import com.stash.feature.nowplaying.ui.LyricsModeHeader
@@ -968,7 +969,7 @@ fun NowPlayingScreen(
     // the file, delete + permanently block.
     val pendingBlock = pendingWrongMatchDelete
     if (pendingBlock != null && track != null) {
-        androidx.compose.material3.AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { pendingWrongMatchDelete = null },
             title = {
                 androidx.compose.material3.Text(
@@ -1008,7 +1009,7 @@ fun NowPlayingScreen(
         )
     }
     if (showWrongMatchDialog && track != null) {
-        androidx.compose.material3.AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { showWrongMatchDialog = false },
             title = {
                 androidx.compose.material3.Text(

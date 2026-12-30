@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.zIndex
+import com.stash.core.ui.components.StashAlertDialog
 import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
@@ -846,7 +847,7 @@ fun PlaylistDetailScreen(
     trackToDelete?.let { track ->
         val isDownloadsMix = state.playlist?.type == PlaylistType.DOWNLOADS_MIX
         var alsoBlacklist by remember(track.id) { mutableStateOf(false) }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { trackToDelete = null },
             title = {
                 Text(
@@ -916,7 +917,7 @@ fun PlaylistDetailScreen(
         val batchTracks = state.tracks.filter { it.id in selection.selectedIds }
         val n = batchTracks.size
         var alsoBlacklist by remember(showBatchDelete) { mutableStateOf(false) }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { showBatchDelete = false },
             title = {
                 Text(

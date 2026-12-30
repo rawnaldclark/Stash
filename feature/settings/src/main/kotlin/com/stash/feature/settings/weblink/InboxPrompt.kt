@@ -14,6 +14,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.res.stringResource
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.feature.settings.R
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -162,7 +163,7 @@ fun InboxPrompt(viewModel: InboxViewModel = hiltViewModel()) {
 /** "Chrome on Windows sent you 3 playlists and 40 likes." [Add to my library] [Choose…] [Not now] [Discard]. */
 @Composable
 fun SendDialog(send: IncomingSend, onAdd: () -> Unit, onChoose: () -> Unit, onLater: () -> Unit, onDiscard: () -> Unit) {
-    AlertDialog(
+    StashAlertDialog(
         onDismissRequest = onLater,
         containerColor = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.large,

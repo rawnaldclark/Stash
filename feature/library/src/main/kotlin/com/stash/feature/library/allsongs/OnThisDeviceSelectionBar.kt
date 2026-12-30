@@ -6,7 +6,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.common.extensions.pluralize
 import com.stash.core.ui.components.ListenTogetherRole
 import com.stash.core.ui.components.LocalListenTogetherRole
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.selection.SelectionAction
 import com.stash.core.ui.selection.SelectionScaffoldOverlay
 import com.stash.core.ui.selection.SelectionState
@@ -75,7 +75,7 @@ fun BoxScope.OnThisDeviceSelectionBar(
 
     if (confirmDelete) {
         val doomed = selected
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete ${pluralize(doomed.size, "song")}?") },
             text = { Text("The files are deleted from your phone. This can't be undone.") },
