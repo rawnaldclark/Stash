@@ -1,3 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <plurals name="home_songs_count">
+        <item quantity="one">%d titres</item>
+        <item quantity="many">%d titres</item>
+        <item quantity="other">%d titres</item>
+    </plurals>
+    <string name="home_section_mood_decades">Ambiances et décennies</string>
+    <string name="home_see_all">Tout afficher</string>
+    <string name="home_action_search">Rechercher</string>
+    <string name="home_action_open">Ouvrir</string>
+    <string name="home_action_refresh">Actualiser</string>
+    <string name="home_liked_songs">Titres J’aime</string>
+    <string name="home_streaming_dialog_body">La fonction « Sync » maintiendra vos playlists à jour sans enregistrer de musique sur ce téléphone ; tout est diffusé en streaming. Passez en mode « Hors ligne » à tout moment : le téléphone ne lira alors que vos titres téléchargés, et « Sync » enregistrera vos playlists et vos mix activés.</string>
+    <string name="home_back">Retour</string>
+    <string name="home_card_more">Plus d’options pour %1$s</string>
+    <string name="home_album_play">Lire</string>
+    <string name="home_album_shuffle">Lecture aléatoire</string>
+    <string name="home_album_playing_next">À écouter ensuite</string>
+    <string name="home_personalize_btn">Commencer</string>
+    <string name="home_streaming_dialog_title">En ligne</string>
+    <string name="home_cd_clear_search">Effacer la recherche</string>
+    <plurals name="home_tracks_count">
+        <item quantity="one">%d pistes</item>
+        <item quantity="many">%d pistes</item>
+        <item quantity="other">%d pistes</item>
+    </plurals>
+    <string name="home_section_your_playlists">Vos playlists</string>
+    <string name="home_section_new_releases">Nouveautés</string>
+    <string name="home_new_from_artists">Nouveautés de vos artistes</string>
+    <string name="home_section_qobuz_playlists">Playlists Qobuz</string>
+    <string name="home_section_top_albums">Meilleurs albums</string>
+    <string name="home_section_made_for_you">Pour vous</string>
 </resources>
