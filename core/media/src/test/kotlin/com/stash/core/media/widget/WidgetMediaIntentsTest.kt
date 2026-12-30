@@ -36,7 +36,7 @@ class WidgetMediaIntentsTest {
         val song = NowPlayingWidgetState("Song", "Artist", null, isPlaying = true)
         for (playing in listOf(true, false)) for (running in listOf(true, false)) {
             val buttons = WidgetControls.of(song.copy(isPlaying = playing), running)!!
-            for (transport in listOf(buttons.playPause, buttons.next)) {
+            for (transport in listOf(buttons.playPause, buttons.next!!)) {
                 val intent = WidgetMediaIntents.mediaButton(context, transport)
                 assertThat(keyOf(intent).keyCode).isEqualTo(transport.keyCode)
                 assertThat(WidgetMediaIntents.isSkipFirst(intent)).isEqualTo(transport.skipFirst)

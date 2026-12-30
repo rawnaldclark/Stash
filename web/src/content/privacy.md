@@ -34,7 +34,7 @@
 # Google's OAuth verification links to /privacy#cloud-storage. Don't rename it.
 #
 # Shown as "Last updated" on the page. Change it whenever this file changes.
-updated: 2026-12-26
+updated: 2026-12-28
 ---
 
 ## The short version
@@ -81,6 +81,11 @@ Qobuz catalog requests go straight from your phone to `www.qobuz.com`, with no a
 - **Qobuz's audio CDN** (today `streaming-qobuz-std.akamaized.net`): where the FLAC itself comes from when it comes from your Qobuz account. The address comes back with each link, so it can change. It sees your IP address and which file you're getting. Share diagnostics, when you use it, also checks that this CDN, the project's Tidal relay and its config host answer.
 - **`stash-tipjar.rawnaldclark.workers.dev/lossless.json`**: the signed config for the project's Tidal relay, and its `.sig`, fetched at every cold start and every 6 hours after by the official release build. This URL *is* in the APK; it is fetched with nothing of yours connected, like the tip jar list on the same host. A plain checkout has no config URL and skips it.
 - **JioSaavn** (`www.jiosaavn.com`, `aac.saavncdn.com`): the AAC 320 fallback when nothing lossless matched.
+
+### Live radio
+
+- **Radio Browser** (`*.api.radio-browser.info`): the directory Live radio's stations come from. Stash asks one of its servers for the popular stations when you open the Live radio page, for the genres, countries or languages when you pick one of those, and for what you type in the search there. A station's link you paste isn't sent to it, and neither are your favourite stations: they stay on your phone. Nothing about you is sent, and like any server it sees your IP address. Home's Live radio card asks it nothing, and nothing is asked in Offline mode.
+- **The live station you pick**: when you listen to one, the audio comes straight from the servers that station uses, and like any server they see your IP address and which app is asking. If you tap **Find song** there, the song title the station sent, with any change you make to it, goes to YouTube Music's search. No audio is recorded or sent.
 
 ### Lyrics
 

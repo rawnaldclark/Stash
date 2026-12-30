@@ -29,6 +29,7 @@ class NowPlayingWidgetFeedTest {
     /** A player with one current song whose fields the test changes. */
     private class SongPlayer(var title: String, var playing: Boolean = true) : SimpleBasePlayer(Looper.getMainLooper()) {
         var empty = false
+        var live = false
 
         fun change(block: SongPlayer.() -> Unit) {
             block()
@@ -37,12 +38,13 @@ class NowPlayingWidgetFeedTest {
 
         override fun getState(): State {
             val item = MediaItem.Builder()
-                .setMediaId(title)
+                .setMediaId(if (live) "broadcast:$title" else title)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(title)
                         .setArtist("Artist")
                         .setArtworkUri(Uri.parse("https://covers/$title"))
+                        .apply { if (live) setMediaType(MediaMetadata.MEDIA_TYPE_RADIO_STATION) }
                         .build(),
                 )
                 .build()
@@ -111,6 +113,20 @@ class NowPlayingWidgetFeedTest {
 
         assertThat(sink.published).containsExactly(state("One", true), state("One", false)).inOrder()
         assertThat(sink.stops).isEqualTo(0)
+    }
+
+    @Test
+    fun `a station stopped with nothing behind it is gone, not paused`() {
+        val player = SongPlayer("Coast").apply { live = true }
+        feed.follow(player)
+        settle()
+        assertThat(sink.published).containsExactly(state("Coast", true).copy(isStation = true))
+
+        player.change { empty = true }
+        settle()
+
+        assertThat(sink.published).hasSize(1)
+        assertThat(sink.stops).isEqualTo(1)
     }
 
     @Test

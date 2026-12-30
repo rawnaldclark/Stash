@@ -39,6 +39,8 @@ import com.stash.core.media.equalizer.LoudnessController
 import com.stash.core.media.equalizer.StashRenderersFactory
 import com.stash.core.media.equalizer.computeGain
 import com.stash.core.media.PlaybackResumer
+import com.stash.core.media.radio.BroadcastSessionPlayer
+import com.stash.core.media.radio.isBroadcast
 import com.stash.core.media.ResumePlayGate
 import com.stash.core.media.SleepTimerController
 import com.stash.core.media.output.toSourceFormat
@@ -253,6 +255,13 @@ class StashPlaybackService : MediaLibraryService() {
          */
         const val COMMAND_SET_SHUFFLE_ORDER = "com.stash.SET_SHUFFLE_ORDER"
         const val EXTRA_SHUFFLE_ORDER = "com.stash.extra.SHUFFLE_ORDER"
+
+        /**
+         * With [COMMAND_SET_SHUFFLE_ORDER]: true when the order is for the queue the same controller sets next. Sent before
+         * it, since setMediaItems waits for this service's async onSetMediaItems and a custom command doesn't
+         * ([ShuffleFromPlayingSong.orderNextQueue]).
+         */
+        const val EXTRA_ORDERS_NEXT_QUEUE = "com.stash.extra.ORDERS_NEXT_QUEUE"
 
         /**
          * A big queue (the repository's QueueWindow): its timeline is already in play order, shuffle
@@ -684,6 +693,7 @@ class StashPlaybackService : MediaLibraryService() {
             prefetchOrchestrator.resetSession()
             // While casting the master is stopped; castListener drives presence and the poll.
             if (isCasting) return
+            followStation()
             maybePlayInTidal()
             val master = crossfadeEngine?.masterPlayer
             updateDiscordPresence(mediaItem, master?.isPlaying == true)
@@ -758,6 +768,48 @@ class StashPlaybackService : MediaLibraryService() {
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
             keepTimelineOrder()
             crossfadeEngine?.masterPlayer?.let { shuffleFromPlayingSong.onShuffleModeChanged(it, ownOrder = keepTimelineOrderOn) }
+            updateCustomLayout()
+        }
+    }
+
+    /** What the session shows while a live station plays ([shownPlayer]); made with the first station. */
+    private var stationPlayer: BroadcastSessionPlayer? = null
+
+    /**
+     * What the session, and so the notification, the lock screen and the widget, shows of [master]: the master itself, as
+     * for every song, or a live station's name and song through [BroadcastSessionPlayer]. Only then: music never plays
+     * through that extra layer.
+     */
+    private fun shownPlayer(master: ExoPlayer): Player {
+        if (master.currentMediaItem?.isBroadcast != true) return master
+        val shown = stationPlayer ?: BroadcastSessionPlayer(master).also { stationPlayer = it }
+        shown.follow(master)
+        return shown
+    }
+
+    /** Whether the session shows the master's own queue: directly, or as a live station ([shownPlayer]). */
+    private fun showsMaster(session: MediaSession, master: ExoPlayer): Boolean =
+        session.player.let { it === master || (stationPlayer != null && it === stationPlayer) }
+
+    /**
+     * A live station came on the master, or left it: the session is pointed at what shows it. Posted, since it runs inside
+     * the master's own events, and not while a speaker or a room has the session.
+     */
+    @OptIn(UnstableApi::class)
+    private fun followStation() {
+        val live = crossfadeEngine?.masterPlayer?.currentMediaItem?.isBroadcast == true
+        if (!live && (stationPlayer == null || mediaSession?.player !== stationPlayer)) return
+        mainHandler.post {
+            val session = mediaSession ?: return@post
+            val master = crossfadeEngine?.masterPlayer ?: return@post
+            if (destroying || !showsMaster(session, master)) return@post
+            val shown = shownPlayer(master)
+            // A station trickles in for as long as it plays, so Wi-Fi mustn't doze with the screen off. A song is read ahead.
+            master.setWakeMode(if (shown === master) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK)
+            session.player = shown
+            widgetFeed?.follow(shown)
+            // Only once nothing shows it any more: letting go empties it, and that isn't the queue's news.
+            if (shown === master) stationPlayer?.rest()
             updateCustomLayout()
         }
     }
@@ -1489,8 +1541,9 @@ class StashPlaybackService : MediaLibraryService() {
         val master = crossfadeEngine?.masterPlayer
         master?.removeListener(browserQueueListener)
         if (master != null) {
-            mediaSession?.player = master
-            widgetFeed?.follow(master)
+            val shown = shownPlayer(master)
+            mediaSession?.player = shown
+            widgetFeed?.follow(shown)
             playingAsKeeper.onMaster(master)
             if (handoff.mediaItemIndex in 0 until master.mediaItemCount) {
                 master.seekTo(handoff.mediaItemIndex, handoff.positionMs)
@@ -2857,7 +2910,8 @@ class StashPlaybackService : MediaLibraryService() {
                 m.setPlaybackSpeed(1f)
                 // A listener waits for the room's first load: never show the user's own song meanwhile.
                 // The session has already saved its position, and saves are gated while active.
-                if (!isHost) { m.stop(); m.clearMediaItems() }
+                // A live station isn't a song a host can bring along either: it ends here.
+                if (!isHost || m.currentMediaItem?.isBroadcast == true) { m.stop(); m.clearMediaItems() }
                 togetherListener = object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         when (playbackState) {
@@ -3612,7 +3666,8 @@ class StashPlaybackService : MediaLibraryService() {
             val master = crossfadeEngine?.masterPlayer ?: return null
             val player = session.player
             val casting = castPlayer?.takeIf { it.isAttached }
-            return master.takeIf { player === master || (casting != null && player === casting) }
+            // Music put back after a live station is set just before the session is pointed at the master again.
+            return master.takeIf { showsMaster(session, master) || (casting != null && player === casting) }
         }
 
         /** [COMMAND_PLAY_NEXT_SHUFFLED]: an error result whenever nothing was inserted. */
@@ -3658,11 +3713,11 @@ class StashPlaybackService : MediaLibraryService() {
                 )
                 COMMAND_SET_SHUFFLE_ORDER -> {
                     // Only on the master ExoPlayer holding the queue (not Listen Together's), and only a permutation of its timeline.
-                    val order = args.getIntArray(EXTRA_SHUFFLE_ORDER)
+                    val order = args.getIntArray(EXTRA_SHUFFLE_ORDER)?.takeIf { it.sorted() == it.indices.toList() }
                     val master = queuePlayer(session)
-                    if (order != null && master != null &&
-                        order.size == master.mediaItemCount && order.sorted() == order.indices.toList()
-                    ) {
+                    if (order != null && args.getBoolean(EXTRA_ORDERS_NEXT_QUEUE)) {
+                        shuffleFromPlayingSong.orderNextQueue(order)
+                    } else if (order != null && master != null && order.size == master.mediaItemCount) {
                         master.setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(order, android.os.SystemClock.elapsedRealtime()))
                     } else {
                         android.util.Log.w("StashPlayback", "shuffle order refused (${order?.size} for ${master?.mediaItemCount})")

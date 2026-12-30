@@ -1,6 +1,7 @@
 package com.stash.core.media.widget
 
 import androidx.media3.common.Player
+import com.stash.core.media.radio.isBroadcast
 import kotlinx.serialization.Serializable
 
 /**
@@ -25,6 +26,8 @@ data class NowPlayingWidgetState(
      * the service runs: see [WidgetControls.of].
      */
     val isPlaying: Boolean,
+    /** True for a live station: nothing comes after it, so there is no Next, and a stopped player can't resume it. */
+    val isStation: Boolean = false,
 )
 
 /**
@@ -40,6 +43,7 @@ data class WidgetPlayerSnapshot(
     val playWhenReady: Boolean,
     /** One of Player.STATE_IDLE, STATE_BUFFERING, STATE_READY, STATE_ENDED. */
     val playbackState: Int,
+    val isStation: Boolean = false,
 )
 
 /** Playback state → widget state. Pure; see [NowPlayingWidgetMapperTest]. */
@@ -65,6 +69,7 @@ object NowPlayingWidgetMapper {
             isPlaying = snapshot.playWhenReady &&
                 snapshot.playbackState != Player.STATE_IDLE &&
                 snapshot.playbackState != Player.STATE_ENDED,
+            isStation = snapshot.isStation,
         )
     }
 }
@@ -84,5 +89,6 @@ fun Player.widgetSnapshot(): WidgetPlayerSnapshot {
         artworkUri = (metadata.artworkUri ?: item?.mediaMetadata?.artworkUri)?.toString(),
         playWhenReady = playWhenReady,
         playbackState = playbackState,
+        isStation = item?.isBroadcast == true,
     )
 }

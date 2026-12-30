@@ -654,11 +654,15 @@ class TrackActionsDelegate @Inject constructor(
         }
     }
 
-    /** In a Listen Together session an add becomes a suggestion or a session-queue add, and the session confirms it. */
+    /**
+     * In a Listen Together session an add becomes a suggestion or a session-queue add, and the session confirms it. A live
+     * station refuses one, and the player says why ([PlayerRepository.stationPlays]).
+     */
     val inListenTogether: Boolean get() = listenTogether?.active?.value == true
 
     private fun confirmAdd(added: Boolean, text: String) {
-        if (added && inListenTogether) return
+        val saidElsewhere = if (added) inListenTogether else playerRepository.stationPlays
+        if (saidElsewhere) return
         _userMessages.tryEmit(if (added) text else "Couldn't add to queue")
     }
 

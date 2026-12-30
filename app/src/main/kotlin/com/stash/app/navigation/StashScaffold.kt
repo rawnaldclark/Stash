@@ -119,6 +119,8 @@ fun StashScaffold(
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
+    // The app's one player state, the mini player's.
+    val nowPlaying: com.stash.feature.nowplaying.NowPlayingViewModel = hiltViewModel()
     val currentRoute = navBackStackEntry?.destination?.route
     // The Recap story and Your record are full screen: no mini player, no tab bar, drawn under the status bar.
     // So is the account flow (sign up, sign in): the listener's covers, edge to edge.
@@ -261,7 +263,9 @@ fun StashScaffold(
         when (pendingDeepLink) {
             // The media notification (A2): open the player over whatever screen is showing.
             PlayerSheetDeepLink.TARGET -> {
-                PlayerSheetDeepLink.handle(pendingDeepLink, playerSheet)
+                // A live station has no player to open: its page.
+                if (nowPlaying.stationOn) navController.navigate(LiveRadioRoute) { launchSingleTop = true }
+                else PlayerSheetDeepLink.handle(pendingDeepLink, playerSheet)
                 onDeepLinkConsumed()
             }
             com.stash.app.MainActivity.DEEP_LINK_OPEN_UPDATE -> {
@@ -487,6 +491,7 @@ fun StashScaffold(
                             onOpenQueue = { showQueue = true },
                             onExpand = playerSheet::expand,
                             sheet = playerSheet,
+                            onOpenRadio = { navController.navigate(LiveRadioRoute) { launchSingleTop = true } },
                         )
                     }
 

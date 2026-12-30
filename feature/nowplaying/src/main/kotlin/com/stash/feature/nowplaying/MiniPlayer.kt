@@ -165,8 +165,41 @@ fun MiniPlayer(
     listen: ListenTogetherViewModel = hiltViewModel(),
     cast: com.stash.feature.nowplaying.cast.CastViewModel = hiltViewModel(),
     session: com.stash.feature.nowplaying.session.SessionRoomViewModel = hiltViewModel(),
+    onOpenRadio: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    uiState.broadcast?.let { live ->
+        Row(
+            modifier.fillMaxWidth().padding(start = MiniPlayerMargin, end = MiniPlayerMargin, bottom = MiniPlayerMargin)
+                .height(MiniHeight).clip(MiniShape).chromeGlass(MiniShape)
+                .clickable(role = Role.Button, onClick = onOpenRadio).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(com.stash.core.ui.icons.RadioSignal.Icon, null, tint = LocalAlbumChrome.current.selectedTab)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(live.nowPlaying ?: live.station, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    when {
+                        live.failed -> stringResource(R.string.live_radio_failed_short)
+                        uiState.isBuffering -> stringResource(R.string.live_radio_connecting)
+                        live.nowPlaying != null -> live.station
+                        else -> stringResource(R.string.live_radio_title)
+                    },
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!live.failed) MiniIconButton(onClick = viewModel::onPlayPauseClick) {
+                Icon(
+                    if (uiState.playWhenReady) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    stringResource(if (uiState.playWhenReady) R.string.live_radio_pause else R.string.live_radio_resume),
+                )
+            }
+            MiniIconButton(onClick = viewModel::stopBroadcast) {
+                Icon(Icons.Default.Close, stringResource(R.string.live_radio_stop))
+            }
+        }
+        return
+    }
     // Where the music plays (Remote v2 §3): a speaker or a browser shows as a line under the title; a tap opens Play on.
     val playOn by cast.playOn.collectAsStateWithLifecycle()
     var showPlayOn by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }

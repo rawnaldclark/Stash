@@ -69,6 +69,7 @@ No Stash account, no analytics, your logins stay encrypted on your phone. Free a
 ####  Finding new stuff
 - Daily Discover, Stash Mixes and radios
 - Last.fm recommendations
+- Live radio: internet stations from around the world
 - Share songs and mixes as links, follow your friends' mixes
 
 </td>

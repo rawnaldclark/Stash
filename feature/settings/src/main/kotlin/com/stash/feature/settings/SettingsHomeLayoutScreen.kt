@@ -262,6 +262,7 @@ private fun HomeSection.displayLabel(): String = when (this) {
     HomeSection.RECORD_MIXES -> stringResource(R.string.settings_home_section_record_mixes)
     HomeSection.NEW_FROM_ARTISTS -> stringResource(R.string.settings_home_section_new_from_artists)
     HomeSection.BECAUSE_YOU_LIKE -> stringResource(R.string.settings_home_section_because_you_like)
+    HomeSection.LIVE_RADIO -> stringResource(R.string.settings_home_section_live_radio)
 }
 
 /** The line under a section's name, for the sections that need one. */
@@ -274,6 +275,7 @@ private fun HomeSection.subtitle(): String? = when (this) {
     HomeSection.RECORD_MIXES -> stringResource(R.string.settings_home_section_record_mixes_desc)
     HomeSection.NEW_FROM_ARTISTS -> stringResource(R.string.settings_home_section_new_from_artists_desc)
     HomeSection.BECAUSE_YOU_LIKE -> stringResource(R.string.settings_home_section_because_you_like_desc)
+    HomeSection.LIVE_RADIO -> stringResource(R.string.settings_home_section_live_radio_desc)
     else -> null
 }
 

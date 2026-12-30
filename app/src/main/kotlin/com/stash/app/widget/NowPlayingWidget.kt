@@ -78,7 +78,8 @@ interface NowPlayingWidgetEntryPoint {
 
 /**
  * Stash's home screen widget: the song that's playing (or was last), its cover, play/pause and
- * next. One widget, two shapes picked from its real size ([SizeMode.Exact], so a resize redraws it):
+ * next (a live station has none). One widget, two shapes picked from its real size ([SizeMode.Exact],
+ * so a resize redraws it):
  *  - wide (4×1 and other short, wide sizes): a card with the rounded cover on the left, title and
  *    artist, then the play/pause disc in the album colour and Next;
  *  - square (2×2 and taller sizes): the cover full bleed, with a dark strip along the bottom holding
@@ -204,8 +205,10 @@ private fun WideCard(
         if (buttons != null) {
             Spacer(GlanceModifier.width(8.dp))
             PlayPauseButton(buttons, accents, diameter = 40.dp)
-            Spacer(GlanceModifier.width(4.dp))
-            NextButton(buttons.next, diameter = 40.dp, tint = GlanceTheme.colors.onSurface)
+            buttons.next?.let { next ->
+                Spacer(GlanceModifier.width(4.dp))
+                NextButton(next, diameter = 40.dp, tint = GlanceTheme.colors.onSurface)
+            }
         }
     }
 }
@@ -240,8 +243,10 @@ private fun SquareCard(
                     }
                     if (buttons != null) {
                         PlayPauseButton(buttons, accents, diameter = 36.dp)
-                        Spacer(GlanceModifier.width(2.dp))
-                        NextButton(buttons.next, diameter = 36.dp, tint = ColorProvider(day = OnScrim, night = OnScrim))
+                        buttons.next?.let { next ->
+                            Spacer(GlanceModifier.width(2.dp))
+                            NextButton(next, diameter = 36.dp, tint = ColorProvider(day = OnScrim, night = OnScrim))
+                        }
                     }
                 }
             }

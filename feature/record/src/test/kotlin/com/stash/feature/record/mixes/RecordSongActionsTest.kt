@@ -128,6 +128,17 @@ class RecordSongActionsTest {
         ).inOrder()
     }
 
+    @Test fun `a live station refuses an add in its own words, not a second time here`() = runTest(UnconfinedTestDispatcher()) {
+        val said = mutableListOf<SongLine>()
+        val actions = testSongActions(
+            rows = { listOf(row(7, yt = "yt7")) }, addNext = { false }, addToQueue = { false },
+            toast = { said += it }, scope = backgroundScope, stationPlays = { true },
+        )
+        actions.playNext(song)
+        actions.addToQueue(song)
+        assertThat(said).isEmpty()
+    }
+
     @Test fun `in a Listen Together session an add says nothing - the session confirms it`() = runTest(UnconfinedTestDispatcher()) {
         val said = mutableListOf<SongLine>()
         val actions = testSongActions(rows = { listOf(row(7)) }, inListenTogether = { true }, toast = { said += it }, scope = backgroundScope)

@@ -132,6 +132,9 @@ enum class TopLevelDestination(val selectedIcon: ImageVector, val unselectedIcon
  */
 @Serializable data class YourRecordRoute(val tab: String? = null)
 
+/** Live radio: internet stations, from Home's card, the mini player and the media notification while one plays. */
+@Serializable data object LiveRadioRoute
+
 /** One of Your record's history mixes ("era:1693526400000", "year:2018", "week"): a normal screen, the mini player stays. */
 @Serializable data class RecordMixRoute(val id: String)
 
