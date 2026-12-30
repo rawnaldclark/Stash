@@ -1,6 +1,15 @@
 package com.stash.feature.library
 
+import android.content.res.Resources
 import androidx.annotation.StringRes
+
+internal enum class EmptyTab {
+    SONGS,
+    LIKED_SONGS,
+    PLAYLISTS,
+    ARTISTS,
+    ALBUMS,
+}
 
 /**
  * The on-screen name of an active Songs source filter ("FLAC ×" above the list, "No FLAC
@@ -8,32 +17,45 @@ import androidx.annotation.StringRes
  *
  * @param flacRate The sample rate the FLAC filter is narrowed to, said with it ("96 kHz FLAC").
  */
-internal fun sourceFilterLabel(filter: SourceFilter, flacRate: Int? = null): String? = when (filter) {
+internal fun sourceFilterLabel(
+    filter: SourceFilter,
+    resources: Resources,
+    flacRate: Int? = null,
+): String? = when (filter) {
     SourceFilter.ALL -> null
-    SourceFilter.YOUTUBE -> "YouTube"
-    SourceFilter.SPOTIFY -> "Spotify"
+    SourceFilter.YOUTUBE -> resources.getString(R.string.library_filter_youtube)
+    SourceFilter.SPOTIFY -> resources.getString(R.string.library_filter_spotify)
     SourceFilter.FLAC -> when (flacRate) {
-        null -> "FLAC"
-        UNKNOWN_FLAC_RATE -> "unknown-rate FLAC"
-        else -> "${flacRateLabel(flacRate)} FLAC"
+        null -> resources.getString(R.string.library_filter_flac)
+        UNKNOWN_FLAC_RATE -> resources.getString(R.string.library_filter_flac_unknown)
+        else -> resources.getString(R.string.library_filter_flac_rate, flacRateLabel(flacRate))
     }
-    SourceFilter.NON_FLAC -> "Non-FLAC"
-    SourceFilter.DOWNLOADED -> "Downloaded"
+    SourceFilter.NON_FLAC -> resources.getString(R.string.library_filter_non_flac)
+    SourceFilter.DOWNLOADED -> resources.getString(R.string.library_filter_downloaded)
     // "Online" until 2026-11-01, when the mode itself took that name (Online / Offline).
-    SourceFilter.ONLINE -> "Not downloaded"
-    SourceFilter.CLOUD -> "Cloud"
+    SourceFilter.ONLINE -> resources.getString(R.string.library_filter_not_downloaded)
+    SourceFilter.CLOUD -> resources.getString(R.string.library_filter_cloud)
 }
 
 /**
  * The chip above a Songs list narrowed by [filter] ("Showing FLAC only", tap to clear); null for
  * [SourceFilter.ALL]. "Not downloaded" is a phrase, not a name, so it reads as one there.
  */
-internal fun activeFilterChipLabel(filter: SourceFilter, flacRate: Int? = null): String? = when (filter) {
-    SourceFilter.ONLINE -> "Showing songs that aren't downloaded"
+internal fun activeFilterChipLabel(
+    filter: SourceFilter,
+    resources: Resources,
+    flacRate: Int? = null,
+): String? = when (filter) {
+    SourceFilter.ONLINE -> resources.getString(R.string.library_chip_showing_not_downloaded)
     SourceFilter.FLAC ->
-        if (flacRate == UNKNOWN_FLAC_RATE) "Showing FLAC with no known sample rate"
-        else "Showing ${sourceFilterLabel(filter, flacRate)} only"
-    else -> sourceFilterLabel(filter)?.let { "Showing $it only" }
+        if (flacRate == UNKNOWN_FLAC_RATE) resources.getString(R.string.library_chip_showing_flac_unknown)
+        else resources.getString(
+            R.string.library_chip_showing_filter,
+            sourceFilterLabel(filter, resources, flacRate),
+        )
+    else -> sourceFilterLabel(filter, resources)?.let {
+        resources.getString(R.string.library_chip_showing_filter, it)
+    }
 }
 
 /**
@@ -43,26 +65,34 @@ internal fun activeFilterChipLabel(filter: SourceFilter, flacRate: Int? = null):
  *
  * Without it, a FLAC filter persisted from days ago (or a search that matched nothing) blamed
  * sync or a missing connection for an empty list the user could fix with one tap.
- *
- * @param noun What the tab lists, plural and lowercase ("songs", "artists").
  */
 internal fun noMatchMessage(
-    noun: String,
+    tab: EmptyTab,
     query: String,
+    resources: Resources,
     filter: SourceFilter = SourceFilter.ALL,
     flacRate: Int? = null,
 ): String? {
     val q = query.trim()
     // "No Not downloaded songs…" doesn't read: this filter is said as a phrase.
     if (filter == SourceFilter.ONLINE) {
-        return if (q.isNotEmpty()) "No $noun that aren't downloaded match “$q”"
-        else "No $noun in your library that aren't downloaded"
+        return if (q.isNotEmpty()) resources.getString(R.string.library_no_match_songs_online_query, q)
+        else resources.getString(R.string.library_no_match_songs_online)
     }
-    val label = sourceFilterLabel(filter, flacRate)
+    val label = sourceFilterLabel(filter, resources, flacRate)
     return when {
-        q.isNotEmpty() && label != null -> "No $label $noun match “$q”"
-        label != null -> "No $label $noun in your library"
-        q.isNotEmpty() -> "No $noun match “$q”"
+        q.isNotEmpty() && label != null -> resources.getString(R.string.library_no_match_songs_filter_query, label, q)
+        label != null -> resources.getString(R.string.library_no_match_songs_filter, label)
+        q.isNotEmpty() -> {
+            val resId = when (tab) {
+                EmptyTab.SONGS -> R.string.library_no_match_songs_query
+                EmptyTab.LIKED_SONGS -> R.string.library_no_match_liked_songs_query
+                EmptyTab.PLAYLISTS -> R.string.library_no_match_playlists_query
+                EmptyTab.ARTISTS -> R.string.library_no_match_artists_query
+                EmptyTab.ALBUMS -> R.string.library_no_match_albums_query
+            }
+            resources.getString(resId, q)
+        }
         else -> null
     }
 }
@@ -102,9 +132,6 @@ internal fun emptyLibraryPrompt(anyServiceConnected: Boolean): EmptyLibraryPromp
  * 2026-11-02), so it says how one gets there. In Download mode (fully offline) an album is listed
  * once all its songs are on the phone, which is the likelier reason it's empty there.
  */
-internal fun albumsEmptyMessage(downloadMode: Boolean): String =
-    if (downloadMode) {
-        "Albums show here once every song is on your phone. Save an album and download it, or switch to Online to see them all."
-    } else {
-        "Albums you save show here, every song in order. Tap Save on any album, or sync your saved albums from YouTube Music."
-    }
+@StringRes
+internal fun albumsEmptyMessage(downloadMode: Boolean): Int =
+    if (downloadMode) R.string.library_albums_empty_download_mode else R.string.library_albums_empty

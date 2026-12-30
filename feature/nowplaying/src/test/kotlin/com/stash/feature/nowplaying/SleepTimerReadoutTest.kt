@@ -1,15 +1,24 @@
 package com.stash.feature.nowplaying
 
+import android.content.res.Resources
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /**
  * The sleep timer's live readout: the caption under the moon, the sheet's clock, what TalkBack
  * says, and when each next changes (so the screen wakes once a minute, then once a second in the
  * final minute, and never between).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class SleepTimerReadoutTest {
+
+    private val resources: Resources by lazy { RuntimeEnvironment.getApplication().resources }
 
     private fun min(m: Long) = m * 60_000L
     private fun sec(s: Long) = s * 1_000L
@@ -41,14 +50,14 @@ class SleepTimerReadoutTest {
     }
 
     @Test fun `TalkBack hears words, not a time of day`() {
-        assertEquals("23 minutes", sleepTimerSpoken(min(22) + sec(1)))
-        assertEquals("1 hour 5 minutes", sleepTimerSpoken(min(65)))
-        assertEquals("2 hours", sleepTimerSpoken(min(120)))
-        assertEquals("45 seconds", sleepTimerSpoken(sec(45)))
-        assertEquals("1 minute", sleepTimerSpoken(min(1), withSeconds = true))
-        assertEquals("22 minutes 41 seconds", sleepTimerSpoken(min(22) + sec(41), withSeconds = true))
-        assertEquals("1 hour 1 second", sleepTimerSpoken(min(60) + sec(1), withSeconds = true))
-        assertEquals("0 seconds", sleepTimerSpoken(0, withSeconds = true))
+        assertEquals("23 minutes", sleepTimerSpoken(min(22) + sec(1), resources = resources))
+        assertEquals("1 hour 5 minutes", sleepTimerSpoken(min(65), resources = resources))
+        assertEquals("2 hours", sleepTimerSpoken(min(120), resources = resources))
+        assertEquals("45 seconds", sleepTimerSpoken(sec(45), resources = resources))
+        assertEquals("1 minute", sleepTimerSpoken(min(1), withSeconds = true, resources = resources))
+        assertEquals("22 minutes 41 seconds", sleepTimerSpoken(min(22) + sec(41), withSeconds = true, resources = resources))
+        assertEquals("1 hour 1 second", sleepTimerSpoken(min(60) + sec(1), withSeconds = true, resources = resources))
+        assertEquals("0 seconds", sleepTimerSpoken(0, withSeconds = true, resources = resources))
     }
 
     @Test fun `the caption wakes at the next minute boundary, then every second in the final minute`() {

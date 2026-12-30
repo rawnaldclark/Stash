@@ -25,9 +25,15 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class AllSongsViewModelDeleteTest {
     @get:Rule val tmp = TemporaryFolder()
     private val dispatcher = UnconfinedTestDispatcher()
@@ -49,7 +55,7 @@ class AllSongsViewModelDeleteTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private fun viewModel() = AllSongsViewModel(
-        context = mockk<Context>(relaxed = true),
+        context = RuntimeEnvironment.getApplication(),
         dao = dao,
         scanner = scanner,
         player = player,

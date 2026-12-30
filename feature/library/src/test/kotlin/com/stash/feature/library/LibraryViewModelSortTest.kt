@@ -40,6 +40,10 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
@@ -55,6 +59,8 @@ import org.mockito.kotlin.verify
  * its list alone. The orders' own rules: [LibrarySortingTest].
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class LibraryViewModelSortTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -393,6 +399,7 @@ class LibraryViewModelSortTest {
             libraryDeepLinkController = com.stash.core.data.navigation.LibraryDeepLinkController(),
             artistImageDao = mock { on { observeAll() } doReturn flowOf(emptyList()) },
             sharedMixRepository = mock { on { observeActiveFollowedIds() }.thenReturn(flowOf(emptyList())) },
+            context = RuntimeEnvironment.getApplication(),
             artistGenreRepository = genres,
         )
     }

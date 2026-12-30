@@ -1,6 +1,7 @@
 package com.stash.feature.nowplaying
 
 import android.content.Context
+import android.content.res.Resources
 import app.cash.turbine.test
 import com.stash.core.data.prefs.NowPlayingAction
 import com.stash.core.data.prefs.NowPlayingPreference
@@ -27,10 +28,18 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /** The ⋮ menu's pins and the lyrics mode switch, as the ViewModel holds them. */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class NowPlayingPinsViewModelTest {
+
+    private val resources: Resources by lazy { RuntimeEnvironment.getApplication().resources }
 
     private val dispatcher = UnconfinedTestDispatcher()
 
@@ -82,10 +91,10 @@ class NowPlayingPinsViewModelTest {
     }
 
     @Test fun `every title button has an editor name, and the actions' names are the editor's own`() {
-        TitleButton.entries.forEach { assertTrue(titleChoiceLabel(it).isNotBlank()) }
-        assertEquals("Sleep timer", titleChoiceLabel(TitleButton.SLEEP_TIMER))
-        assertEquals("Nothing", titleChoiceLabel(TitleButton.NONE))
-        assertEquals(editorLabel(NowPlayingAction.LYRICS), titleChoiceLabel(TitleButton.LYRICS))
+        TitleButton.entries.forEach { assertTrue(titleChoiceLabel(it, resources).isNotBlank()) }
+        assertEquals("Sleep timer", titleChoiceLabel(TitleButton.SLEEP_TIMER, resources))
+        assertEquals("Nothing", titleChoiceLabel(TitleButton.NONE, resources))
+        assertEquals(editorLabel(NowPlayingAction.LYRICS, resources), titleChoiceLabel(TitleButton.LYRICS, resources))
     }
 
     @Test fun `a toggle goes to the preference's atomic edit, one call per tap`() = runTest(dispatcher) {
