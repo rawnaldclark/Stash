@@ -80,6 +80,9 @@ private const val COMMUNITY_KEY_FILE = "community_preference.preferences_pb"
  * for their covers. That all but the first are bound
  * to their library ([LibraryBoundStore]) doesn't help here: a restore of the settings alone keeps the library, so none is counted.
  *
+ * `auto_backup`, the automatic backups' folder and the files they saved: Android lets only the install that was given the
+ * folder write to it, so on another phone they would be on and save nothing.
+ *
  * And every other file that holds a sign-in: `qbdlx_creds` (the Qobuz token, its app secret and
  * the account's email, which sat in a backup in plain text), `auth_tokens` (the Spotify,
  * YouTube, SoundCloud and Discord sign-ins, sealed with this phone's Keystore), `lastfm_session`
@@ -105,6 +108,7 @@ private val NEVER_BACKED_UP = listOf(
     "like_mirror.preferences_pb",
     "playback_state.preferences_pb",
     "art_backfill_schedule.preferences_pb",
+    "auto_backup.preferences_pb",
 )
 
 /** The same list, for the test that keeps `data_extraction_rules.xml` in step with it. */
