@@ -19,6 +19,10 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
@@ -41,6 +45,8 @@ import org.mockito.kotlin.mock
  * behind `flowOn`/`stateIn` can have run yet.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class LibrarySearchFieldQueryTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -109,6 +115,7 @@ class LibrarySearchFieldQueryTest {
             libraryDeepLinkController = com.stash.core.data.navigation.LibraryDeepLinkController(),
             artistImageDao = mock { on { observeAll() } doReturn flowOf(emptyList()) },
             sharedMixRepository = org.mockito.kotlin.mock { on { observeActiveFollowedIds() }.thenReturn(kotlinx.coroutines.flow.flowOf(emptyList())) },
+            context = RuntimeEnvironment.getApplication(),
         )
     }
 }

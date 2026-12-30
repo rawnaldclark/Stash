@@ -1,6 +1,7 @@
 package com.stash.feature.nowplaying
 
 import android.content.Context
+import android.content.res.Resources
 import com.stash.core.data.lossless.LosslessUpgrader
 import com.stash.core.data.repository.DownloadRequestResult
 import com.stash.core.data.repository.MusicRepository
@@ -33,9 +34,17 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /** The download status a queue row reports maps to what the ring and the message do. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class DownloadWatchTest {
+
+    private val resources: Resources by lazy { RuntimeEnvironment.getApplication().resources }
 
     @Test fun `waiting and downloading keep the ring turning`() {
         assertEquals(DownloadWatch.RUNNING, downloadWatchOf(DownloadStatus.PENDING))
@@ -51,20 +60,20 @@ class DownloadWatchTest {
     }
 
     @Test fun `only a download that stopped without its file says so`() {
-        assertEquals("Couldn't download 'Song'.", downloadWatchMessage(DownloadWatch.FAILED, "Song"))
-        assertEquals("Waiting for a lossless copy of 'Song'.", downloadWatchMessage(DownloadWatch.WAITING_FOR_LOSSLESS, "Song"))
-        assertEquals("Download of 'Song' cancelled.", downloadWatchMessage(DownloadWatch.CANCELLED, "Song"))
-        assertNull(downloadWatchMessage(DownloadWatch.DONE, "Song"))
-        assertNull(downloadWatchMessage(DownloadWatch.GONE, "Song"))
-        assertNull(downloadWatchMessage(DownloadWatch.RUNNING, "Song"))
+        assertEquals("Couldn't download 'Song'.", downloadWatchMessage(DownloadWatch.FAILED, "Song", resources))
+        assertEquals("Waiting for a lossless copy of 'Song'.", downloadWatchMessage(DownloadWatch.WAITING_FOR_LOSSLESS, "Song", resources))
+        assertEquals("Download of 'Song' cancelled.", downloadWatchMessage(DownloadWatch.CANCELLED, "Song", resources))
+        assertNull(downloadWatchMessage(DownloadWatch.DONE, "Song", resources))
+        assertNull(downloadWatchMessage(DownloadWatch.GONE, "Song", resources))
+        assertNull(downloadWatchMessage(DownloadWatch.RUNNING, "Song", resources))
     }
 
     @Test fun `a waiting download says why, from its row's reason`() {
         val waiting = DownloadWatch.WAITING_FOR_LOSSLESS
-        assertEquals("'Song' isn't available as AAC yet.", downloadWatchMessage(waiting, "Song", com.stash.core.model.DownloadWaitReason.AAC))
-        assertEquals("'Song' is waiting for the daily reset.", downloadWatchMessage(waiting, "Song", com.stash.core.model.DownloadWaitReason.RESET))
-        assertEquals("Tidal is busy. Trying 'Song' again shortly.", downloadWatchMessage(waiting, "Song", com.stash.core.model.DownloadWaitReason.TIDAL_BUSY))
-        assertEquals("Waiting for a lossless copy of 'Song'.", downloadWatchMessage(waiting, "Song", null))
+        assertEquals("'Song' isn't available as AAC yet.", downloadWatchMessage(waiting, "Song", resources, com.stash.core.model.DownloadWaitReason.AAC))
+        assertEquals("'Song' is waiting for the daily reset.", downloadWatchMessage(waiting, "Song", resources, com.stash.core.model.DownloadWaitReason.RESET))
+        assertEquals("Tidal is busy. Trying 'Song' again shortly.", downloadWatchMessage(waiting, "Song", resources, com.stash.core.model.DownloadWaitReason.TIDAL_BUSY))
+        assertEquals("Waiting for a lossless copy of 'Song'.", downloadWatchMessage(waiting, "Song", resources, null))
     }
 }
 
@@ -73,6 +82,8 @@ class DownloadWatchTest {
  * and says why, instead of turning for the watchdog's full three minutes and going quiet.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class NowPlayingDownloadRingTest {
 
     private val dispatcher = UnconfinedTestDispatcher()
@@ -108,7 +119,7 @@ class NowPlayingDownloadRingTest {
         lyricsPreference = mockk(relaxed = true),
         nowPlayingPreference = mockk(relaxed = true),
         lyricsSidecarWriter = mockk(relaxed = true),
-        appContext = mockk<Context>(relaxed = true),
+        appContext = RuntimeEnvironment.getApplication(),
         sleepTimerController = mockk(relaxed = true),
         ytMusicApiClient = mockk(relaxed = true),
     )

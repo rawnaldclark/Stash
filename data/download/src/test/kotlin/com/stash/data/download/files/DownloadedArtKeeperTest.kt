@@ -683,6 +683,15 @@ class DownloadedArtKeeperTest {
         assertThat(fresh.exists()).isTrue()
     }
 
+    @Test fun `the first cover of a song the listener gave another is kept, to be put back`() = runTest {
+        val first = File(store.save(pic("first", 1200))!!)
+        first.setLastModified(System.currentTimeMillis() - 2 * 60 * 60 * 1000L)
+
+        DownloadedArtKeeper(trackDao, store, sources, cacheDir, keptToo = { setOf(first.path) }).runPass()
+
+        assertThat(first.exists()).isTrue()
+    }
+
     // ---- when it runs ----
 
     @OptIn(ExperimentalCoroutinesApi::class)

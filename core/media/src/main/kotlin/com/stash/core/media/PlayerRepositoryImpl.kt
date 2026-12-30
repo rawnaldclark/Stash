@@ -2911,6 +2911,28 @@ class PlayerRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun showEdited(trackId: Long, words: Boolean, cover: Boolean) {
+        val row = trackDao.getById(trackId)?.toDomain() ?: return
+        val art = row.albumArtPath ?: row.albumArtUrl
+        withContext(Dispatchers.Main.immediate) {
+            currentQueueTracks = currentQueueTracks.map {
+                if (it.id != row.id) it
+                else it.copy(title = row.title, artist = row.artist, album = row.album, albumArtist = row.albumArtist, albumArtUrl = row.albumArtUrl, albumArtPath = row.albumArtPath)
+            }
+            // Nothing is started for it: with no player there is nothing to show.
+            val controller = controllerDeferred?.takeIf { it.isConnected } ?: return@withContext
+            for (i in 0 until controller.mediaItemCount) {
+                val item = controller.getMediaItemAt(i)
+                // Metadata only, as in [learnArtwork]: the playing song goes on.
+                if (item.queueTrackId() == row.id) {
+                    replaceMediaItemKeepingShuffle(controller, i, PlayingAs.edited(item, row.title, row.artist, row.album, art, words, cover))
+                }
+            }
+            timelineDirty = true
+            updateState(controller)
+        }
+    }
+
     /** replaceMediaItem, but under shuffle the play order is put back exactly as it was. */
     private fun replaceMediaItemKeepingShuffle(controller: MediaController, index: Int, replacement: MediaItem) {
         // A rebuilt item (a stream placeholder for a vanished download) keeps its Play next tag,

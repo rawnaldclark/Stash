@@ -32,6 +32,7 @@ import com.stash.core.data.db.dao.DownloadQueueDao
 import com.stash.core.data.db.dao.SyncHistoryDao
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.DownloadQueueEntity
+import com.stash.core.data.library.FirstNames
 import com.stash.core.data.library.LibraryReconciliationUseCase
 import com.stash.core.data.mapper.toDomain
 import com.stash.core.data.sync.ClaimedQueueRow
@@ -855,8 +856,8 @@ class TrackDownloadWorker @AssistedInject constructor(
                             // sees it. If it's blocked, drop the queue entry
                             // and skip — never download a blocked identity.
                             if (blocklistGuard.isBlocked(
-                                    artist = trackEntity.artist,
-                                    title = trackEntity.title,
+                                    artist = FirstNames.artistOf(trackEntity),
+                                    title = FirstNames.titleOf(trackEntity),
                                     spotifyUri = trackEntity.spotifyUri,
                                     youtubeId = trackEntity.youtubeId,
                                 )) {

@@ -23,8 +23,14 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class SharedMixViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val repo = mockk<SharedMixRepository>(relaxed = true)
@@ -33,7 +39,7 @@ class SharedMixViewModelTest {
 
     @Before fun setUp() { Dispatchers.setMain(dispatcher) }
     @After fun tearDown() { Dispatchers.resetMain() }
-    private fun vm() = SharedMixViewModel(SavedStateHandle(mapOf("shareId" to "Kx7Qa2pL")), repo, player)
+    private fun vm() = SharedMixViewModel(SavedStateHandle(mapOf("shareId" to "Kx7Qa2pL")), repo, player, RuntimeEnvironment.getApplication())
 
     @Test fun `loads the doc and knows when it's already followed`() = runTest(dispatcher) {
         coEvery { repo.fetch("Kx7Qa2pL") } returns ShareResult.Ok(doc)

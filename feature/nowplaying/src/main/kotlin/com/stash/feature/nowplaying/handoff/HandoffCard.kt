@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying.handoff
 
 import android.os.SystemClock
+import androidx.compose.ui.res.stringResource
+import com.stash.feature.nowplaying.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -94,7 +96,7 @@ fun HandoffCard(modifier: Modifier = Modifier, viewModel: HandoffViewModel = hil
                 ) {
                     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                     IconButton(onClick = viewModel::noteShown) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = StashTheme.extendedColors.textTertiary, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.handoff_close), tint = StashTheme.extendedColors.textTertiary, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -142,13 +144,14 @@ private fun OfferCard(offer: HandoffOffer, onContinue: () -> Unit, onDismiss: ()
     }
     val position = offer.positionAt(elapsed)
     val extended = StashTheme.extendedColors
+    val cardDesc = stringResource(R.string.handoff_cd_continue_from, offer.song.title, offer.deviceName)
     CardSurface {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onContinue)
                 .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp)
-                .semantics { contentDescription = "Continue ${offer.song.title} from ${offer.deviceName}" },
+                .semantics { contentDescription = cardDesc },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -165,9 +168,10 @@ private fun OfferCard(offer: HandoffOffer, onContinue: () -> Unit, onDismiss: ()
                 Icon(Icons.Default.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(44.dp))
             }
             Column(Modifier.weight(1f)) {
+                val prefix = stringResource(if (offer.stillPlaying) R.string.handoff_playing_now_on else R.string.handoff_continue_from)
                 Text(
                     buildAnnotatedString {
-                        append(if (offer.stillPlaying) "Playing now on " else "Continue from ")
+                        append(prefix)
                         withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) { append(offer.deviceName) }
                     },
                     style = MaterialTheme.typography.labelMedium,
@@ -202,10 +206,10 @@ private fun OfferCard(offer: HandoffOffer, onContinue: () -> Unit, onDismiss: ()
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier.size(40.dp),
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = "Continue here", tint = MaterialTheme.colorScheme.onPrimary)
+                Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.handoff_cd_continue_here), tint = MaterialTheme.colorScheme.onPrimary)
             }
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = "Dismiss Continue from ${offer.deviceName}", tint = extended.textTertiary, modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.handoff_cd_dismiss, offer.deviceName), tint = extended.textTertiary, modifier = Modifier.size(20.dp))
             }
         }
     }

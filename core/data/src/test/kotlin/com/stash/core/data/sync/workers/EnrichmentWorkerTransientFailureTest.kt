@@ -15,12 +15,15 @@ import com.stash.core.data.lastfm.LastFmSession
 import com.stash.core.data.lastfm.LastFmSessionPreference
 import com.stash.core.data.lastfm.LastFmTag
 import com.stash.core.data.lastfm.LastFmTrackInfo
+import com.stash.core.data.library.SongEdit
+import com.stash.core.data.library.SongEdits
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -166,5 +169,52 @@ class EnrichmentWorkerTransientFailureTest {
         coVerify(exactly = 1) {
             trackDao.setLastfmEnrichment(trackId = 1L, mbid = "abc", userPlaycount = 3, listeners = 10L, userLoved = true)
         }
+    }
+
+    // ── A song the listener renamed ──────────────────────────────────────
+
+    /** Song 1, which the listener renamed; it came as "Starlings" by Elbow. */
+    private suspend fun renamed(): SongEdits {
+        seedTrack(1L)
+        return SongEdits(PreferenceDataStoreFactory.create { File(tmp.root, "song_edits.preferences_pb") })
+            .also { it.put(1L, SongEdit("Starlings", "Elbow", "", "")) }
+    }
+
+    @Test fun `tags - a renamed song is tagged by the names it came with`() = runTest {
+        coEvery { trackTagDao.findUntaggedDownloadedTrackIds(any()) } returns listOf(1L)
+        val edits = renamed()
+        coEvery { apiClient.getTrackTopTags("Elbow", "Starlings") } returns Result.success(listOf(LastFmTag("alternative rock", 1f)))
+
+        TagEnrichmentWorker(appContext, workerParams, trackDao, trackTagDao, apiClient, credentials, backoff, com.stash.core.data.mix.streamSwitch(), edits).doWork()
+
+        coVerify(exactly = 1) { trackTagDao.replaceForTrack(1L, match { rows -> rows.single().tag == "alternative rock" }) }
+        coVerify(exactly = 0) { apiClient.getTrackTopTags("Artist 1", any()) }
+    }
+
+    @Test fun `tags - the listener's names are asked when nobody tagged the first ones`() = runTest {
+        coEvery { trackTagDao.findUntaggedDownloadedTrackIds(any()) } returns listOf(1L)
+        val edits = renamed()
+        coEvery { apiClient.getTrackTopTags("Elbow", "Starlings") } returns Result.failure(notFound)
+        coEvery { apiClient.getArtistTopTags("Elbow") } returns Result.success(emptyList())
+        coEvery { apiClient.getTrackTopTags("Artist 1", "Song 1") } returns Result.success(listOf(LastFmTag("shoegaze", 1f)))
+
+        TagEnrichmentWorker(appContext, workerParams, trackDao, trackTagDao, apiClient, credentials, backoff, com.stash.core.data.mix.streamSwitch(), edits).doWork()
+
+        coVerify(exactly = 1) { trackTagDao.replaceForTrack(1L, match { rows -> rows.single().tag == "shoegaze" }) }
+    }
+
+    @Test fun `track info - a renamed song is asked about by the names it came with, then by the listener's`() = runTest {
+        coEvery { trackDao.findTracksNeedingLastfmEnrichment(any()) } returns listOf(1L)
+        val edits = renamed()
+        val asked = mutableListOf<String>()
+        coEvery { apiClient.getTrackInfo(any(), any(), any()) } answers {
+            asked += secondArg<String>()
+            Result.failure(notFound)
+        }
+
+        TrackInfoEnrichmentWorker(appContext, workerParams, trackDao, apiClient, credentials, sessionPreference, backoff, edits).doWork()
+
+        assertEquals(listOf("Starlings", "Song 1"), asked)
+        coVerify(exactly = 1) { trackDao.setLastfmEnrichment(trackId = 1L, mbid = "", userPlaycount = 0, listeners = null, userLoved = false) }
     }
 }

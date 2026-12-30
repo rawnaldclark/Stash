@@ -22,6 +22,8 @@ import com.stash.core.data.lastfm.LastFmApiException
 import com.stash.core.data.lastfm.LastFmCredentials
 import com.stash.core.data.lastfm.LastFmEnrichmentBackoff
 import com.stash.core.data.lastfm.LastFmTrackInfo
+import com.stash.core.data.library.SongEdit
+import com.stash.core.data.library.SongEdits
 import com.stash.core.model.MusicSource
 import com.stash.core.model.PlaylistType
 import io.mockk.coEvery
@@ -88,14 +90,14 @@ class ArtBackfillWorkerTest {
         db.close()
     }
 
-    private fun worker() = TestListenableWorkerBuilder<ArtBackfillWorker>(context)
+    private fun worker(songEdits: SongEdits? = null) = TestListenableWorkerBuilder<ArtBackfillWorker>(context)
         .setWorkerFactory(object : WorkerFactory() {
             override fun createWorker(appContext: Context, workerClassName: String, workerParameters: WorkerParameters) =
                 ArtBackfillWorker(
                     appContext, workerParameters, db.trackDao(), db.playlistDao(), api,
                     LastFmCredentials(apiKey = "k", apiSecret = "s"),
                     mockk<AudioDurationExtractor>(relaxed = true),
-                    backoff, schedule,
+                    backoff, schedule, songEdits,
                 ).also { w -> w.clock = { now } }
         })
         .build()
@@ -276,5 +278,21 @@ class ArtBackfillWorkerTest {
         } finally {
             WorkManagerTestInitHelper.closeWorkDatabase()
         }
+    }
+
+    @Test fun `a renamed song's cover is looked for by the names it came with, then by the listener's`() = runBlocking<Unit> {
+        val edits = SongEdits(PreferenceDataStoreFactory.create(scope = storeScope) { File(tmp.root, "song_edits.preferences_pb") })
+        val renamed = downloaded("Nobody Test", "Birds Test")
+        val putRight = downloaded("Billie Eilish", "Bad Guy")
+        edits.put(renamed, SongEdit("Starlings", "Elbow", "", ""))
+        edits.put(putRight, SongEdit("bad guy hq", "somechannel", "", ""))
+        answers["Elbow" to "Starlings"] = Result.success(info("https://img/starlings.png", 305_000))
+        answers["Billie Eilish" to "Bad Guy"] = Result.success(info("https://img/badguy.png", 194_000))
+
+        worker(edits).doWork()
+
+        assertThat(art(renamed)).isEqualTo("https://img/starlings.png")
+        assertThat(art(putRight)).isEqualTo("https://img/badguy.png")
+        assertThat(asked).containsExactly("Elbow" to "Starlings", "somechannel" to "bad guy hq", "Billie Eilish" to "Bad Guy")
     }
 }

@@ -65,6 +65,21 @@ class OwnFilesTest {
     }
 
     @Test
+    fun `a song the listener renamed still plays from their file, whichever name the file carries`() {
+        val renamed = song.copy(title = "Porch song", artist = "Grandpa")
+        assertThat(standIn(renamed, file())).isNull()
+        FirstNames.keep(mapOf(7L to SongEdit("Blue Bird", "The Larks", "Nests", "")))
+        try {
+            assertThat(standIn(renamed, file())).isEqualTo(file())
+            assertThat(standIn(renamed, file(title = "Blue Bird (Live)"))).isNull()
+            val theirs = file(title = "Porch song", artist = "Grandpa")
+            assertThat(standIn(renamed, theirs)).isEqualTo(theirs)
+        } finally {
+            FirstNames.keep(emptyMap())
+        }
+    }
+
+    @Test
     fun `an empty file and one that failed are not offered`() {
         assertThat(standIn(song, file(bytes = 300))).isNull()
         val flac = file(format = "flac")

@@ -30,22 +30,16 @@ internal fun TreeRef.contains(child: TreeRef): Boolean {
     return child.docId.startsWith(prefix)
 }
 
-/** Why a folder can't be added, as the message the user sees. */
-internal sealed class FolderConflict(val message: String) {
+/** Why a folder can't be added. */
+internal sealed interface FolderConflict {
     /** The tree is Stash's download folder, or inside it: those songs are the Library's already. */
-    data object DownloadFolder : FolderConflict(
-        "That's where Stash saves its downloads. Those songs are already in your Library.",
-    )
+    data object DownloadFolder : FolderConflict
 
     /** The tree is inside a folder All Songs already scans: every song in it is listed already. */
-    data class InsideAdded(val name: String) : FolderConflict(
-        "That folder is inside “$name”, which is already added.",
-    )
+    data class InsideAdded(val name: String) : FolderConflict
 
     /** The tree holds a folder All Songs already scans: its songs would be listed twice. */
-    data class ContainsAdded(val name: String) : FolderConflict(
-        "“$name” is already added and is inside that folder. Remove it first to add this one.",
-    )
+    data class ContainsAdded(val name: String) : FolderConflict
 }
 
 /**

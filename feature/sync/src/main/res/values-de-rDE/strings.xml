@@ -177,7 +177,7 @@
     </plurals>
     <string name="sync_auth_expired_spotify_body">Melde dich erneut an, damit deine Spotify-Bibliothek bei der Synchronisierung berücksichtigt wird.</string>
     <string name="sync_auth_expired_youtube_headline">YouTube-Sitzung abgelaufen</string>
-    <string name="sync_schedule_prefix">"Synchronisieren "</string>
+    <string name="sync_schedule_summary">Synchronisieren %1$s um %2$s im %3$s</string>
     <string name="sync_hero_download_off">Aus: Eingeschaltete Playlists werden stattdessen gestreamt</string>
     <string name="sync_hero_download_on">An: Eingeschaltete Playlists und Mixes werden auf diesem Handy gespeichert</string>
     <string name="sync_hero_btn_stream">Streaming-Index aktualisieren</string>
@@ -375,8 +375,6 @@
     <string name="sync_auth_expired_spotify_headline">Spotify-Sitzung abgelaufen</string>
     <string name="sync_auth_expired_youtube_body">Melde dich erneut an, damit deine YouTube-Bibliothek synchronisiert wird.</string>
     <string name="sync_auth_expired_youtube_btn">YouTube erneut anmelden</string>
-    <string name="sync_schedule_at_time">" um "</string>
-    <string name="sync_schedule_on_network">" im "</string>
     <string name="sync_schedule_daily">täglich</string>
     <string name="sync_schedule_weekdays">werktags</string>
     <string name="sync_schedule_weekends">am Wochenende</string>
