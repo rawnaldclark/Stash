@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -42,6 +41,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.StashMenuSheet
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -320,7 +320,7 @@ fun HistoryScreen(
     confirmRemoveDay?.let { day ->
         val plays = state.dayCounts[day]?.plays ?: 0
         val title = ListeningLabels.dayTitle(day, state.today)
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { confirmRemoveDay = null },
             title = { Text("Remove $title from your history?") },
             text = {

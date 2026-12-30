@@ -1,5 +1,6 @@
 package com.stash.feature.settings.weblink
 
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.activity.compose.BackHandler
@@ -884,7 +885,7 @@ private fun RenameDialog(device: LinkedDevice, onSave: (String) -> Unit, onDismi
 
 @Composable
 private fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    StashAlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.large,

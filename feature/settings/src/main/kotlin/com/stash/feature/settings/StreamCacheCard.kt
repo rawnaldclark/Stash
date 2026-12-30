@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -35,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.data.prefs.StreamCacheLimitPreference
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.feature.settings.components.SettingsGroupCard
 import com.stash.feature.settings.components.SettingsSliderRow
 import java.text.NumberFormat
@@ -156,7 +156,7 @@ fun StreamCacheCard(
     )
 
     if (confirmClear) {
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text(stringResource(R.string.settings_cache_clear_dialog_title)) },
             text = { Text(stringResource(R.string.settings_cache_clear_dialog_body)) },

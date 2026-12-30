@@ -1,5 +1,6 @@
 package com.stash.feature.community
 
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.model.community.CommunityPost
 import androidx.compose.ui.text.font.FontWeight
@@ -32,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -131,7 +131,7 @@ fun CommunityPostScreen(
     }
     // Waits for the post: after the app is restored, the saved dialog can come back before it loads.
     if (confirmTakeDown && loaded != null) {
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { confirmTakeDown = false },
             title = { Text(stringResource(R.string.community_take_down_title)) },
             text = {

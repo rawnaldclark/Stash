@@ -9,6 +9,8 @@ android {
             // Return Kotlin defaults from stubbed Android SDK methods so
             // android.util.Log calls in production code don't throw in JVM tests.
             isReturnDefaultValues = true
+            // SyncLargeTextTest composes Sync's cards and rows on Robolectric, which reads this module's strings.
+            isIncludeAndroidResources = true
         }
     }
 }
@@ -32,4 +34,10 @@ dependencies {
     testImplementation(libs.mockk)
     // SyncedAgoTest reads Android's own "3 minutes ago" words (DateUtils) under Robolectric.
     testImplementation(libs.robolectric)
+    // SyncLargeTextTest composes Sync's cards and rows, as :feature:home's HomeAlbumRowsSizeTest does Home's. The Compose
+    // BOM is only on the main classpath, so it is applied again here.
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.androidx.test.core)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.compose.ui:ui-test-manifest")
 }

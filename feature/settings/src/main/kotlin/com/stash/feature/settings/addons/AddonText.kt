@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +32,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.stash.core.addons.AddonSees
 import com.stash.core.addons.BlockReason
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.theme.StashTheme
 import com.stash.data.download.lossless.addon.AddonLinks
 import com.stash.data.download.lossless.addon.AddonOverview
@@ -238,7 +238,7 @@ internal fun UsePill(text: String, color: Color = MaterialTheme.colorScheme.onSu
 @Composable
 internal fun RemoveAddonDialog(row: AddonOverview.Row, title: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val action = stringResource(if (row.ownServer) R.string.settings_addons_tidal_use_stash else R.string.settings_addons_remove)
-    AlertDialog(
+    StashAlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.large,

@@ -1,5 +1,6 @@
 package com.stash.feature.settings.account
 
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import android.app.KeyguardManager
@@ -35,7 +36,6 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -639,7 +639,7 @@ private fun PageButton(text: String, onClick: () -> Unit, enabled: Boolean = tru
 internal fun DeleteAccountDialog(busy: Boolean, onDelete: (String) -> Unit, onDismiss: () -> Unit) {
     // Plain synchronous state, set in onValueChange: a value sent round a flow drops characters while typing.
     var password by remember { mutableStateOf("") }
-    AlertDialog(
+    StashAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         containerColor = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.large,
