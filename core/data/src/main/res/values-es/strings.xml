@@ -24,4 +24,8 @@
     </plurals>
     <string name="notif_summary_no_space">%1$d esperando espacio</string>
     <string name="notif_downloads_preparing">Preparando…</string>
+    <string name="auto_backup_channel">Copias de seguridad automáticas</string>
+    <string name="auto_backup_problem_title">Tu copia de seguridad no se guardó</string>
+    <string name="auto_backup_folder_gone_text">Stash no puede abrir la carpeta de copias de seguridad. Elígela de nuevo en Ajustes, en Biblioteca y almacenamiento.</string>
+    <string name="auto_backup_not_saved_text">Revisa que haya espacio en la carpeta de copias de seguridad. Stash lo intentará de nuevo cuando toque la próxima.</string>
 </resources>
