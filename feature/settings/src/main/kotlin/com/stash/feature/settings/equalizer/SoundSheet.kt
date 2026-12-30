@@ -527,6 +527,9 @@ private object Plot {
     val ZERO = 116.dp
     val PER_12_DB = 104.dp
 
+    /** From a band's middle to the bubble beside it on a TV: half the band, its ring and a little air. */
+    val CLEAR_OF_RING = 22.dp
+
     /** How many points the curve is drawn through, 20 Hz to 20 kHz. */
     const val POINTS = 140
 }
@@ -778,12 +781,13 @@ private fun CurveCard(state: SoundUiState, enabled: Boolean, onBand: (Int, Doubl
             )
         }
 
-        // The bubble over the finger: the value and the band.
+        // The bubble over the finger: the value and the band. A TV has a ring round the band instead: beside that.
+        val tv = isTv()
         active?.let { i ->
-            val x = bandX[i].coerceIn(40.dp, width - 40.dp)
+            val x = if (tv) bandX[i] else bandX[i].coerceIn(40.dp, width - 40.dp)
             val hy = yOf(atBands[i])
             val y = if (hy - Plot.TOP > 64.dp) hy - 60.dp else hy + 20.dp
-            Bubble(value = stringResource(R.string.sound_db, formatDb(atBands[i].toDouble())), band = bandNames[i], centerX = x, top = y)
+            Bubble(value = stringResource(R.string.sound_db, formatDb(atBands[i].toDouble())), band = bandNames[i], centerX = x, top = y, beside = if (tv) Plot.CLEAR_OF_RING else null)
         }
 
         AxisRow(top = 266.dp, unit = stringResource(R.string.sound_axis_hz), xs = bandX) { i ->
@@ -830,14 +834,16 @@ private fun AxisRow(top: Dp, unit: String, xs: List<Dp>, label: @Composable (Int
     }
 }
 
+/** [value] and [band] centred on [centerX]; or with [beside], that far right of it, or left of it where the card ends. */
 @Composable
-private fun Bubble(value: String, band: String, centerX: Dp, top: Dp) {
+private fun Bubble(value: String, band: String, centerX: Dp, top: Dp, beside: Dp?) {
     val density = LocalDensity.current
     Layout(
         modifier = Modifier.offset(y = top),
         content = {
             Column(
                 modifier = Modifier
+                    .testTag("sound_bubble")
                     .clip(RoundedCornerShape(10.dp))
                     .background(StashTheme.extendedColors.elevatedSurface)
                     .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
@@ -851,7 +857,16 @@ private fun Bubble(value: String, band: String, centerX: Dp, top: Dp) {
     ) { measurables, constraints ->
         val p = measurables.single().measure(constraints.copy(minWidth = 0, minHeight = 0))
         layout(constraints.maxWidth, p.height) {
-            p.place(with(density) { centerX.roundToPx() } - p.width / 2, 0)
+            val x = with(density) { centerX.roundToPx() }
+            val gap = beside?.let { with(density) { it.roundToPx() } }
+            p.place(
+                when {
+                    gap == null -> x - p.width / 2
+                    x + gap + p.width <= constraints.maxWidth -> x + gap
+                    else -> x - gap - p.width
+                },
+                0,
+            )
         }
     }
 }

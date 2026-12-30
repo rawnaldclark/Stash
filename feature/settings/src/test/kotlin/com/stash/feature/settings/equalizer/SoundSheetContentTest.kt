@@ -1,5 +1,6 @@
 package com.stash.feature.settings.equalizer
 
+import android.content.pm.PackageManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,6 +10,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -17,7 +20,9 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.up
+import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.stash.core.media.equalizer.BitPerfectDac
 import com.stash.core.media.equalizer.EqLooks
 import com.stash.core.media.equalizer.Look
@@ -26,6 +31,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** The Sound sheet drawn with the real strings: the bands as sliders, the looks, compare, saving, casting, a DAC. */
@@ -71,6 +78,21 @@ class SoundSheetContentTest {
         assertThat(range.steps).isEqualTo(47)
         rule.onNodeWithTag("sound_band_2").performSemanticsAction(SemanticsActions.SetProgress) { it(3.5f) }
         assertThat(bands).containsExactly(2 to 3.5)
+    }
+
+    @Test fun `on a TV the bubble stands beside the band, clear of its ring, and on the card`() {
+        shadowOf(RuntimeEnvironment.getApplication().packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
+        show(bass)
+        val card = rule.onNodeWithTag("sound_curve").getBoundsInRoot()
+        for (i in listOf(0, 4, 7, 9)) {
+            rule.onNodeWithTag("sound_band_$i").performSemanticsAction(SemanticsActions.RequestFocus)
+            rule.waitForIdle()
+            val band = rule.onNodeWithTag("sound_band_$i").getUnclippedBoundsInRoot()
+            val bubble = rule.onNodeWithTag("sound_bubble", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            // The ring reaches 1 dp past the band.
+            assertWithMessage("$i: $bubble by $band").that(bubble.left > band.right + 1.dp || bubble.right < band.left - 1.dp).isTrue()
+            assertWithMessage("$i: $bubble on $card").that(bubble.left >= card.left && bubble.right <= card.right).isTrue()
+        }
     }
 
     @Test fun `the looks are chips, the chosen one selected, a tap picks one`() {
