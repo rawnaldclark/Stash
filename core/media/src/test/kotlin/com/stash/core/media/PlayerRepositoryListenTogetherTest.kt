@@ -20,11 +20,13 @@ import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.sync.TrackIdentityEvents
 import com.stash.core.media.diagnostics.PlaybackDiagnosticsLog
 import com.stash.core.media.listen.ListenTogetherController
+import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_STREAM_ORIGIN
 import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_TRACK_ID
 import com.stash.core.media.streaming.StreamUrlCache
 import com.stash.core.model.PlaybackSource
 import com.stash.core.model.RepeatMode
+import com.stash.core.model.Track
 import com.google.common.truth.Truth.assertThat
 import io.mockk.clearMocks
 import io.mockk.coEvery
@@ -161,6 +163,94 @@ class PlayerRepositoryListenTogetherTest {
         repo.updateState(controller)
         shadowOf(Looper.getMainLooper()).idle()
         coVerify(exactly = 1) { radioGenerator.start(any()) }
+    }
+
+    // ── Whose queue is playing: what Stash adds to its own by itself must not reach a friend's session (phones, 2026-12-27) ──
+
+    private val artist = PlaybackSource.Artist("Radiohead")
+
+    private suspend fun PlayerRepositoryImpl.playArtist() =
+        setQueue(listOf(Track(id = 1, title = "15 Step", artist = "Radiohead", youtubeId = "fifteen", isStreamable = true)), 0, artist)
+
+    private fun enterRoom(isHost: Boolean) {
+        together.publish(
+            ListenTogetherState.InRoom(
+                code = "R2YHWS55", url = "https://stashfm.app/l/R2YHWS55", myId = "me", isHost = isHost,
+                hostId = if (isHost) "me" else "maya", members = emptyList(), suggestions = emptyList(),
+            ),
+        )
+        together.setActive(true)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test fun `in someone else's session, the queue this phone started isn't the one playing`() = runTest {
+        val repo = build()
+        repo.playArtist()
+        assertThat(repo.queueReplaced(artist)).isFalse()
+        enterRoom(isHost = false)
+        assertThat(repo.queueReplaced(artist)).isTrue()
+        // Handed the room later: it is still the queue Maya's session has, not the artist's.
+        enterRoom(isHost = true)
+        assertThat(repo.queueReplaced(artist)).isTrue()
+    }
+
+    @Test fun `joining someone's session is enough, before the room has let this phone in`() = runTest {
+        val repo = build()
+        repo.playArtist()
+        together.publish(ListenTogetherState.Connecting(hosting = false))
+        together.setActive(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertThat(repo.queueReplaced(artist)).isTrue() // an add now would wait and go in with the welcome
+    }
+
+    @Test fun `a guest who plays an artist, which the session refuses, starts no queue to add to`() = runTest {
+        val repo = build()
+        enterRoom(isHost = false)
+        repo.playArtist()
+        assertThat(repo.queueReplaced(artist)).isTrue()
+    }
+
+    @Test fun `a session of one's own goes on with the queue it was started from, and with what the host plays in it`() = runTest {
+        val repo = build()
+        repo.playArtist()
+        enterRoom(isHost = true)
+        assertThat(repo.queueReplaced(artist)).isFalse()
+        val other = PlaybackSource.Artist("Aphex Twin")
+        repo.setQueue(listOf(Track(id = 2, title = "Xtal", artist = "Aphex Twin", youtubeId = "xtal", isStreamable = true)), 0, other)
+        assertThat(repo.queueReplaced(other)).isFalse()
+        assertThat(repo.queueReplaced(artist)).isTrue() // and an earlier artist's albums stay out of it, as anywhere
+    }
+
+    @Test fun `in someone else's session nothing says it plays from this phone's own mix`() = runTest {
+        val repo = build()
+        repo.playArtist()
+        sessionPlayer()
+        repo.updateState(controller)
+        assertThat(repo.playerState.value.source).isEqualTo(artist)
+        enterRoom(isHost = false)
+        // At once, not with the room's first song: whoever asks in between would add to the room.
+        assertThat(repo.playerState.value.source).isEqualTo(PlaybackSource.Unknown)
+        repo.updateState(controller)
+        assertThat(repo.playerState.value.source).isEqualTo(PlaybackSource.Unknown)
+    }
+
+    @Test fun `after the session the phone's own queue is back, and is the artist's again`() = runTest {
+        val repo = build()
+        coEvery { playbackResumer.buildResumePlan() } returns PlaybackResumer.ResumePlan(
+            tracks = listOf(TrackEntity(id = 1, title = "15 Step", artist = "Radiohead")),
+            startIndex = 0, positionMs = 0L, isShuffled = false, repeatMode = RepeatMode.OFF, source = artist,
+        )
+        every { controller.mediaItemCount } returns 0
+        repo.playArtist()
+        enterRoom(isHost = false)
+        together.setActive(false)
+        together.publish(ListenTogetherState.Idle)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (together.restorePending && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertThat(repo.queueReplaced(artist)).isFalse()
     }
 
     @Test fun `during a session next-track prefetch does nothing`() = runTest {

@@ -10,6 +10,8 @@ import com.stash.core.data.db.dao.KEPT_OUT_MARK
 import com.stash.core.data.db.entity.DownloadQueueEntity
 import com.stash.core.data.db.entity.PlaylistEntity
 import com.stash.core.data.db.entity.PlaylistTrackCrossRef
+import com.stash.core.data.db.entity.ScanFolderEntity
+import com.stash.core.data.db.entity.ScannedSongEntity
 import com.stash.core.data.db.entity.SyncHistoryEntity
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.sync.DownloadJobRegistry
@@ -17,7 +19,9 @@ import com.stash.core.model.DownloadStatus
 import com.stash.core.model.MusicSource
 import com.stash.core.model.PlaylistType
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -202,6 +206,37 @@ class LibraryReconciliationRequeueTest {
             db.trackDao().countByPlaylist(syncedPlaylist(), includeStreamable = true),
             db.playlistDao().getById(syncedPlaylist())!!.trackCount,
         )
+    }
+
+    /** "Play my own files first": the song plays from the listener's own file, so no sync downloads it. */
+    @Test fun `a sync's requeue skips a song that plays from the listener's own file, and only while the switch is on`() = runTest {
+        val song = missingSong(title = "Starting Over")
+        val folder = db.scannedSongDao().insertFolder(ScanFolderEntity(treeUri = "content://tree/1", displayName = "Music", addedAt = 1))
+        db.scannedSongDao().insertSongs(
+            listOf(
+                ScannedSongEntity(
+                    folderId = folder, uri = "content://own/1", title = "Starting Over", artist = "A", album = "", durationMs = 1000L,
+                    fileFormat = "flac", fileSizeBytes = 20_000_000, lastModified = 1, dateAdded = 1,
+                ),
+            ),
+        )
+        // Imported files count too; a download is not one of the listener's own files.
+        db.trackDao().insert(TrackEntity(title = "Mine", artist = "B", source = MusicSource.LOCAL, filePath = "/music/mine.mp3", isDownloaded = true))
+        db.trackDao().insert(TrackEntity(title = "Theirs", artist = "B", source = MusicSource.SPOTIFY, filePath = "/music/theirs.opus", isDownloaded = true))
+        assertEquals(setOf("content://own/1", "/music/mine.mp3"), db.scannedSongDao().getOwnFiles().map { it.uri }.toSet())
+
+        val on = MutableStateFlow(true)
+        val ownFiles = OwnFiles(mockk { every { playFirst } returns on }, db.scannedSongDao(), backgroundScope)
+        val reconciler = LibraryReconciliationUseCase(
+            db.downloadQueueDao(), db.trackDao(), tokens, spotify, db.playlistDao(), DownloadJobRegistry(), ownFiles = ownFiles,
+        )
+        val run = db.syncHistoryDao().insert(SyncHistoryEntity())
+
+        assertEquals(0, reconciler.reconcile(syncId = run).unqueuedRequeued)
+        assertNull(db.downloadQueueDao().getByTrackId(song))
+
+        on.value = false
+        assertEquals("off again, the song downloads as before", 1, reconciler.reconcile(syncId = run).unqueuedRequeued)
     }
 
     @Test fun `a copy the user took out of the playlist stays out, and the song is still not downloaded twice`() = runTest {

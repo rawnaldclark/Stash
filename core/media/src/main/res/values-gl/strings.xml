@@ -24,7 +24,7 @@
     <string name="session_couldnt_join">Non se puido unir a esta sesión</string>
     <string name="notification_action_shuffle_on">Aleatorio Encendido</string>
     <string name="session_removed">Fuches eliminado desta sesión</string>
-    <string name="session_end_private_first">Finaliza Escoitar Xuntos primeiro</string>
+    <string name="session_end_private_first">Finaliza primeiro a túa sesión privada</string>
     <string name="resuming_notification_title">Retomando…</string>
     <string name="lt_stopped_cant_play">Sesión pausada: non podes reproducir %1$s</string>
     <plurals name="session_requests_sent_to">

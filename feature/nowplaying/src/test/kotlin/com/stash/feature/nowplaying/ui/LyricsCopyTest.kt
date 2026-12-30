@@ -46,6 +46,19 @@ class LyricsCopyTest {
         assertEquals("hello there\nagain\n\nmuch later", lyricsCopyText(state))
     }
 
+    @Test fun `the row being sung is the one the view lights, breaks counted`() {
+        fun rowAt(state: LyricsViewState, ms: Long) = lyricsBodyFor(state).let { lyricsRows(it).getOrNull(lyricsRowAt(it, ms)) }
+        val lines = LyricsViewState.Synced(listOf(LrcLine(1_000, "one"), LrcLine(4_000, ""), LrcLine(30_000, "two"), LrcLine(33_000, "three")), "")
+        assertEquals(listOf("one", "one", "", "two", "three"), listOf(0L, 3_999L, 20_000L, 30_000L, 90_000L).map { rowAt(lines, it) })
+        fun line(text: String, start: Long, end: Long) =
+            TtmlLine(false, TtmlGroup(listOf(TtmlSyllable(text, false, start, end)), start, end), emptyList())
+        val words = LyricsViewState.Synced(
+            emptyList(), "", syllables = TtmlLyrics(listOf(line("first", 10_000, 12_000), line("second", 40_000, 42_000)), 10_000, 42_000),
+        )
+        assertEquals(listOf("", "first", "", "second"), listOf(2_000L, 11_000L, 20_000L, 41_000L).map { rowAt(words, it) })
+        assertEquals("plain", rowAt(LyricsViewState.Plain("plain\nwords"), 60_000L))
+    }
+
     @Test fun `credited lyrics are not copyable`() {
         val synced = LyricsViewState.Synced(listOf(LrcLine(1000, "hello")), "", attribution = spicy)
         val plain = LyricsViewState.Plain("hello", spicy)
