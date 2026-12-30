@@ -305,6 +305,16 @@ class HttpAddonClient @Inject constructor(
     }
 
     /**
+     * One song of a Mornye extension as it describes it when asked for it alone ([MornyeTransport.details]), waiting at most
+     * [limitMs]; null when it says nothing of the song. For a search row that leaves out what a match needs. The same gates as
+     * a search.
+     */
+    suspend fun mornyeDetails(addon: InstalledAddon, id: String, limitMs: Long, paced: Boolean = false): AddonResult<Track?> {
+        if (addon.dialect != AddonDialect.MORNYE) return AddonResult.Failed(AddonFailure.NotOffered)
+        return inProcess(addon, Route.SEARCH, paced, circuit = true) { mornye.details(addon, id, limitMs) }
+    }
+
+    /**
      * `GET /resolve` (SPEC.md 4.3, draft 2): the add-on's own item for the same song as [query], or
      * null for no match. An item that breaks rule 3 (length) or rule 7 (`maxTier` below the asked
      * `minTier`) is rejected; its ISRC alone never is.
@@ -515,6 +525,8 @@ class HttpAddonClient @Inject constructor(
             throw e
         } catch (e: SteppedAsideException) {
             AddonResult.Failed(AddonFailure.SteppedAside)
+        } catch (e: com.stash.core.mornye.MornyeNotReadyYet) {
+            AddonResult.Failed(AddonFailure.NotReadyYet)
         } catch (e: com.stash.core.mornye.MornyeException) {
             AddonResult.Failed(EngineMornyeTransport.failureOf(e.trouble))
         } catch (e: Exception) {
@@ -668,7 +680,7 @@ class HttpAddonClient @Inject constructor(
                     rateGate.onAnswer(key)
             }
             AddonFailure.Timeout, AddonFailure.Network, is AddonFailure.InvalidResponse -> rateGate.onFailure(key)
-            AddonFailure.Paused, AddonFailure.NotOffered, AddonFailure.SteppedAside -> Unit
+            AddonFailure.Paused, AddonFailure.NotOffered, AddonFailure.SteppedAside, AddonFailure.NotReadyYet -> Unit
         }
     }
 

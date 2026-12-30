@@ -154,6 +154,42 @@ class SourcePickedAsPlayedTest {
         coVerify(exactly = 0) { dao.getById(any()) }
     }
 
+    private fun youTube(busyUntilMs: Long?) = StreamUrl(
+        "https://yt.test/1.webm", System.currentTimeMillis() + 6 * 3_600_000L,
+        codec = "opus", origin = "youtube", losslessBusyUntilMs = busyUntilMs,
+    )
+
+    @Test fun `a song YouTube filled in for is looked up again by its next play, with Stash's own Tidal off too`() {
+        coEvery { dao.getById(1L) } returns TrackEntity(id = 1L, title = "Song", artist = "Artist", durationMs = 200_000L)
+        cache.put(1L, youTube(busyUntilMs = System.currentTimeMillis() - 60_000L))
+        val flac = StreamUrl("https://ext.test/1.flac", System.currentTimeMillis() + 600_000L, codec = "flac", origin = "qbdlx")
+        coEvery { resolver.resolve(any(), any(), any(), any()) } returns flac
+
+        prepare(factory.createMediaSource(song(1)))
+
+        coVerify(exactly = 1) { resolver.resolve(any(), any(), any(), any()) }
+        assertThat(cache.get(1L)).isEqualTo(flac)
+    }
+
+    @Test fun `when nothing answers that next play, what filled in before still plays`() {
+        coEvery { dao.getById(1L) } returns TrackEntity(id = 1L, title = "Song", artist = "Artist", durationMs = 200_000L)
+        val before = youTube(busyUntilMs = System.currentTimeMillis() - 60_000L)
+        cache.put(1L, before)
+        coEvery { resolver.resolve(any(), any(), any(), any()) } returns null
+
+        prepare(factory.createMediaSource(song(1)))
+
+        assertThat(cache.get(1L)).isEqualTo(before)
+    }
+
+    @Test fun `a song that has no lossless version keeps its YouTube link for later plays`() {
+        cache.put(1L, youTube(busyUntilMs = null))
+
+        prepare(factory.createMediaSource(song(1)))
+
+        coVerify(exactly = 0) { resolver.resolve(any(), any(), any(), any()) }
+    }
+
     @Test fun `a host's recording that Tidal answers with a manifest plays from it, and is not taken for the listener's own edit`() {
         rowSeven()
         tidalOn = true

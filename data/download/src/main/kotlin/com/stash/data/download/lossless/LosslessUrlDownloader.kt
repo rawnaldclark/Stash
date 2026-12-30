@@ -147,8 +147,14 @@ class LosslessUrlDownloader @Inject constructor(
         val limits = com.stash.core.addons.KeepLimits(timeLimitMs, maxBytes)
         when (val kept = addons.keepMornye(keep.addon, keep.remoteId, keep.request, destination, limits, paced = true, onProgress = onProgress)) {
             is com.stash.core.addons.AddonResult.Ok -> {
-                keep.kept.set(kept.value)
-                Result.success(kept.value.file)
+                val song = kept.value
+                // The library's files are FLAC files. A FLAC that came inside an MP4 (Tidal's), or an ALAC (Apple Music's),
+                // is made into one here, with nothing of the sound lost; what cannot be is not kept.
+                if (startsAsMp4(song.file)) {
+                    dashDownloader.intoFlac(song.file, song.codec, song.sampleRate, song.bitDepth, song.durationMs)
+                }
+                keep.kept.set(song)
+                Result.success(song.file)
             }
             is com.stash.core.addons.AddonResult.Failed -> {
                 runCatching { destination.delete() }
@@ -163,6 +169,7 @@ class LosslessUrlDownloader @Inject constructor(
     } catch (e: Exception) {
         runCatching { destination.delete() }
         // Anything else is still "this keep gave no file": the next source is tried, like any other keep that failed.
+        Log.w(TAG, "keep from ${keep.addon.id} failed: ${e.javaClass.simpleName}")
         Result.failure(MornyeKeepFailed())
     }
 
@@ -346,6 +353,16 @@ class LosslessUrlDownloader @Inject constructor(
             } catch (e: java.io.IOException) {
                 false
             }
+        }
+
+        /** Whether [file] begins as an MP4 file does (`ftyp`), whatever its name. */
+        internal fun startsAsMp4(file: File): Boolean = try {
+            java.io.RandomAccessFile(file, "r").use { f ->
+                val head = ByteArray(12)
+                f.read(head) == head.size && head.hasAt(4, "ftyp")
+            }
+        } catch (e: java.io.IOException) {
+            false
         }
 
         private fun ByteArray.hasAt(offset: Int, text: String): Boolean =
