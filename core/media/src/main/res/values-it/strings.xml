@@ -39,7 +39,7 @@
     <string name="lt_suggestions_full">L\'host ha già ricevuto i tuoi suggerimenti. Riprova dopo che avrà risposto.</string>
     <string name="lt_add_waiting">Al momento non sei connesso. Verrà configurato al ripristino della connessione.</string>
     <string name="lt_your_song_skipped_by">Saltato %1$s: %2$s non si può riprodurre</string>
-    <string name="session_end_private_first">Termina prima l\'ascolto insieme</string>
+    <string name="session_end_private_first">Termina prima la tua sessione privata</string>
     <plurals name="session_requests_sent_to">
         <item quantity="one">%1$d richiesta inviata a %2$s</item>
         <item quantity="many">%1$d richieste inviate a %2$s</item>

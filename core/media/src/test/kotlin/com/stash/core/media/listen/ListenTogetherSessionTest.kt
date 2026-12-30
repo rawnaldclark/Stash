@@ -174,7 +174,7 @@ class ListenTogetherSessionTest {
         join()
         assertThat(controller.active.value).isTrue()
         assertThat(player.calls.take(3)).containsExactly("save", "enter:listener", "pause").inOrder()
-        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "Rawn", v = 3, guestsAdd = true))
+        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "Rawn", v = 4, guestsAdd = true))
     }
 
     @Test fun `a prepared song is loaded paused and ready is reported once the player can play it`() = runTest {
@@ -631,7 +631,7 @@ class ListenTogetherSessionTest {
         player.positionMs = 42_000 // the song played on while the room was being created
         session()
         controller.send(Command.Host); runCurrent()
-        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "Rawn", hostKey = "KEY", v = 3, guestsAdd = true))
+        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "Rawn", hostKey = "KEY", v = 4, guestsAdd = true))
         connection.incoming.trySend(RoomEvent.Connected); runCurrent()
         receive(ServerMessage.Welcome("h", "tok", state(host = "h", track = null, key = 0, v = v, qv = qv, hostV = 2)))
     }
@@ -640,7 +640,7 @@ class ListenTogetherSessionTest {
         host()
         assertThat(player.calls.take(3)).containsExactly("save", "enter:host", "pause").inOrder()
         assertThat(connection.sent.filterIsInstance<ClientMessage.Load>()).containsExactly(ClientMessage.Load(track, 42_000, listOf(next)))
-        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "Rawn", resumeToken = "tok", v = 3, guestsAdd = true))
+        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "Rawn", resumeToken = "tok", v = 4, guestsAdd = true))
         assertThat((controller.state.value as ListenTogetherState.InRoom).url).isEqualTo(ShareLinks.roomUrl("K7QA2PXM"))
     }
 
@@ -943,7 +943,7 @@ class ListenTogetherSessionTest {
     @Test fun `hello says this app knows guest adds and carries the remembered switch`() = runTest {
         guestsAddPref = false
         join()
-        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "Rawn", v = 3, guestsAdd = false))
+        assertThat(connection.hello!!()).isEqualTo(ClientMessage.Hello(name = "Rawn", v = 4, guestsAdd = false))
     }
 
     @Test fun `a guest's Play next and Add to queue go to the room as adds of their own kind`() = runTest {
@@ -1132,10 +1132,10 @@ class ListenTogetherSessionTest {
         assertThat(room.hostAppOutdated).isTrue()
     }
 
-    @Test fun `this app says v3, and a private room that answers v2 keeps guest adds`() = runTest {
+    @Test fun `this app says v4, and a private room that answers v2 keeps guest adds`() = runTest {
         // Sessions plan step 2, decision 1: a capability compares with ADDS_VERSION, never with what the hello says.
-        joinV2(hostV = 3) // the host on this app, which says 3
-        assertThat(connection.hello!!().v).isEqualTo(3)
+        joinV2(hostV = 4) // the host on this app, which says 4
+        assertThat(connection.hello!!().v).isEqualTo(4)
         val room = controller.state.value as ListenTogetherState.InRoom
         assertThat(room.roomKnowsAdds).isTrue()
         assertThat(room.guestsAdd).isTrue()
