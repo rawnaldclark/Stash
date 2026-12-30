@@ -166,12 +166,15 @@ fun OnThisDeviceTab(
     }
 
     if (showFolders) {
+        val playOwnFilesFirst by viewModel.playOwnFilesFirst.collectAsStateWithLifecycle()
         FoldersDialog(
             folders = folders,
             scanning = scanning,
             onAddFolder = { picker.launch(null) },
             onRemoveFolder = viewModel::removeFolder,
             onRescan = viewModel::rescan,
+            playFirst = playOwnFilesFirst,
+            onPlayFirstChange = viewModel::setPlayOwnFilesFirst,
             onDismiss = { showFolders = false },
         )
     }
