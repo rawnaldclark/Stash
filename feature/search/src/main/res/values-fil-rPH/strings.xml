@@ -1,3 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="artist_latest_releases"></string>
+    <string name="artist_latest_release"></string>
+    <string name="artist_release_album"></string>
+    <string name="artist_release_single"></string>
+    <string name="artist_release_ep"></string>
+    <string name="artist_release_mixtape"></string>
+    <string name="artist_release_compilation"></string>
+    <string name="search_moods"></string>
+    <string name="search_genres"></string>
+    <string name="mood_back"></string>
+    <string name="mood_load_failed"></string>
+    <string name="mood_retry"></string>
+    <string name="mood_empty"></string>
+    <string name="mood_offline"></string>
+    <string name="mood_song_card"></string>
+    <string name="search_hint"></string>
+    <string name="search_section_songs"></string>
+    <string name="search_section_artists"></string>
+    <string name="search_section_albums"></string>
+    <string name="search_track_view_album"></string>
+    <string name="search_track_view_artist"></string>
 </resources>
