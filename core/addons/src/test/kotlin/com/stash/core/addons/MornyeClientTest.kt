@@ -116,6 +116,15 @@ class MornyeClientTest {
         assertThat(transport.streams).containsExactly("t1")
     }
 
+    @Test fun `a song that is still coming in is no failure of the extension, and nothing is stamped for it`() = runBlocking<Unit> {
+        transport.next = { throw com.stash.core.mornye.MornyeNotReadyYet() }
+        val failure = failed(client.stream(addon(), "t1", StreamRequest(Tier.HIGH, Tier.HIGH)))
+        assertThat(failure).isEqualTo(AddonFailure.NotReadyYet)
+        assertThat(failure.isMiss).isFalse()
+        assertThat(failure.isOutage).isFalse()
+        assertThat(gate.told).isEmpty()
+    }
+
     @Test fun `a lossless song is kept through the engine, and the circuit hears it`() = runBlocking<Unit> {
         val file = java.io.File("kept.flac")
         transport.next = { KeptSong(file, "flac") }

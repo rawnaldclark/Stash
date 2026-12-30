@@ -3,13 +3,10 @@ package com.stash.feature.nowplaying.session
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -17,19 +14,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stash.core.model.listen.ServerMessage
 import com.stash.core.ui.components.personColor
 import kotlinx.coroutines.flow.SharedFlow
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /** A pixel position that moves (the room panel's top edge), read while drawing. Not a lambda: a `() -> Float` boxes each call. */
 internal fun interface PxSource {
@@ -44,13 +52,36 @@ private const val FACE_STEPS = 6
 
 private const val MAX_FLOATERS = 10
 
-/** How far a face rises, at most (the mockup's 230 of a 390 cover); a small cover is climbed to six tenths. */
+/** How far a face rises, at most (the mockup's 230 of a 390 cover): [floatRise]. */
 private val RiseMax = 230.dp
-private const val RISE_OF_COVER = 0.6f
 
 /** A face starts this far above the cover's bottom edge, and keeps this far from its sides. */
 private val Lift = 20.dp
 private val SideInset = 16.dp
+
+/** A face's pill: at least this tall, this far around the face, ringed this thick. */
+private val PillMin = 30.dp
+private val PillSide = 10.dp
+private val PillFoot = 5.dp
+private val PillRing = 2.dp
+
+private fun Density.pillWidth(face: Int): Int = face + 2 * PillSide.roundToPx()
+
+private fun Density.pillHeight(face: Int): Int = maxOf(PillMin.roundToPx(), face + 2 * PillFoot.roundToPx())
+
+private fun DrawScope.drawPill(face: TextLayoutResult, ring: Color) {
+    val corner = size.minDimension / 2f
+    drawRoundRect(Color(0xE60B0B12), cornerRadius = CornerRadius(corner))
+    val stroke = ceil(PillRing.toPx())
+    drawRoundRect(
+        ring,
+        topLeft = Offset(stroke / 2f, stroke / 2f),
+        size = Size(size.width - stroke, size.height - stroke),
+        cornerRadius = CornerRadius(corner - stroke / 2f),
+        style = Stroke(stroke),
+    )
+    drawText(face, topLeft = Offset(PillSide.roundToPx().toFloat(), ((size.height - face.size.height) / 2f).roundToInt().toFloat()))
+}
 
 /**
  * The room's reactions, rising over the cover (the pull-up room): each face in a pill ringed in its sender's
@@ -61,7 +92,11 @@ private val SideInset = 16.dp
  * Fills its parent, which must be the box [area] is measured in. [area]: the cover's bounds there; an empty one
  * (lyrics mode, or before the first layout) means the whole box. Each face moves in the draw phase: a frame of
  * the rise recomposes nothing, and allocates nothing. With animations off ([animate] false) a face shows in place
- * and fades without travelling. Decorative: a screen reader hears the feed's line instead.
+ * and fades without travelling.
+ *
+ * Decorative: a screen reader hears the feed's line instead. This box fills the player and the faces rise over its
+ * buttons, so nothing in here may have semantics, or a finger exploring the screen finds nothing at all ([quietLayer]):
+ * each pill is drawn by hand, its face included.
  */
 @Composable
 internal fun ReactionFloats(
@@ -76,7 +111,7 @@ internal fun ReactionFloats(
         val gate = ReactionGate()
         var next = 0L
         reactions.collect { r ->
-            // One this app doesn't know (a newer app's face) shows as nothing.
+            // One this app doesn't know (a newer app's face) shows as nothing; a friend's older app sends an emoji.
             val frames = faceFrames(r.emoji) ?: return@collect
             if (!gate.allow(System.currentTimeMillis())) return@collect
             if (floaters.size >= MAX_FLOATERS) floaters.removeAt(0)
@@ -90,7 +125,9 @@ internal fun ReactionFloats(
     val inset = with(density) { SideInset.toPx() }
     // This box's own size, for when there is no cover to rise over. A plain holder: nothing recomposes from it.
     val box = remember { FloatArray(2) }
-    Box(modifier.onSizeChanged { box[0] = it.width.toFloat(); box[1] = it.height.toFloat() }.clearAndSetSemantics { }) {
+    val measurer = rememberTextMeasurer()
+    val style = LocalTextStyle.current.merge(TextStyle(color = Color(0xFFE8E8F0), fontSize = 13.sp, lineHeight = 16.sp))
+    Box(modifier.onSizeChanged { box[0] = it.width.toFloat(); box[1] = it.height.toFloat() }) {
         floaters.forEach { f ->
             key(f.id) {
                 val progress = remember { Animatable(0f) }
@@ -100,17 +137,19 @@ internal fun ReactionFloats(
                 }
                 // A big one steps between its frames; only a change of frame recomposes, not each frame of the rise.
                 val frame by remember { derivedStateOf { if (f.animated && animate) (progress.value * FACE_STEPS).toInt() % f.frames.size else f.frames.lastIndex } }
-                Box(
+                val face = remember(measurer, style, frame) { measurer.measure(f.frames[frame], style, softWrap = false, maxLines = 1) }
+                val ring = personColor(f.from)
+                Spacer(
                     Modifier
                         // Read in the draw phase: a frame of the rise, or of the room being pulled up, recomposes nothing.
-                        .graphicsLayer {
+                        .quietLayer {
                             val p = progress.value
                             val a = area()
                             val cover = a.width > 0f && a.height > 0f
                             val left = if (cover) a.left else 0f
                             val width = if (cover) a.width else box[0]
                             val bottom = minOf(if (cover) a.bottom else box[1], floor.px()) - lift
-                            val rise = if (cover) minOf(riseMax, a.height * RISE_OF_COVER) else riseMax
+                            val rise = if (cover) floatRise(riseMax, a.height, above = bottom - size.height - a.top) else riseMax
                             val room = (width - 2f * inset - size.width).coerceAtLeast(0f)
                             translationX = left + inset + f.lane * room
                             translationY = bottom - size.height - if (animate) rise * p else 0f
@@ -123,14 +162,9 @@ internal fun ReactionFloats(
                             // A big one rocks a little as it climbs.
                             if (f.animated && animate) rotationZ = 5f * kotlin.math.sin(p * 4f * Math.PI.toFloat())
                         }
-                        .heightIn(min = 30.dp)
-                        .background(Color(0xE60B0B12), CircleShape)
-                        .border(2.dp, personColor(f.from), CircleShape)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(f.frames[frame], color = Color(0xFFE8E8F0), fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, softWrap = false)
-                }
+                        .size(with(density) { DpSize(pillWidth(face.size.width).toDp(), pillHeight(face.size.height).toDp()) })
+                        .drawBehind { drawPill(face, ring) },
+                )
             }
         }
     }

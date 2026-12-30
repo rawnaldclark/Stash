@@ -1,8 +1,11 @@
 package com.stash.feature.settings.equalizer
 
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.media.cast.BrowserOutputs
+import com.stash.core.media.cast.BrowserSession
 import com.stash.core.media.cast.CastConnection
 import com.stash.core.media.cast.CastDevices
+import com.stash.core.media.cast.WebCastRemote
 import com.stash.core.media.equalizer.BitPerfectDac
 import com.stash.core.media.equalizer.EqController
 import com.stash.core.media.equalizer.EqDacGate
@@ -44,6 +47,8 @@ class SoundViewModelTest {
     private lateinit var gate: EqDacGate
     private lateinit var loudness: LoudnessController
     private val loudnessStore = mockk<LoudnessStore>(relaxed = true).also { coEvery { it.read() } returns LoudnessState() }
+    private val browser = MutableStateFlow<BrowserSession?>(null)
+    private val browsers = mockk<BrowserOutputs>(relaxed = true).also { every { it.session } returns browser }
     private val tidalPlays = MutableStateFlow(false)
     private val tidalApp = mockk<TidalApp>(relaxed = true).also { every { it.playing } returns tidalPlays }
 
@@ -60,7 +65,7 @@ class SoundViewModelTest {
         controller = EqController(store, migration, gate)
         advanceUntilIdle() // its first read, on the test's Main
         loudness = LoudnessController(loudnessStore)
-        return SoundViewModel(controller, gate, loudness, castDevices, tidalApp = tidalApp).also { advanceUntilIdle() }
+        return SoundViewModel(controller, gate, loudness, castDevices, browsers = browsers, tidalApp = tidalApp).also { advanceUntilIdle() }
     }
 
     @Test fun `a drag sets the band on the half dB, leaves the look, and turns the equalizer on`() = runTest(dispatcher) {
@@ -227,5 +232,24 @@ class SoundViewModelTest {
         cast.value = CastConnection.Disconnected
         advanceUntilIdle()
         assertThat(vm.uiState.value.boostOut).isNull()
+    }
+
+    @Test fun `while a linked browser plays, the boost is out of reach by its name, and back as it was with the phone`() = runTest(dispatcher) {
+        val vm = vm()
+        vm.setBoost(6f)
+        fun session(link: WebCastRemote.Link) = BrowserSession("d_Chrome", "Chrome on Windows", link)
+        browser.value = session(WebCastRemote.Link.STARTING) // the phone still plays
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.boostOut).isNull()
+        for (link in listOf(WebCastRemote.Link.READY, WebCastRemote.Link.NEEDS_CLICK, WebCastRemote.Link.RECONNECTING)) {
+            browser.value = session(link)
+            advanceUntilIdle()
+            assertThat(vm.uiState.value.boostOut).isEqualTo(BoostOut.Elsewhere("Chrome on Windows"))
+            assertThat(vm.uiState.value.boostDb).isEqualTo(6f)
+        }
+        browser.value = null
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.boostOut).isNull()
+        assertThat(vm.uiState.value.boostDb).isEqualTo(6f)
     }
 }

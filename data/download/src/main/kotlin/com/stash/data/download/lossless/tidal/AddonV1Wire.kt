@@ -158,7 +158,7 @@ class AddonV1Wire @Inject constructor(
             is AddonFailure.Refused -> refused(f, cdAsk)
             AddonFailure.Timeout, AddonFailure.Network -> WireReply.Unreachable
             is AddonFailure.InvalidResponse -> WireReply.Error(0)
-            AddonFailure.Paused, AddonFailure.NotOffered, AddonFailure.SteppedAside -> WireReply.Error(0)
+            AddonFailure.Paused, AddonFailure.NotOffered, AddonFailure.SteppedAside, AddonFailure.NotReadyYet -> WireReply.Error(0)
         }
 
         private fun refused(f: AddonFailure.Refused, cdAsk: Boolean): WireReply<Nothing> {

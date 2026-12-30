@@ -5,6 +5,7 @@ import com.google.common.truth.Truth.assertWithMessage
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.data.download.preview.PreviewUrlExtractor
 import com.stash.data.ytmusic.YTMusicApiClient
+import com.stash.data.ytmusic.YouTubeSearchGate
 import com.stash.data.ytmusic.model.SearchAllResults
 import com.stash.data.ytmusic.model.SearchResultSection
 import com.stash.data.ytmusic.model.TopResultItem
@@ -276,6 +277,40 @@ class YouTubeStreamResolverTest {
 
             assertWithMessage("explicit=$explicit").that(result?.url).isEqualTo("https://raced/$videoId")
         }
+    }
+
+    @Test
+    fun `while YouTube refuses searches a song without an id asks nothing, and one with an id plays`() = runTest {
+        val extractor: PreviewUrlExtractor = mockk()
+        val ytMusic: YTMusicApiClient = mockk()
+        coEvery { extractor.extractStreamUrl("abc123def45", true, false) } returns "https://raced/abc123def45"
+        every { extractor.observedCodec("abc123def45") } returns "opus"
+        every { extractor.statedLevel(any()) } returns null
+        val gate = YouTubeSearchGate().apply { note(403) }
+        val resolver = YouTubeStreamResolver(extractor, ytMusic, policy(), gate)
+
+        assertThat(resolver.resolve(trackWithoutYoutubeId("X", "Y"))).isNull()
+        coVerify(exactly = 0) { ytMusic.searchCanonicalVideoId(any(), any(), any()) }
+        coVerify(exactly = 0) { ytMusic.searchAll(any()) }
+
+        assertThat(resolver.resolve(trackWithYoutubeId("abc123def45"))?.url).isEqualTo("https://raced/abc123def45")
+    }
+
+    @Test
+    fun `a refused search is not followed by a second one, a search without a match is`() = runTest {
+        val extractor: PreviewUrlExtractor = mockk()
+        val gate = YouTubeSearchGate()
+        val ytMusic: YTMusicApiClient = mockk()
+        coEvery { ytMusic.searchAll(any()) } returns SearchAllResults(emptyList())
+        coEvery { ytMusic.searchCanonicalVideoId(any(), any(), any()) } returns null
+        val resolver = YouTubeStreamResolver(extractor, ytMusic, policy(), gate)
+        assertThat(resolver.resolve(trackWithoutYoutubeId("X", "Y"))).isNull()
+        coVerify(exactly = 1) { ytMusic.searchAll(any()) }
+
+        coEvery { ytMusic.searchCanonicalVideoId(any(), any(), any()) } coAnswers { gate.note(403); null }
+        assertThat(resolver.resolve(trackWithoutYoutubeId("X", "Y"))).isNull()
+        coVerify(exactly = 2) { ytMusic.searchCanonicalVideoId(any(), any(), any()) }
+        coVerify(exactly = 1) { ytMusic.searchAll(any()) }
     }
 
     private fun policy(quality: LossyQuality = LossyQuality.FULL): StreamQualityPolicy =
