@@ -118,11 +118,8 @@ class StashRenderersFactory(
                     FloatDspChain(
                         eqPlan = { eqController.plan.value }, // worked out off this thread
                         loudnessState = {
-                            // This player's own song gain (see OutputSession.trackGainDb); no boost on a DAC kept bit-perfect.
-                            val shared = loudnessController.state.value.heard(eqController.keepsBitPerfect.value)
-                            val own = outputSession.trackGainDb
-                            if (own == null || own == shared.currentTrackGainDb) shared
-                            else shared.copy(currentTrackGainDb = own)
+                            // This player's own song gain; no boost on a DAC kept bit-perfect.
+                            outputSession.loudness(loudnessController.state.value.heard(eqController.keepsBitPerfect.value))
                         },
                         tuningHz = tuningController::outputHz,
                         pitchStages = PitchStageFactory(tuningController::newStage),

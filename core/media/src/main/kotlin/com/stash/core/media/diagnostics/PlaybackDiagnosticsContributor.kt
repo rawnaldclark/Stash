@@ -79,7 +79,7 @@ class PlaybackDiagnosticsContributor @Inject constructor(
         return buildString {
             appendLine("Crossfade:              " + if (crossfade.enabled.first()) "on · ${crossfade.durationMs.first() / 1000} s" else "off")
             appendLine("Equalizer:              " + if (eq.on) "on · ${lookName(eq.look)}" else "off")
-            appendLine("Loudness normalization: " + onOff(loudness.enabled))
+            appendLine("Loudness normalization: " + onOff(loudness.enabled) + if (loudness.streams) " · streamed songs too" else "")
             appendLine("Volume boost:           " + if (loudness.boostDb > 0f) "+${loudness.boostDb.toInt()} dB" else "off")
             append("Autoplay radio:         " + onOff(autoplayRadio.enabled.first()))
         }

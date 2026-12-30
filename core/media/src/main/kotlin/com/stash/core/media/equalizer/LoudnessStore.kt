@@ -22,7 +22,8 @@ import kotlinx.serialization.json.Json
  * Loudness normalization is a "just works" feature by design, so the
  * default-on behavior is intentional and differs from [EqStore] (which
  * defaults off for legacy bug-prevention reasons). The volume boost kept in the
- * same record is off by default, and off again when the record can't be read.
+ * same record is off by default, and off again when the record can't be read; so is
+ * evening out streamed songs, also for a record written before there was such a switch.
  */
 @Singleton
 class LoudnessStore @Inject constructor(

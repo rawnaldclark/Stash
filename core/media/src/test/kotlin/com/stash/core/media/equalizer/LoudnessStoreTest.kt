@@ -41,6 +41,15 @@ class LoudnessStoreTest {
     assertThat(restored).isEqualTo(original)
   }
 
+  /** Nobody's streams change until they turn it on. */
+  @Test fun `streamed songs are left as they are in a new app and in an updated one`() = runBlocking {
+    assertThat(store.read().streams).isFalse()
+    // As 0.9.129 wrote it.
+    store.writeRaw("""{"enabled":true,"targetLufs":-14.0,"currentTrackGainDb":-3.5,"currentTargetGainDb":-3.5}""")
+    assertThat(store.read().streams).isFalse()
+    assertThat(store.read().enabled).isTrue()
+  }
+
   @Test fun `corrupted JSON falls back to default`() = runBlocking {
     store.writeRaw("{bad}")
     val s = store.read()

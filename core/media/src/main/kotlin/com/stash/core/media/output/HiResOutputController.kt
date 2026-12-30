@@ -20,6 +20,7 @@ import com.stash.core.media.equalizer.BitPerfectDac
 import com.stash.core.media.equalizer.EqController
 import com.stash.core.media.equalizer.EqDacGate
 import com.stash.core.media.equalizer.LoudnessController
+import com.stash.core.media.equalizer.LoudnessState
 import com.stash.core.media.equalizer.dsp.DspActivation
 import com.stash.core.media.equalizer.dsp.dspActivation
 import com.stash.core.media.output.usb.ExclusiveDac
@@ -149,11 +150,21 @@ class OutputSession(
      * outgoing song's level and then stepped (up to ~10 dB) at the swap.
      * Null until the player's first song has been looked up.
      *
-     * Read on the playback thread, it is the gain its song took at its first frame ([level]). What the service sets
-     * stands in while [level] has no answer: the song's row is still being read, or the player can't name the song.
+     * From the song's own measurement only. It stands in for [level] while that has no answer: see [loudness].
      */
     @Volatile var trackGainDb: Float? = null
-        get() = level.gainDb() ?: field
+
+    /**
+     * What this player's output stage plays by: the settings ([shared]) with the gain of its own song, the one that song
+     * took at its first frame ([level]). What the service sets ([trackGainDb]) stands in while [level] has no answer:
+     * the song's row is still being read, or the player can't name the song. A stream that has only its service's word
+     * for how loud it is gets no gain unless the listener has streamed songs evened out
+     * ([com.stash.core.media.equalizer.LoudnessState.streams]). Playback thread only.
+     */
+    fun loudness(shared: LoudnessState): LoudnessState {
+        val own = level.gainDb(shared.streams) ?: trackGainDb
+        return if (own == null || own == shared.currentTrackGainDb) shared else shared.copy(currentTrackGainDb = own)
+    }
 
     /** Which song the frames this player writes belong to, to the frame; fed by its renderers and its sink. */
     val songs = com.stash.core.media.tuning.SongStreams()
