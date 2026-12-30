@@ -292,9 +292,7 @@ fun LibraryScreen(
             ownMixes = ownMixes,
             searchQuery = searchQuery,
             importState = importState,
-            onShuffleLibrary = {
-                if (state.streamingMode) viewModel.shuffleVisible(state.tracks) else viewModel.shuffleLibrary()
-            },
+            onShuffleLibrary = { viewModel.shuffleSongs(state) },
             onShuffleLiked = viewModel::shuffleLiked,
             onShuffleDevice = deviceViewModel::shuffle,
             onTabSelected = viewModel::selectTab,
@@ -749,7 +747,8 @@ private fun LibraryContent(
             // Shuffle stays in the always-visible header so it's reachable even
             // once the hero has scrolled away. It shuffles what you're looking
             // at: the liked list on the Liked tab (issue #402 — it used to
-            // shuffle the whole library there), the whole library elsewhere.
+            // shuffle the whole library there), what Songs shows on Songs, the
+            // whole library on the pages with no song list.
             val likedTabActive = state.activeTab == LibraryTab.LIKED
             IconButton(
                 onClick = { onTabSelected(if (deviceTabActive) lastLibraryTab else LibraryTab.DEVICE) },
