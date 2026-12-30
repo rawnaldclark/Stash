@@ -3,6 +3,8 @@
 package com.stash.feature.nowplaying
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.EnterTransition
@@ -252,7 +254,7 @@ fun NowPlayingScreen(
                     } else {
                         InsidePageSection(
                             url = insidePages[index - 1],
-                            description = "Inside page $index of ${insidePages.size}",
+                            description = stringResource(R.string.np_inside_page_desc, index, insidePages.size),
                             zoom = pageZoom,
                             discogsPage = discogsCredit(index),
                         )
@@ -632,17 +634,18 @@ fun NowPlayingScreen(
         )
     }
     val npContext = androidx.compose.ui.platform.LocalContext.current
-    val fullArtPages = remember(artModel, frontRequest, coverArt) {
+    val npResources = androidx.compose.ui.platform.LocalResources.current
+    val fullArtPages = remember(artModel, frontRequest, coverArt, npResources) {
         if (artModel == null) {
             emptyList()
         } else {
             buildList {
-                add(com.stash.feature.nowplaying.ui.FullArtPage("front:$artModel", frontRequest, "Album art"))
+                add(com.stash.feature.nowplaying.ui.FullArtPage("front:$artModel", frontRequest, npResources.getString(R.string.np_cd_album_art)))
                 val art = coverArt
                 art?.back?.let { url ->
                     add(
                         com.stash.feature.nowplaying.ui.FullArtPage(
-                            "back:$url", com.stash.feature.nowplaying.ui.backCoverRequest(npContext, url), "Back cover",
+                            "back:$url", com.stash.feature.nowplaying.ui.backCoverRequest(npContext, url), npResources.getString(R.string.np_cd_back_cover),
                             art.discogsPage?.takeIf { art.backFromDiscogs },
                         ),
                     )
@@ -651,7 +654,7 @@ fun NowPlayingScreen(
                     add(
                         com.stash.feature.nowplaying.ui.FullArtPage(
                             "inside:$url", com.stash.feature.nowplaying.ui.backCoverRequest(npContext, url),
-                            "Inside page ${i + 1} of ${art.inside.size}",
+                            npResources.getString(R.string.np_inside_page_desc, i + 1, art.inside.size),
                             art.discogsPage?.takeIf { art.insideFromDiscogs },
                         ),
                     )
@@ -809,7 +812,7 @@ fun NowPlayingScreen(
     val onPinnedAction: (NowPlayingAction) -> Unit = remember(onAction, actionCtx) {
         { action ->
             if (isInertPinnedTap(action, actionCtx)) {
-                android.widget.Toast.makeText(toastContext, "Downloaded", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(toastContext, toastContext.getString(R.string.np_action_downloaded), android.widget.Toast.LENGTH_SHORT).show()
             } else {
                 onAction(action)
             }
@@ -842,34 +845,34 @@ fun NowPlayingScreen(
     if (confirmEndTogether) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmEndTogether = false },
-            title = { Text("End the session for everyone?") },
+            title = { Text(stringResource(R.string.np_end_session_title)) },
             text = {
                 val others = (room?.members?.size ?: 1) - 1
-                Text(if (others == 1) "The person listening with you will be dropped." else "The $others people listening with you will be dropped.")
+                Text(pluralStringResource(R.plurals.np_end_session_body, others, others))
             },
             confirmButton = {
                 androidx.compose.material3.TextButton(
                     onClick = { together.end(); confirmEndTogether = false },
                     colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text("End") }
+                ) { Text(stringResource(R.string.np_end_action)) }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { confirmEndTogether = false }) { Text("Cancel") }
+                androidx.compose.material3.TextButton(onClick = { confirmEndTogether = false }) { Text(stringResource(R.string.cast_cancel)) }
             },
         )
     }
 
     if (confirmLeaveTogether) {
-        val nextHost = room?.members?.filter { it.id != room.myId }?.minByOrNull { it.joinedAt }?.name ?: "Someone"
+        val nextHost = room?.members?.filter { it.id != room.myId }?.minByOrNull { it.joinedAt }?.name ?: stringResource(R.string.listen_someone)
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmLeaveTogether = false },
-            title = { Text("Leave the session?") },
-            text = { Text("$nextHost will host, and the music keeps playing for everyone else.") },
+            title = { Text(stringResource(R.string.np_leave_session_title)) },
+            text = { Text(stringResource(R.string.np_leave_session_body, nextHost)) },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { together.leave(); confirmLeaveTogether = false }) { Text("Leave") }
+                androidx.compose.material3.TextButton(onClick = { together.leave(); confirmLeaveTogether = false }) { Text(stringResource(R.string.listen_leave)) }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { confirmLeaveTogether = false }) { Text("Cancel") }
+                androidx.compose.material3.TextButton(onClick = { confirmLeaveTogether = false }) { Text(stringResource(R.string.cast_cancel)) }
             },
         )
     }
@@ -1038,16 +1041,12 @@ fun NowPlayingScreen(
             onDismissRequest = { pendingWrongMatchDelete = null },
             title = {
                 androidx.compose.material3.Text(
-                    if (pendingBlock) "Delete and block '${track.title}'?" else "Delete '${track.title}'?",
+                    stringResource(if (pendingBlock) R.string.np_delete_block_title else R.string.np_delete_title, track.title),
                 )
             },
             text = {
                 androidx.compose.material3.Text(
-                    if (pendingBlock) {
-                        "It's deleted from your device and every playlist, and future syncs never bring it back."
-                    } else {
-                        "It's deleted from your device and removed from your playlists and Liked Songs."
-                    },
+                    stringResource(if (pendingBlock) R.string.np_delete_block_body else R.string.np_delete_body),
                 )
             },
             confirmButton = {
@@ -1058,14 +1057,14 @@ fun NowPlayingScreen(
                     },
                 ) {
                     androidx.compose.material3.Text(
-                        if (pendingBlock) "Delete & Block" else "Delete",
+                        stringResource(if (pendingBlock) R.string.np_delete_block_confirm else R.string.np_delete_confirm),
                         color = androidx.compose.material3.MaterialTheme.colorScheme.error,
                     )
                 }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { pendingWrongMatchDelete = null }) {
-                    androidx.compose.material3.Text("Cancel")
+                    androidx.compose.material3.Text(stringResource(R.string.cast_cancel))
                 }
             },
         )
@@ -1075,7 +1074,7 @@ fun NowPlayingScreen(
             onDismissRequest = { showWrongMatchDialog = false },
             title = {
                 androidx.compose.material3.Text(
-                    text = "What's wrong with this song?",
+                    text = stringResource(R.string.np_wrong_match_title),
                     style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                 )
@@ -1085,7 +1084,7 @@ fun NowPlayingScreen(
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                 ) {
                     androidx.compose.material3.Text(
-                        text = "Pick what should happen to '${track.title}'.",
+                        text = stringResource(R.string.np_wrong_match_body, track.title),
                         style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                         color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1100,7 +1099,7 @@ fun NowPlayingScreen(
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            androidx.compose.material3.Text("Find in FLAC")
+                            androidx.compose.material3.Text(stringResource(R.string.np_wrong_match_find_flac))
                         }
                     }
                     androidx.compose.material3.OutlinedButton(
@@ -1110,7 +1109,7 @@ fun NowPlayingScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        androidx.compose.material3.Text("Find a better match")
+                        androidx.compose.material3.Text(stringResource(R.string.np_wrong_match_better))
                     }
                     // Both deletes confirm first (pendingWrongMatchDelete below), as deletes do
                     // elsewhere: "Delete from library" looked exactly like the harmless option
@@ -1125,7 +1124,7 @@ fun NowPlayingScreen(
                             contentColor = androidx.compose.material3.MaterialTheme.colorScheme.error,
                         ),
                     ) {
-                        androidx.compose.material3.Text("Delete from library")
+                        androidx.compose.material3.Text(stringResource(R.string.np_wrong_match_delete))
                     }
                     androidx.compose.material3.Button(
                         onClick = {
@@ -1137,7 +1136,7 @@ fun NowPlayingScreen(
                             containerColor = androidx.compose.material3.MaterialTheme.colorScheme.error,
                         ),
                     ) {
-                        androidx.compose.material3.Text("Delete and block forever")
+                        androidx.compose.material3.Text(stringResource(R.string.np_wrong_match_delete_block))
                     }
                 }
             },
@@ -1145,7 +1144,7 @@ fun NowPlayingScreen(
                 androidx.compose.material3.TextButton(
                     onClick = { showWrongMatchDialog = false },
                 ) {
-                    androidx.compose.material3.Text("Cancel")
+                    androidx.compose.material3.Text(stringResource(R.string.cast_cancel))
                 }
             },
         )
@@ -1314,7 +1313,7 @@ fun NowPlayingScreen(
                             playing = playing,
                             hasSong = track != null,
                             fullArt = if (hasArt) fullArtOn else null,
-                            dismissDescription = if (reading) "Back to the cover" else androidx.compose.ui.res.stringResource(R.string.room_collapse),
+                            dismissDescription = stringResource(if (reading) R.string.np_back_to_cover else R.string.room_collapse),
                             onDismiss = if (reading) viewModel::onDismissLyrics else onDismiss,
                             ui = sessionUi,
                             onSongOptions = { showOptionsSheet = true },
@@ -1331,7 +1330,7 @@ fun NowPlayingScreen(
                             ink = npInk(),
                             accent = topChrome.accent,
                             // In lyrics mode Dismiss goes back to the art, like back and the cover.
-                            dismissDescription = if (reading) "Back to the cover" else "Dismiss",
+                            dismissDescription = stringResource(if (reading) R.string.np_back_to_cover else R.string.np_dismiss),
                             onDismiss = if (reading) viewModel::onDismissLyrics else onDismiss,
                             onMoreClick = { showOptionsSheet = true },
                             onAction = onPinnedAction,
@@ -1484,7 +1483,7 @@ fun NowPlayingScreen(
                                                         else -> insidePages.getOrNull(n - 2)?.let { url ->
                                                             InsidePageSection(
                                                                 url = url,
-                                                                description = "Inside page ${n - 1} of ${insidePages.size}",
+                                                                description = stringResource(R.string.np_inside_page_desc, n - 1, insidePages.size),
                                                                 zoom = pageZoom,
                                                                 discogsPage = discogsCredit(n - 1),
                                                             )
@@ -2094,7 +2093,7 @@ private fun TitleLine(
         // FLAC and the bit depth, so the badge said it twice.
         val spacing = com.stash.feature.nowplaying.ui.LocalNpSpacing.current
         Text(
-            text = track?.shownTitle ?: "Not Playing",
+            text = track?.shownTitle ?: stringResource(R.string.np_not_playing),
             // Size, line height and tracking all set here (NpSpacingDefaults): the line height is
             // applied even to this one line, which the theme's style never did.
             style = androidx.compose.material3.LocalTextStyle.current.merge(spacing.titleStyle()),
@@ -2121,7 +2120,7 @@ private fun TitleLine(
             } else {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "Open artist",
+                    contentDescription = stringResource(R.string.np_cd_open_artist),
                     tint = npInk().copy(alpha = 0.6f),
                     modifier = Modifier.size(18.dp),
                 )
@@ -2215,9 +2214,9 @@ private fun AlbumArtSection(
     // Shared with lyrics mode's compact cover: one fixed decode (see rememberNpArtRequest).
     val artRequest = com.stash.feature.nowplaying.ui.rememberNpArtRequest(artModel)
 
-    // Pinched, the front lifts off to the whole screen like the pages inside.
-    val lifted = remember(artRequest) {
-        artModel?.let { com.stash.feature.nowplaying.ui.LiftedPage("front:$it", artRequest, "Album art") }
+    val albumArtLabel = stringResource(R.string.np_cd_album_art)
+    val lifted = remember(artRequest, albumArtLabel) {
+        artModel?.let { com.stash.feature.nowplaying.ui.LiftedPage("front:$it", artRequest, albumArtLabel) }
     }
     com.stash.feature.nowplaying.ui.LiftablePage(
         zoom = zoom,
@@ -2229,7 +2228,7 @@ private fun AlbumArtSection(
 
         AsyncImage(
             model = artRequest,
-            contentDescription = "Album art",
+            contentDescription = albumArtLabel,
             contentScale = ContentScale.Crop,
             error = missingArt,
             fallback = missingArt,
@@ -2275,8 +2274,9 @@ private fun AlbumBackSection(
     discogsPage: String?,
     modifier: Modifier = Modifier,
 ) {
-    val lifted = remember(back, discogsPage) {
-        com.stash.feature.nowplaying.ui.LiftedPage(back.request.data.toString(), back.request, "Back cover", discogsPage)
+    val backCoverLabel = stringResource(R.string.np_cd_back_cover)
+    val lifted = remember(back, discogsPage, backCoverLabel) {
+        com.stash.feature.nowplaying.ui.LiftedPage(back.request.data.toString(), back.request, backCoverLabel, discogsPage)
     }
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         // A sliver of a scan (a spine, a panorama of a gatefold) would read as broken: past these
@@ -2289,7 +2289,7 @@ private fun AlbumBackSection(
             ArtGlow()
             AsyncImage(
                 model = back.request,
-                contentDescription = "Back cover",
+                contentDescription = backCoverLabel,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
@@ -2398,7 +2398,7 @@ private fun PlaybackControls(
         } else IconButton(onClick = onToggleShuffle) {
             Icon(
                 imageVector = Icons.Default.Shuffle,
-                contentDescription = "Shuffle",
+                contentDescription = stringResource(R.string.np_cd_shuffle),
                 tint = if (shuffleEnabled) accentColor else npInk().copy(alpha = 0.6f),
                 modifier = Modifier.size(24.dp),
             )
@@ -2408,7 +2408,7 @@ private fun PlaybackControls(
         if (!canSkip) Spacer(Modifier.size(48.dp)) else IconButton(onClick = onSkipPrevious) {
             Icon(
                 imageVector = Icons.Default.SkipPrevious,
-                contentDescription = "Previous",
+                contentDescription = stringResource(R.string.np_cd_previous),
                 tint = npInk(),
                 modifier = Modifier.size(36.dp),
             )
@@ -2439,7 +2439,7 @@ private fun PlaybackControls(
             } else {
                 Icon(
                     imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    contentDescription = stringResource(if (isPlaying) R.string.remote_cd_pause else R.string.remote_cd_play),
                     tint = chrome.onAccent,
                     modifier = Modifier.size(32.dp),
                 )
@@ -2450,7 +2450,7 @@ private fun PlaybackControls(
         if (!canSkip) Spacer(Modifier.size(48.dp)) else IconButton(onClick = onSkipNext) {
             Icon(
                 imageVector = Icons.Default.SkipNext,
-                contentDescription = "Next",
+                contentDescription = stringResource(R.string.remote_cd_next),
                 tint = npInk(),
                 modifier = Modifier.size(36.dp),
             )
@@ -2459,7 +2459,7 @@ private fun PlaybackControls(
         // Repeat; in a session, React.
         if (onOpenReact != null) {
             IconButton(onClick = onOpenReact) {
-                Icon(Icons.Default.AddReaction, contentDescription = "React", tint = npInk())
+                Icon(Icons.Default.AddReaction, contentDescription = stringResource(R.string.listen_cd_react), tint = npInk())
             }
         } else if (onReact != null) {
             com.stash.feature.nowplaying.listen.ReactionButton(onReact = onReact)
@@ -2469,7 +2469,7 @@ private fun PlaybackControls(
                     RepeatMode.ONE -> Icons.Default.RepeatOne
                     else -> Icons.Default.Repeat
                 },
-                contentDescription = "Repeat",
+                contentDescription = stringResource(R.string.np_cd_repeat),
                 tint = when (repeatMode) {
                     RepeatMode.OFF -> npInk().copy(alpha = 0.6f)
                     else -> accentColor
@@ -2499,8 +2499,9 @@ private fun QualityLine(
     onClick: (() -> Unit)? = null,
     alignStart: Boolean = false,
 ) {
+    val signalPathLabel = stringResource(R.string.np_cd_show_signal_path)
     val tap = if (onClick != null) {
-        Modifier.clickable(onClickLabel = "Show signal path", onClick = onClick)
+        Modifier.clickable(onClickLabel = signalPathLabel, onClick = onClick)
     } else {
         Modifier
     }
@@ -2512,7 +2513,7 @@ private fun QualityLine(
         ) {
             Icon(
                 imageVector = Icons.Default.Wifi,
-                contentDescription = "Streaming",
+                contentDescription = stringResource(R.string.np_cd_streaming),
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(12.dp),
             )
@@ -2570,7 +2571,7 @@ private fun SleepTimerSheet(
                 .padding(bottom = 36.dp),
         ) {
             Text(
-                text = "Sleep Timer",
+                text = stringResource(R.string.np_sleep_title),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier
                     .padding(bottom = 20.dp)
@@ -2595,7 +2596,7 @@ private fun SleepTimerSheet(
                     )
                 }
                 SleepTimerController.State.EndOfTrack -> Text(
-                    text = "End of track: music pauses when this song ends",
+                    text = stringResource(R.string.np_sleep_end_of_track_note),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(bottom = 12.dp),
@@ -2606,20 +2607,20 @@ private fun SleepTimerSheet(
             listOf(15, 30, 45, 60, 120, 180).forEach { minutes ->
                 SheetOptionRow(
                     icon = Icons.Default.Timer,
-                    label = "$minutes min",
+                    label = stringResource(R.string.np_sleep_minutes_option, minutes),
                     onClick = { onSelectMinutes(minutes) },
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            SheetOptionRow(icon = Icons.Default.Edit, label = "Custom", onClick = onSelectCustom)
+            SheetOptionRow(icon = Icons.Default.Edit, label = stringResource(R.string.np_sleep_custom), onClick = onSelectCustom)
             Spacer(Modifier.height(8.dp))
-            SheetOptionRow(icon = Icons.Default.Bedtime, label = "End of Track", onClick = onSelectEndOfTrack)
+            SheetOptionRow(icon = Icons.Default.Bedtime, label = stringResource(R.string.np_sleep_end_of_track_option), onClick = onSelectEndOfTrack)
 
             if (currentState != SleepTimerController.State.Off) {
                 Spacer(Modifier.height(8.dp))
                 SheetOptionRow(
                     icon = Icons.Default.Close,
-                    label = "Cancel timer",
+                    label = stringResource(R.string.np_sleep_cancel_timer),
                     onClick = onCancel,
                 )
             }
@@ -2637,12 +2638,12 @@ private fun CustomSleepTimerDialog(
     val parsedMinutes = minutesText.toIntOrNull()
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Custom sleep timer") },
+        title = { Text(stringResource(R.string.np_sleep_custom_title)) },
         text = {
             androidx.compose.material3.OutlinedTextField(
                 value = minutesText,
                 onValueChange = { if (it.all(Char::isDigit)) minutesText = it },
-                label = { Text("Minutes") },
+                label = { Text(stringResource(R.string.np_sleep_minutes_label)) },
                 singleLine = true,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                     keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
@@ -2654,11 +2655,11 @@ private fun CustomSleepTimerDialog(
                 onClick = { parsedMinutes?.let(onConfirm) },
                 enabled = parsedMinutes != null && parsedMinutes > 0,
             ) {
-                Text("Start")
+                Text(stringResource(R.string.listen_start))
             }
         },
         dismissButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") }
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.cast_cancel)) }
         },
     )
 }
@@ -2764,7 +2765,7 @@ private fun SpeedSheet(
             }
 
             Spacer(Modifier.height(4.dp))
-            SheetOptionRow(icon = Icons.Default.Edit, label = "Custom", onClick = onCustom)
+            SheetOptionRow(icon = Icons.Default.Edit, label = stringResource(R.string.np_sleep_custom), onClick = onCustom)
 
             if (tuningHz != null) {
                 Spacer(Modifier.height(12.dp))
@@ -2935,13 +2936,13 @@ private fun CustomSpeedDialog(
     val valid = parsed != null
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Custom speed") },
+        title = { Text(stringResource(R.string.np_speed_custom_title)) },
         text = {
             androidx.compose.material3.OutlinedTextField(
                 value = text,
                 onValueChange = { new -> customSpeedInput(new)?.let { text = it } },
-                label = { Text("Speed (0.1 – 4.0)") },
-                suffix = { Text("x") },
+                label = { Text(stringResource(R.string.np_speed_custom_label)) },
+                suffix = { Text(stringResource(R.string.np_speed_suffix_x)) },
                 singleLine = true,
                 isError = text.isNotEmpty() && !valid,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
@@ -2950,9 +2951,9 @@ private fun CustomSpeedDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = { parsed?.let(onConfirm) }, enabled = valid) { Text("Set") }
+            TextButton(onClick = { parsed?.let(onConfirm) }, enabled = valid) { Text(stringResource(R.string.np_tuning_set)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cast_cancel)) } },
     )
 }
 
