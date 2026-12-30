@@ -6,6 +6,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
+import com.stash.core.media.radio.isBroadcast
 import kotlin.random.Random
 
 /**
@@ -31,6 +32,17 @@ internal class ShuffleFromPlayingSong(private val random: Random = Random.Defaul
         queue = idsOf(player.currentTimeline)
     }
 
+    /** The play order a queue on its way comes back in ([orderNextQueue]). */
+    private var comingOrder: IntArray? = null
+
+    /**
+     * The next new queue keeps [order] (its timeline indexes in play order) instead of a fresh one: the music a live station
+     * stood in front of. Told ahead of the queue, whose songs the service still has to look up.
+     */
+    fun orderNextQueue(order: IntArray) {
+        comingOrder = order
+    }
+
     fun onShuffleModeChanged(player: ExoPlayer, ownOrder: Boolean) {
         if (!ownOrder) startAtPlayingSong(player)
     }
@@ -39,7 +51,15 @@ internal class ShuffleFromPlayingSong(private val random: Random = Random.Defaul
         val now = idsOf(player.currentTimeline)
         val newQueue = now.isNotEmpty() && now.none { it in queue }
         queue = now
-        if (newQueue && !ownOrder) startAtPlayingSong(player)
+        if (!newQueue) return
+        val order = comingOrder?.takeIf { it.size == now.size }
+        // A station stopped before it got here arrives first; the queue it was about is still to come.
+        if (player.currentMediaItem?.isBroadcast != true) comingOrder = null
+        when {
+            ownOrder -> Unit
+            order != null && player.shuffleModeEnabled -> shuffleAs(player, order)
+            else -> startAtPlayingSong(player)
+        }
     }
 
     private fun startAtPlayingSong(player: ExoPlayer) {
@@ -47,10 +67,11 @@ internal class ShuffleFromPlayingSong(private val random: Random = Random.Defaul
         val playing = player.currentMediaItemIndex
         if (!player.shuffleModeEnabled || count < 2 || playing !in 0 until count) return
         val rest = (0 until count).filter { it != playing }.shuffled(random)
-        player.setShuffleOrder(
-            DefaultShuffleOrder((listOf(playing) + rest).toIntArray(), SystemClock.elapsedRealtime()),
-        )
+        shuffleAs(player, (listOf(playing) + rest).toIntArray())
     }
+
+    private fun shuffleAs(player: ExoPlayer, order: IntArray) =
+        player.setShuffleOrder(DefaultShuffleOrder(order, SystemClock.elapsedRealtime()))
 
     private fun idsOf(timeline: Timeline): Set<Any> {
         val window = Timeline.Window()

@@ -134,6 +134,14 @@ fun LiveRadioScreen(
     val focus = LocalFocusManager.current
     val scroll = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    // A tap on a station brings its card into view. The first one's card joins the list, above what the list holds on to, only
+    // once the station is on.
+    var showCard by remember { mutableStateOf(false) }
+    LaunchedEffect(showCard, live != null) {
+        if (!showCard || live == null) return@LaunchedEffect
+        scroll.scrollToItem(0)
+        showCard = false
+    }
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { snackbar?.show(context.getString(it)) }
     }
@@ -273,7 +281,7 @@ fun LiveRadioScreen(
                             onTune = {
                                 focus.clearFocus()
                                 viewModel.tuneIn(row)
-                                scope.launch { scroll.scrollToItem(0) }
+                                showCard = true
                             },
                         )
                     }

@@ -342,6 +342,12 @@ interface PlayerRepository {
 
     fun stopBroadcast() {}
 
+    /**
+     * True while a live station plays. [addNext] and [addToQueue] then refuse every song and say why themselves
+     * ([userMessages]), so a caller adds no "Couldn't add" of its own over it.
+     */
+    val stationPlays: Boolean get() = false
+
     /** Live label of the active station's seed (null when no station). */
     val radioSeedLabel: StateFlow<String?>
 

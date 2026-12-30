@@ -7,6 +7,8 @@ import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.media.radio.InternetStation
+import com.stash.core.media.radio.mediaItem
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -91,6 +93,43 @@ class ShuffleFromPlayingSongTest {
         walk()
         player.setMediaItems(items(0..59), 50, 0L)
         assertThat(walk().first()).isEqualTo("50")
+    }
+
+    @Test
+    fun `music back from behind a live station keeps the order it had`() {
+        player.shuffleModeEnabled = true
+        player.setMediaItems(items(0..59), 25, 0L)
+        val before = walk()
+        val order = before.map(String::toInt).toIntArray()
+        val station = InternetStation("Coast", "https://radio.example.org/live").mediaItem()
+        player.setMediaItem(station)
+        walk()
+
+        shuffle.orderNextQueue(order)
+        player.setMediaItems(items(0..59), 40, 0L)
+        assertThat(walk()).isEqualTo(before)
+        assertThat(player.currentMediaItem!!.mediaId).isEqualTo("40")
+
+        // Only that queue: the next one the listener plays starts at its own song.
+        player.setMediaItems(items(0..59), 7, 0L)
+        assertThat(walk().first()).isEqualTo("7")
+
+        // Stopped at once: the station itself lands after the order, and before the music.
+        shuffle.orderNextQueue(order)
+        player.setMediaItem(station)
+        walk()
+        player.setMediaItems(items(0..59), 40, 0L)
+        assertThat(walk()).isEqualTo(before)
+    }
+
+    @Test
+    fun `an order for another queue is let go`() {
+        player.shuffleModeEnabled = true
+        shuffle.orderNextQueue(IntArray(5) { 4 - it })
+        player.setMediaItems(items(0..59), 40, 0L)
+        assertThat(walk().first()).isEqualTo("40")
+        player.setMediaItems(items(0..4), 2, 0L)
+        assertThat(walk().first()).isEqualTo("2")
     }
 
     @Test

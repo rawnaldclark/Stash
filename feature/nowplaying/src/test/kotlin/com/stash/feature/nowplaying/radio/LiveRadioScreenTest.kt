@@ -89,6 +89,22 @@ class LiveRadioScreenTest {
         rule.runOnIdle { assertThat(backs).isEqualTo(1) }
     }
 
+    @Test fun `the first station's card comes into view above the list it was tapped in`() {
+        val stations = List(30) { InternetStation("Station $it", "https://radio.example.org/$it") }
+        coEvery { vm.stations(StationFilter.NAME, "") } returns stations
+        // Tuning in takes a moment: the station is on only after the tap is over
+        open()
+        rule.onNodeWithText("Station 2").performClick()
+        rule.waitForIdle()
+        rule.runOnIdle {
+            active.value = stations[2]
+            player.value = player.value.copy(currentTrack = null, broadcast = Broadcast("Station 2", null, false))
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Find song").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Search stations by name").assertIsDisplayed()
+    }
+
     @Test fun `Download mode hides the directory until Online mode is enabled`() {
         mode.value = false
         open()

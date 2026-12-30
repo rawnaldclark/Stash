@@ -20,6 +20,7 @@ import com.stash.core.media.radio.InternetStation
 import com.stash.core.media.radio.RadioPick
 import com.stash.core.media.radio.RadioSheet
 import com.stash.core.media.radio.RadioSheetRequest
+import com.stash.core.media.service.StashPlaybackService
 import com.stash.core.media.streaming.ConnectivityMonitor
 import com.stash.core.media.streaming.StreamSourceRegistry
 import com.stash.core.media.streaming.StreamUrlCache
@@ -241,11 +242,50 @@ class PlayerRepositoryRadioTest {
         assertThat(repo.addToQueue(track(9))).isFalse()
         assertThat(repo.addToQueue(listOf(track(9), track(10)))).isFalse()
 
-        assertThat(said.toSet()).containsExactly("Stop the station first. Live radio has no queue to add to.")
+        // Once, however many songs a selection asks for: each is a toast of its own
+        assertThat(said).containsExactly("Stop the station first. Live radio has no queue to add to.")
+        assertThat(repo.stationPlays).isTrue()
         verify(exactly = 0) { controller.addMediaItem(any()) }
         verify(exactly = 0) { controller.addMediaItem(any<Int>(), any()) }
         verify(exactly = 0) { controller.addMediaItems(any<List<MediaItem>>()) }
         verify(exactly = 0) { controller.addMediaItems(any<Int>(), any<List<MediaItem>>()) }
+    }
+
+    @org.robolectric.annotation.Config(sdk = [33])
+    @Test fun `Stop sends the shuffled order ahead of the songs it is for`() = runTest {
+        started()
+        val loaded = slot<List<MediaItem>>()
+        every { controller.setMediaItems(capture(loaded), any<Int>(), any<Long>()) } returns Unit
+        repo.setQueue(listOf(track(1), track(2), track(3)), startIndex = 1)
+        val items = loaded.captured
+        every { controller.mediaItemCount } returns items.size
+        every { controller.getMediaItemAt(any()) } answers { items[firstArg()] }
+        every { controller.currentMediaItemIndex } returns 1
+        every { controller.currentMediaItem } returns items[1]
+        every { controller.currentPosition } returns 45_678L
+        every { controller.shuffleModeEnabled } returns true
+        val walk = listOf(2, 0, 1)
+        every { controller.currentTimeline } returns mockk<androidx.media3.common.Timeline>(relaxed = true) {
+            every { getFirstWindowIndex(true) } returns walk.first()
+            every { getNextWindowIndex(any(), Player.REPEAT_MODE_OFF, true) } answers {
+                walk.getOrElse(walk.indexOf(firstArg<Int>()) + 1) { androidx.media3.common.C.INDEX_UNSET }
+            }
+        }
+        listenTo("Coast")
+
+        repo.stopBroadcast()
+
+        io.mockk.verifyOrder {
+            controller.shuffleModeEnabled = true
+            controller.sendCustomCommand(
+                match { it.customAction == StashPlaybackService.COMMAND_SET_SHUFFLE_ORDER },
+                match {
+                    it.getIntArray(StashPlaybackService.EXTRA_SHUFFLE_ORDER)?.toList() == walk &&
+                        it.getBoolean(StashPlaybackService.EXTRA_ORDERS_NEXT_QUEUE)
+                },
+            )
+            controller.setMediaItems(items, 1, 45_678L)
+        }
     }
 
     @org.robolectric.annotation.Config(sdk = [33])
@@ -268,6 +308,27 @@ class PlayerRepositoryRadioTest {
         // The one after it is up, from its beginning
         verify { controller.setMediaItems(listOf(items[0], items[2]), 1, 0L) }
         assertThat(repo.currentQueueTracks.map { it.id }).containsExactly(1L, 3L).inOrder()
+    }
+
+    @org.robolectric.annotation.Config(sdk = [33])
+    @Test fun `a song edited while a station plays comes back under its new name`() = runTest {
+        started()
+        val loaded = mutableListOf<List<MediaItem>>()
+        every { controller.setMediaItems(capture(loaded), any<Int>(), any<Long>()) } returns Unit
+        repo.setQueue(listOf(track(1), track(2)), startIndex = 0)
+        val items = loaded.last()
+        every { controller.mediaItemCount } returns items.size
+        every { controller.getMediaItemAt(any()) } answers { items[firstArg()] }
+        every { controller.currentMediaItemIndex } returns 0
+        every { controller.currentMediaItem } returns items[0]
+        listenTo("Coast")
+
+        coEvery { trackDao.getById(2L) } returns TrackEntity(id = 2L, title = "Renamed", artist = "a")
+        repo.showEdited(2L, words = true, cover = false)
+        repo.stopBroadcast()
+
+        assertThat(loaded.last().map { it.mediaMetadata.title.toString() }).containsExactly("t1", "Renamed").inOrder()
+        assertThat(repo.currentQueueTracks.map { it.title }).containsExactly("t1", "Renamed").inOrder()
     }
 
     @org.robolectric.annotation.Config(sdk = [33])

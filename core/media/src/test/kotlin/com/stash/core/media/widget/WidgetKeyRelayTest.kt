@@ -60,7 +60,7 @@ class WidgetKeyRelayTest {
     fun `every relayed button the controls produce routes to a forward`() {
         val playing = NowPlayingWidgetState("Song", "Artist", null, isPlaying = true)
         val buttons = WidgetControls.of(playing, serviceRunning = true)!!
-        for (transport in listOf(buttons.playPause, buttons.next)) {
+        for (transport in listOf(buttons.playPause, buttons.next!!)) {
             assertThat(transport.foreground).isFalse()
             assertThat(WidgetKeyRelay.route(relay(transport), serviceAlive = true)).isEqualTo(WidgetKeyRelay.Route.Forward(transport))
         }

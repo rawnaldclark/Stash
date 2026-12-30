@@ -2140,6 +2140,12 @@ class PlayerRepositoryImpl @Inject constructor(
             items = kept.map { items[it] }
         }
 
+        /** Song [id] was edited while the station played ([showEdited]): it comes back as it is now. */
+        fun edit(id: Long, track: (Track) -> Track, item: (MediaItem) -> MediaItem) {
+            tracks = tracks.map { if (it.id == id) track(it) else it }
+            items = items.map { if (it.queueTrackId() == id) item(it) else it }
+        }
+
         fun restore(controller: MediaController) {
             controller.shuffleModeEnabled = shuffle
             controller.repeatMode = repeat
@@ -2164,13 +2170,17 @@ class PlayerRepositoryImpl @Inject constructor(
             }
             if (items.isEmpty()) return controller.clearMediaItems() // every song of it was deleted meanwhile
             if (window != null) setKeepTimelineOrder(controller, true)
-            controller.setMediaItems(items, index.coerceIn(items.indices), position)
+            // Ahead of the songs: sent after them it still arrives first, and is refused for the one station playing then.
             order?.let {
                 controller.sendCustomCommand(
                     SessionCommand(StashPlaybackService.COMMAND_SET_SHUFFLE_ORDER, Bundle.EMPTY),
-                    Bundle().apply { putIntArray(StashPlaybackService.EXTRA_SHUFFLE_ORDER, it.toIntArray()) },
+                    Bundle().apply {
+                        putIntArray(StashPlaybackService.EXTRA_SHUFFLE_ORDER, it.toIntArray())
+                        putBoolean(StashPlaybackService.EXTRA_ORDERS_NEXT_QUEUE, true)
+                    },
                 )
             }
+            controller.setMediaItems(items, index.coerceIn(items.indices), position)
         }
     }
 
@@ -2203,10 +2213,19 @@ class PlayerRepositoryImpl @Inject constructor(
      * after it would never be reached and be gone when the music comes back.
      */
     private fun refusedForStation(): Boolean {
-        if (_playerState.value.broadcast == null) return false
-        _userMessages.tryEmit(context.getString(R.string.live_radio_no_queue))
+        if (!stationPlays) return false
+        // Play next on a selection asks once for each of its songs: said once.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - refusalSaidAtMs >= REFUSAL_AGAIN_AFTER_MS) {
+            refusalSaidAtMs = now
+            _userMessages.tryEmit(context.getString(R.string.live_radio_no_queue))
+        }
         return true
     }
+
+    private var refusalSaidAtMs = -REFUSAL_AGAIN_AFTER_MS
+
+    override val stationPlays: Boolean get() = _playerState.value.broadcast != null
 
     override suspend fun tuneIn(station: InternetStation): StreamRoutingResult {
         if (InternetStation.direct(station.url) == null) return StreamRoutingResult.NotAvailable
@@ -3082,17 +3101,20 @@ class PlayerRepositoryImpl @Inject constructor(
         val row = trackDao.getById(trackId)?.toDomain() ?: return
         val art = row.albumArtPath ?: row.albumArtUrl
         withContext(Dispatchers.Main.immediate) {
-            currentQueueTracks = currentQueueTracks.map {
-                if (it.id != row.id) it
-                else it.copy(title = row.title, artist = row.artist, album = row.album, albumArtist = row.albumArtist, albumArtUrl = row.albumArtUrl, albumArtPath = row.albumArtPath)
-            }
+            fun editedSong(song: Track) = song.copy(
+                title = row.title, artist = row.artist, album = row.album, albumArtist = row.albumArtist,
+                albumArtUrl = row.albumArtUrl, albumArtPath = row.albumArtPath,
+            )
+            fun editedItem(item: MediaItem) = PlayingAs.edited(item, row.title, row.artist, row.album, art, words, cover)
+            currentQueueTracks = currentQueueTracks.map { if (it.id == row.id) editedSong(it) else it }
+            musicBeforeBroadcast?.edit(row.id, ::editedSong, ::editedItem)
             // Nothing is started for it: with no player there is nothing to show.
             val controller = controllerDeferred?.takeIf { it.isConnected } ?: return@withContext
             for (i in 0 until controller.mediaItemCount) {
                 val item = controller.getMediaItemAt(i)
                 // Metadata only, as in [learnArtwork]: the playing song goes on.
                 if (item.queueTrackId() == row.id) {
-                    replaceMediaItemKeepingShuffle(controller, i, PlayingAs.edited(item, row.title, row.artist, row.album, art, words, cover))
+                    replaceMediaItemKeepingShuffle(controller, i, editedItem(item))
                 }
             }
             timelineDirty = true
@@ -5717,6 +5739,9 @@ class PlayerRepositoryImpl @Inject constructor(
          * playback errors on the shared [TAG].
          */
         private const val STAMP_TAG = "StashQualityStamp"
+
+        /** How soon a live station says again that it has no queue ([refusedForStation]): about as long as the message shows. */
+        private const val REFUSAL_AGAIN_AFTER_MS = 3_000L
         private const val POSITION_UPDATE_INTERVAL_MS = 250L
 
         /** Auto-grow fires once the remaining queue tail drops below this many tracks. */
