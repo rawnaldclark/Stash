@@ -39,7 +39,7 @@ class DiscoverHeroOnTvTest {
 
     private val did = mutableListOf<String>()
 
-    private fun press(vararg keys: Key) = rule.onRoot().performKeyInput { keys.forEach { pressKey(it) } }
+    private fun press(keys: List<Key>) = rule.onRoot().performKeyInput { keys.forEach { pressKey(it) } }
 
     @Test
     fun `right goes to Play, down to the plus, and left comes back to the card`() {
@@ -65,15 +65,15 @@ class DiscoverHeroOnTvTest {
         rule.onNodeWithTag("card").performSemanticsAction(SemanticsActions.RequestFocus)
         rule.onNodeWithTag("card").assertIsFocused()
 
-        press(Key.DirectionRight)
+        press(listOf(Key.DirectionRight))
         rule.onNodeWithContentDescription("Play Daily Discover").assertIsFocused()
-        press(Key.DirectionCenter, Key.DirectionDown)
+        press(listOf(Key.DirectionCenter, Key.DirectionDown))
         rule.onNodeWithContentDescription("Create a mix").assertIsFocused()
-        press(Key.DirectionCenter, Key.DirectionUp)
+        press(listOf(Key.DirectionCenter, Key.DirectionUp))
         rule.onNodeWithContentDescription("Play Daily Discover").assertIsFocused()
-        press(Key.DirectionLeft)
+        press(listOf(Key.DirectionLeft))
         rule.onNodeWithTag("card").assertIsFocused()
-        press(Key.DirectionCenter)
+        press(listOf(Key.DirectionCenter))
         assertEquals(listOf("play", "new mix", "open"), did)
     }
 }
