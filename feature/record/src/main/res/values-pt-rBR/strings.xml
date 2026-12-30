@@ -14,10 +14,10 @@
     <string name="record_since">desde %1$d · %2$s</string>
     <string name="record_most_played">Mais ouvido: %1$s</string>
     <string name="record_open">Abrir seu disco</string>
-    <string name="record_invite_title">Prense seu disco</string>
+    <string name="record_invite_title">Pressione seu disco</string>
     <string name="record_invite_body">Todos os anos que você ouviu, em um só lugar: do Spotify, do Last.fm ou do Stash.</string>
     <string name="record_invite_start">Começar</string>
-    <string name="record_invite_hide">Ocultar Prense seu disco</string>
+    <string name="record_invite_hide">Ocultar Pressione seu disco</string>
     <string name="record_close">Fechar</string>
     <string name="record_webview_old_title">É preciso uma versão mais recente do Android System WebView</string>
     <string name="record_webview_old_body">Atualize o Android System WebView pelo Google Play e abra seu disco de novo.</string>
