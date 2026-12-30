@@ -53,6 +53,8 @@ class PrefetchOrchestrator @Inject constructor(
     private val trackDao: TrackDao,
     /** Data saver ([StreamQualityPolicy.dataSaverApplies]); null in hand-built tests (never applies). */
     private val qualityPolicy: StreamQualityPolicy? = null,
+    /** "Play my own files first": such a song needs no link. Null in hand-built tests (never). */
+    private val ownFiles: com.stash.core.data.library.OwnFiles? = null,
 ) {
     /**
      * Track ids for which a prefetch resolve has been attempted in the
@@ -99,7 +101,7 @@ class PrefetchOrchestrator @Inject constructor(
                 if (streamUrlCache.get(nextTrackId)?.takeUnless { it.forThisPlayOnly } != null) return@launch
 
                 val track = trackDao.getById(nextTrackId) ?: return@launch
-                if (track.isDownloaded) return@launch
+                if (track.isDownloaded || ownFiles?.index?.value?.standInFor(track) != null) return@launch
                 // Cloud songs resolve their own link when opened; never the online chain.
                 if (track.source == com.stash.core.model.MusicSource.CLOUD) return@launch
                 // Skip only rows CONFIRMED unstreamable (checked and false).
