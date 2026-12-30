@@ -224,6 +224,10 @@ private fun SheetCard(state: PlayerSheetState, content: @Composable () -> Unit) 
     }
 }
 
+/**
+ * The card's clip: [rect] (layer coordinates, which are the root's: the card fills the screen at
+ * 0,0) with [radius] px corners. A data class, so a new rect each frame is a new outline.
+ */
 private data class SheetCardShape(val rect: Rect, val radius: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
         if (radius <= 0f) Outline.Rectangle(rect) else Outline.Rounded(RoundRect(rect, CornerRadius(radius)))

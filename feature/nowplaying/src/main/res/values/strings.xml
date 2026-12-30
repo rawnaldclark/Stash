@@ -670,8 +670,9 @@
     <!-- Handoff card -->
     <string name="handoff_close">Close</string>
     <string name="handoff_cd_continue_from">Continue %1$s from %2$s</string>
-    <string name="handoff_playing_now_on">Playing now on </string>
-    <string name="handoff_continue_from">Continue from </string>
+    <!-- The two lines on that card; the other device's name follows in bold, so each ends in a space. -->
+    <string name="handoff_playing_now_on">"Playing now on "</string>
+    <string name="handoff_continue_from">"Continue from "</string>
     <string name="handoff_cd_continue_here">Continue here</string>
     <string name="handoff_cd_dismiss">Dismiss Continue from %1$s</string>
 
@@ -782,6 +783,12 @@
     <string name="np_instrumental_break">Instrumental break</string>
     <string name="np_lyrics_clipboard_label">Lyrics</string>
     <string name="np_lyrics_looking">Looking for lyrics</string>
+    <!-- Where the lyrics would be: none found, a song without words, or they couldn't be loaded ("Try again" follows where it helps). -->
+    <string name="np_lyrics_none">No lyrics for this song</string>
+    <string name="np_lyrics_instrumental">♪ Instrumental</string>
+    <string name="np_lyrics_error">Couldn\'t load lyrics</string>
+    <!-- Screen reader: what a double tap on a line of the lyrics does ("Double tap to play from this line"). -->
+    <string name="np_lyrics_play_from_line">Play from this line</string>
     <string name="np_lyrics_from_provider">Lyrics from %1$s</string>
     <string name="np_lyrics_source_unknown">Lyrics source unknown</string>
     <string name="np_cd_back_to_cover">Album art, back to the cover</string>
@@ -807,6 +814,8 @@
     <string name="np_queue_removed_track">Removed %1$s</string>
     <string name="np_undo">Undo</string>
     <string name="np_a11y_remove_from_queue">Remove from queue</string>
+    <!-- Screen reader: the menu button beside a song in the queue. -->
+    <string name="np_cd_track_options">Track options</string>
     <string name="np_cd_drag_reorder">Drag to reorder</string>
     <string name="np_queue_no_upcoming">No upcoming tracks</string>
     <string name="np_queue_title">Queue</string>
@@ -962,6 +971,8 @@
     <!-- NowPlayingScreen UI -->
     <string name="np_inside_page_desc">Inside page %1$d of %2$d</string>
     <string name="np_cd_back_cover">Back cover</string>
+    <!-- Beside album art that comes from Discogs. The words are the ones Discogs asks for, so they stay in English. -->
+    <string name="np_discogs_credit" translatable="false">Data provided by Discogs</string>
     <string name="np_end_session_title">End the session for everyone?</string>
     <plurals name="np_end_session_body">
         <item quantity="one">The person listening with you will be dropped.</item>
@@ -988,6 +999,7 @@
     <string name="np_cd_open_artist">Open artist</string>
     <string name="np_cd_shuffle">Shuffle</string>
     <string name="np_cd_previous">Previous</string>
+    <string name="np_cd_next">Next</string>
     <string name="np_cd_repeat">Repeat</string>
     <string name="np_cd_show_signal_path">Show signal path</string>
     <string name="np_cd_streaming">Streaming</string>

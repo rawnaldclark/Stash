@@ -754,7 +754,7 @@ internal fun FullArtLayer(
         if (discogs != null) {
             val uriHandler = LocalUriHandler.current
             Text(
-                text = "Data provided by Discogs",
+                text = stringResource(R.string.np_discogs_credit),
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.5f),
                 modifier = Modifier

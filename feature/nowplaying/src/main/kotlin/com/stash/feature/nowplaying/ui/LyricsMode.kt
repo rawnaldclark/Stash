@@ -182,7 +182,7 @@ internal fun LyricsPane(
                     )
                     is LyricsBody.Plain -> LyricsPlainRenderer(b.text, look, selection = selection)
                     is LyricsBody.Message -> LyricsMessage(
-                        text = b.text,
+                        text = stringResource(b.text),
                         look = look,
                         accent = accent,
                         onRetry = if (b.canRetry) onRetry else null,
@@ -297,7 +297,7 @@ private fun LyricsMessage(
         )
         if (onRetry != null) {
             TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) {
-                Text("Try again", style = MaterialTheme.typography.labelLarge, color = accent())
+                Text(stringResource(R.string.listen_try_again), style = MaterialTheme.typography.labelLarge, color = accent())
             }
         }
     }
@@ -443,7 +443,7 @@ internal fun CompactCover(
     val request = rememberNpArtRequest(artModel)
     AsyncImage(
         model = request,
-        contentDescription = "Album art, back to the cover",
+        contentDescription = stringResource(R.string.np_cd_back_to_cover),
         contentScale = ContentScale.Crop,
         error = missingArt,
         fallback = missingArt,

@@ -2215,6 +2215,7 @@ private fun AlbumArtSection(
     val artRequest = com.stash.feature.nowplaying.ui.rememberNpArtRequest(artModel)
 
     val albumArtLabel = stringResource(R.string.np_cd_album_art)
+    // Pinched, the front lifts off to the whole screen like the pages inside.
     val lifted = remember(artRequest, albumArtLabel) {
         artModel?.let { com.stash.feature.nowplaying.ui.LiftedPage("front:$it", artRequest, albumArtLabel) }
     }
@@ -2450,7 +2451,7 @@ private fun PlaybackControls(
         if (!canSkip) Spacer(Modifier.size(48.dp)) else IconButton(onClick = onSkipNext) {
             Icon(
                 imageVector = Icons.Default.SkipNext,
-                contentDescription = stringResource(R.string.remote_cd_next),
+                contentDescription = stringResource(R.string.np_cd_next),
                 tint = npInk(),
                 modifier = Modifier.size(36.dp),
             )

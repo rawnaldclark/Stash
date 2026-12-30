@@ -1,7 +1,6 @@
 package com.stash.feature.nowplaying
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -494,7 +493,7 @@ fun MiniPlayer(
                         MiniIconButton(onClick = viewModel::onSkipNext) {
                             Icon(
                                 imageVector = Icons.Default.SkipNext,
-                                contentDescription = stringResource(R.string.remote_cd_next),
+                                contentDescription = stringResource(R.string.np_cd_next),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(22.dp),
                             )

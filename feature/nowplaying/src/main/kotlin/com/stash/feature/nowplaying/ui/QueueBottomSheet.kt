@@ -490,7 +490,7 @@ fun QueueBottomSheet(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.MoreVert,
-                                        contentDescription = "Track options",
+                                        contentDescription = stringResource(R.string.np_cd_track_options),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp),
                                     )

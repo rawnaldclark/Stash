@@ -386,9 +386,6 @@ private const val BREAK_NOTE_SPACING = 0.45f
 /** One slow breath of the ♪ row (a resting pulse, not a beat). */
 private const val BREAK_BREATH_MS = 2_400
 
-/** TalkBack's action on a lyric line ("Double-tap to play from this line"): tap-to-seek. */
-internal const val LYRIC_LINE_CLICK_LABEL = "Play from this line"
-
 /** The edge fades over the lyrics area: the web's 24px top, 120px bottom. */
 internal val LYRICS_FADE_TOP = 24.dp
 internal val LYRICS_FADE_BOTTOM = 120.dp
