@@ -201,9 +201,6 @@
     <!-- Under a face in the crowd -->
     <string name="room_host">host</string>
     <string name="room_cohost">co-host</string>
-    <!-- TalkBack: who is in the booth. %1$s: their name, or "You" -->
-    <string name="room_host_spoken">%1$s, host</string>
-    <string name="room_cohost_spoken">%1$s, co-host</string>
     <!-- This phone\'s own name in a list of people -->
     <string name="room_you">You</string>
     <!-- After the faces that fit: how many more people are in the room. %d: how many -->

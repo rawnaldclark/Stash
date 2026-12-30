@@ -23,7 +23,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -215,65 +214,6 @@ class SessionTalkBackTest {
             .performClick()
         assertThat(opened).isEqualTo(1)
     }
-
-    /** The open room's row of people says [words], once, and opens the list of everyone. */
-    private fun assertPeopleSay(room: ListenTogetherState.InRoom, words: String) {
-        var opened = 0
-        rule.setContent {
-            StashTheme(darkTheme = true) {
-                CrowdBand(crowdOf(room, FLOOR_FITS), room.myId, onShowEveryone = { opened++ }, private = room.isPrivate)
-            }
-        }
-        rule.onNode(hasClickAction())
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf(words)))
-            // "host" on its own, read after the names, sounded as if the listener were the host (heard on a phone on 2026-12-28).
-            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
-            .performClick()
-        assertThat(opened).isEqualTo(1)
-    }
-
-    /** [privateRoom] as Mia's phone has it: a guest of Rawn's. */
-    private val asGuest = privateRoom.copy(myId = "mia", isHost = false)
-
-    @Test fun `the row of people tells a guest who the host is`() = assertPeopleSay(asGuest, "Rawn, host. You")
-
-    @Test fun `the row of people tells the host who is there`() = assertPeopleSay(privateRoom, "You, host. Mia")
-
-    @Test fun `the row of people tells a host alone that nobody is there yet`() =
-        assertPeopleSay(privateRoom.copy(members = privateRoom.members.take(1)), "You, host. Waiting for friends to join")
-
-    @Test fun `the row of people says someone for a host without a name`() =
-        assertPeopleSay(asGuest.copy(members = listOf(RoomMember("me"), RoomMember("mia", "Mia"))), "Someone, host. You")
-
-    @Test fun `with the host's phone gone the row of people says only who is left`() =
-        assertPeopleSay(asGuest.copy(members = listOf(RoomMember("mia", "Mia"), RoomMember("jo", "Jo"))), "You, Jo")
-
-    @Test fun `in a public session the row of people tells a guest the host, the co-hosts and how many more`() {
-        val crowd = listOf(RoomMember("me", "Rawn"), RoomMember("lee", "Lee")) +
-            (1L..7L).map { RoomMember("g$it", "Guest $it", joinedAt = it) } + RoomMember("mia", "Mia", joinedAt = 8)
-        assertPeopleSay(
-            publicRoom.copy(
-                myId = "mia",
-                isHost = false,
-                members = crowd,
-                session = SessionInfo(station = "st", listeners = 10, cohosts = listOf("lee")),
-                role = SessionRole.LISTENER,
-            ),
-            "Rawn, host. Lee, co-host. You, Guest 1, Guest 2 and 5 more",
-        )
-    }
-
-    @Test fun `in a public session the row of people tells a co-host which one they are`() =
-        assertPeopleSay(
-            publicRoom.copy(
-                myId = "lee",
-                isHost = false,
-                members = listOf(RoomMember("me", "Rawn"), RoomMember("lee", "Lee"), RoomMember("mia", "Mia")),
-                session = SessionInfo(station = "st", listeners = 3, cohosts = listOf("lee")),
-                role = SessionRole.COHOST,
-            ),
-            "Rawn, host. You, co-host. Mia",
-        )
 
     private companion object {
         const val PLAYER = "The player"
