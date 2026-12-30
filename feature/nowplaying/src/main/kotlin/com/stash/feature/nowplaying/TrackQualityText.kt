@@ -1,5 +1,6 @@
 package com.stash.feature.nowplaying
 
+import android.content.res.Resources
 import com.stash.core.model.Track
 
 /**
@@ -13,7 +14,7 @@ import com.stash.core.model.Track
  * Returns null only when the codec is blank — in that case the caller
  * should render no line at all.
  */
-internal fun trackQualityText(track: Track): String? {
+internal fun trackQualityText(track: Track, resources: Resources): String? {
     // v0.9.13 fix: tracks downloaded before format-tracking was wired (pre-v0.9.11)
     // default to file_format = "opus" regardless of the actual codec — so a FLAC
     // file would render "OPUS · 4233 kbps", which is the source of "every track says
@@ -49,8 +50,10 @@ internal fun trackQualityText(track: Track): String? {
         // The service a lossless stream comes from (Qobuz, Tidal) is named
         // only in the signal-path sheet's Source row, never on this line.
         when (track.streamOrigin) {
-            "jiosaavn" -> add("via JioSaavn")
-            "youtube" -> add("via YT")
+            "jiosaavn" -> add(resources.getString(R.string.np_quality_via_jiosaavn))
+            "youtube" -> add(resources.getString(R.string.np_quality_via_yt))
+            // "Play my own files first": this is the listener's file, not a stream.
+            com.stash.core.data.library.OwnFiles.ORIGIN -> add(resources.getString(R.string.np_quality_own_file))
         }
     }.joinToString(" · ")
 }

@@ -1,72 +1,81 @@
 package com.stash.feature.library
 
+import android.content.res.Resources
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /**
  * An empty Library tab names the search or filter that emptied it; it used to say "Sync your
  * library to see tracks here" under a forgotten FLAC filter or a search that matched nothing.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class LibraryEmptyCopyTest {
 
+    private val resources: Resources by lazy { RuntimeEnvironment.getApplication().resources }
+
     @Test fun `no search and no filter keeps the tab's own empty line`() {
-        assertNull(noMatchMessage("songs", query = "  ", filter = SourceFilter.ALL))
+        assertNull(noMatchMessage(EmptyTab.SONGS, query = "  ", resources = resources, filter = SourceFilter.ALL))
     }
 
     @Test fun `a filter alone is named`() {
-        assertEquals("No FLAC songs in your library", noMatchMessage("songs", "", SourceFilter.FLAC))
+        assertEquals("No FLAC songs in your library", noMatchMessage(EmptyTab.SONGS, "", resources, SourceFilter.FLAC))
         assertEquals(
             "No 44.1 kHz FLAC songs in your library",
-            noMatchMessage("songs", "", SourceFilter.FLAC, flacRate = 44_100),
+            noMatchMessage(EmptyTab.SONGS, "", resources, SourceFilter.FLAC, flacRate = 44_100),
         )
     }
 
     @Test fun `a search alone is quoted`() {
-        assertEquals("No artists match “beatles”", noMatchMessage("artists", " beatles "))
+        assertEquals("No artists match “beatles”", noMatchMessage(EmptyTab.ARTISTS, " beatles ", resources))
     }
 
     @Test fun `search and filter together`() {
         assertEquals(
             "No Non-FLAC songs match “beatles”",
-            noMatchMessage("songs", "beatles", SourceFilter.NON_FLAC),
+            noMatchMessage(EmptyTab.SONGS, "beatles", resources, SourceFilter.NON_FLAC),
         )
     }
 
     @Test fun `only a real filter has a label`() {
-        assertNull(sourceFilterLabel(SourceFilter.ALL))
-        assertEquals("YouTube", sourceFilterLabel(SourceFilter.YOUTUBE))
+        assertNull(sourceFilterLabel(SourceFilter.ALL, resources))
+        assertEquals("YouTube", sourceFilterLabel(SourceFilter.YOUTUBE, resources))
     }
 
     // ── The not-downloaded filter (was "Online" until the mode took that name) ──
 
     @Test fun `the not-downloaded filter is never called Online, which is the mode's name`() {
-        assertEquals("Not downloaded", sourceFilterLabel(SourceFilter.ONLINE))
+        assertEquals("Not downloaded", sourceFilterLabel(SourceFilter.ONLINE, resources))
         for (filter in SourceFilter.entries) {
-            assertNotEquals("Online", sourceFilterLabel(filter))
-            assertNotEquals("Offline", sourceFilterLabel(filter))
+            assertNotEquals("Online", sourceFilterLabel(filter, resources))
+            assertNotEquals("Offline", sourceFilterLabel(filter, resources))
         }
     }
 
     @Test fun `its chip and empty lines read as plain phrases`() {
-        assertEquals("Showing songs that aren't downloaded", activeFilterChipLabel(SourceFilter.ONLINE))
-        assertEquals("No songs in your library that aren't downloaded", noMatchMessage("songs", "", SourceFilter.ONLINE))
+        assertEquals("Showing songs that aren't downloaded", activeFilterChipLabel(SourceFilter.ONLINE, resources))
+        assertEquals("No songs in your library that aren't downloaded", noMatchMessage(EmptyTab.SONGS, "", resources, SourceFilter.ONLINE))
         assertEquals(
             "No songs that aren't downloaded match “beatles”",
-            noMatchMessage("songs", " beatles ", SourceFilter.ONLINE),
+            noMatchMessage(EmptyTab.SONGS, " beatles ", resources, SourceFilter.ONLINE),
         )
     }
 
     @Test fun `every other filter's chip names it`() {
-        assertNull(activeFilterChipLabel(SourceFilter.ALL))
-        assertEquals("Showing FLAC only", activeFilterChipLabel(SourceFilter.FLAC))
-        assertEquals("Showing 96 kHz FLAC only", activeFilterChipLabel(SourceFilter.FLAC, flacRate = 96_000))
+        assertNull(activeFilterChipLabel(SourceFilter.ALL, resources))
+        assertEquals("Showing FLAC only", activeFilterChipLabel(SourceFilter.FLAC, resources))
+        assertEquals("Showing 96 kHz FLAC only", activeFilterChipLabel(SourceFilter.FLAC, resources, flacRate = 96_000))
         assertEquals(
             "Showing FLAC with no known sample rate",
-            activeFilterChipLabel(SourceFilter.FLAC, flacRate = UNKNOWN_FLAC_RATE),
+            activeFilterChipLabel(SourceFilter.FLAC, resources, flacRate = UNKNOWN_FLAC_RATE),
         )
-        assertEquals("Showing Downloaded only", activeFilterChipLabel(SourceFilter.DOWNLOADED))
+        assertEquals("Showing Downloaded only", activeFilterChipLabel(SourceFilter.DOWNLOADED, resources))
     }
 
     // ── A library with nothing downloaded ─────────────────────────────

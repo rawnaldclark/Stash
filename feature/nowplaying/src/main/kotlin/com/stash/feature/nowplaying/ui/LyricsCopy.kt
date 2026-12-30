@@ -48,6 +48,13 @@ internal fun lyricsRows(body: LyricsBody): List<String> = when (body) {
     else -> emptyList()
 }
 
+/** Which of [lyricsRows] is being sung at [positionMs]; the first in lyrics without times. */
+internal fun lyricsRowAt(body: LyricsBody, positionMs: Long): Int = when (body) {
+    is LyricsBody.Lines -> currentLineIndex(body.lines, positionMs)
+    is LyricsBody.Words -> ttmlRowAt(body.lyrics, positionMs)
+    else -> 0
+}
+
 /** A continuous run of selected rows, [start]..[end] inclusive. */
 internal data class LineRange(val start: Int, val end: Int) {
     operator fun contains(index: Int): Boolean = index in start..end
@@ -102,7 +109,7 @@ internal fun tidy(lines: List<String>): String {
  */
 internal fun copyLyricsToClipboard(context: Context, text: String, toastRes: Int) {
     context.getSystemService(ClipboardManager::class.java)
-        ?.setPrimaryClip(ClipData.newPlainText("Lyrics", text)) ?: return
+        ?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.np_lyrics_clipboard_label), text)) ?: return
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         Toast.makeText(context, context.getString(toastRes), Toast.LENGTH_SHORT).show()
     }

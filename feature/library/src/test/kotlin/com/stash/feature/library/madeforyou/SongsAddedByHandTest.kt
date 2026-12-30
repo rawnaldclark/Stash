@@ -44,6 +44,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
@@ -117,6 +118,7 @@ class SongsAddedByHandTest {
             player = mockk(relaxed = true),
             bot = StashBotPreference.Fixed(on = true),
             savedState = SavedStateHandle(mapOf("playlistId" to 1L)),
+            context = RuntimeEnvironment.getApplication(),
         )
     }
 

@@ -380,6 +380,9 @@
     <string name="private_here">%d here</string>
     <string name="private_just_you">just you</string>
     <string name="private_waiting">Waiting for friends to join</string>
+    <!-- Screen reader: the faces on the mini player. %1$s: "Maya, Sam +2". Then the whole of it while a guest's suggestion waits for the host. -->
+    <string name="private_listening_with">Listening with %1$s</string>
+    <string name="private_listening_suggestion">%1$s, a suggestion is waiting</string>
     <string name="private_host_paused">Paused for everyone. Press play to carry on.</string>
     <!-- The host\'s phone went away without ending it: short for the top bar, then in full in the room -->
     <string name="private_notice_host_gone">Finding a new host…</string>
@@ -617,6 +620,34 @@
     </plurals>
     <string name="np_lyrics_copy_menu">Copy lyrics</string>
     <string name="np_lyrics_copy_blocked">The lyrics provider doesn\'t allow copying</string>
+    <!-- Translating lyrics in Now Playing's lyrics view. The switch in the lyrics options menu: -->
+    <string name="np_translate_menu">Translate lyrics</string>
+    <!-- Asked before a language's translator is downloaded. %1$s: the language the lyrics are in ("Spanish") -->
+    <string name="np_translate_ask_title">Translate from %1$s?</string>
+    <!-- %1$s: the language the lyrics are in; %2$s: the reader's language; %3$s: a size ("26 MB") -->
+    <string name="np_translate_ask_body">To turn %1$s into %2$s, Stash downloads Firefox\'s translator from Mozilla: %3$s, once. After that, lyrics are translated on your phone, and they never leave it.</string>
+    <!-- A button under that text, for when Stash guessed the language wrong -->
+    <string name="np_translate_other_language">It\'s another language</string>
+    <string name="np_translate_download">Download</string>
+    <string name="np_translate_not_now">Not now</string>
+    <string name="np_translate_choose_title">Which language are these lyrics in?</string>
+    <!-- One line at the foot of the lyrics. %1$s: a language; %2$s: a size -->
+    <string name="np_translate_offer">Translate from %1$s · %2$s</string>
+    <!-- %1$s: a language; %2$s of %3$s: how much is downloaded ("12 MB of 26 MB") -->
+    <string name="np_translate_getting">Getting %1$s: %2$s of %3$s</string>
+    <string name="np_translate_cancel">Cancel</string>
+    <string name="np_translate_working">Translating from %1$s…</string>
+    <!-- A tap on it opens the list of languages, for when Stash guessed the language wrong -->
+    <string name="np_translate_done">Translated from %1$s on your phone</string>
+    <string name="np_translate_same">These lyrics are already in %1$s</string>
+    <string name="np_translate_unknown">Which language is this? Choose it to translate</string>
+    <!-- %1$s: the language the lyrics are in; %2$s: the reader's language -->
+    <string name="np_translate_no_model">Stash can\'t translate %1$s into %2$s yet</string>
+    <string name="np_translate_failed_download">Couldn\'t download %1$s. Try again</string>
+    <string name="np_translate_failed_room">Not enough room on your phone for %1$s. Try again</string>
+    <!-- "Android System WebView" is the name of an app on the phone -->
+    <string name="np_translate_failed_webview">Update Android System WebView to translate lyrics, then try again</string>
+    <string name="np_translate_failed">Couldn\'t translate these lyrics. Try again</string>
     <!-- Shown only on Android 12 and older; newer versions show their own "Copied" message -->
     <string name="np_lyrics_copied_all">Lyrics copied</string>
     <string name="np_lyrics_copied_line">Line copied</string>
@@ -756,4 +787,313 @@
     <string name="tidal_sheet_crossfade">Crossfade</string>
     <string name="tidal_sheet_off">Off for Tidal songs</string>
     <string name="tidal_sheet_stop">Stop using my Tidal</string>
+
+    <!-- Cast sheet -->
+    <string name="cast_cancel">Cancel</string>
+    <string name="cast_audio_effects_note">While casting, the speaker plays the music itself, so the equalizer, crossfade, loudness levelling and playback speed don\'t apply.</string>
+    <string name="cast_looking_for_speakers">Looking for speakers…</string>
+    <string name="cast_same_wifi_note">Your phone and the speaker need to be on the same Wi-Fi.</string>
+    <string name="cast_speaker_volume">Speaker volume</string>
+    <string name="cast_stop">Stop casting</string>
+
+    <!-- Handoff card -->
+    <string name="handoff_close">Close</string>
+    <string name="handoff_cd_continue_from">Continue %1$s from %2$s</string>
+    <!-- The two lines on that card; the other device's name follows in bold, so each ends in a space. -->
+    <string name="handoff_playing_now_on">"Playing now on "</string>
+    <string name="handoff_continue_from">"Continue from "</string>
+    <string name="handoff_cd_continue_here">Continue here</string>
+    <string name="handoff_cd_dismiss">Dismiss Continue from %1$s</string>
+
+    <!-- Remote card & sheet -->
+    <string name="remote_cd_card">%1$s by %2$s. %3$s. Open the remote</string>
+    <string name="remote_cd_pause_on">Pause on %1$s</string>
+    <string name="remote_cd_play_on">Play on %1$s</string>
+    <string name="remote_cd_next_on">Next song on %1$s</string>
+    <string name="remote_paused_on">Paused on %1$s</string>
+    <string name="remote_needs_gesture">%1$s: browsers only start music in a tab you\'ve touched.</string>
+    <string name="remote_cd_prev">Previous song</string>
+    <string name="remote_cd_pause">Pause</string>
+    <string name="remote_cd_play">Play</string>
+    <string name="remote_cd_next">Next song</string>
+    <string name="remote_cd_position">Position in %1$s</string>
+    <string name="remote_cd_volume">Volume on %1$s</string>
+
+    <!-- Listen Together -->
+    <string name="listen_back">Back</string>
+    <string name="listen_session_full_title">This session is full</string>
+    <string name="listen_session_full_body">A private session holds 10 people. Try again when someone leaves.</string>
+    <string name="listen_session_ended_title">This session has ended</string>
+    <string name="listen_session_ended_body">Ask your friend for a new invite.</string>
+    <string name="listen_session_rate_limited_title">Too many tries</string>
+    <string name="listen_session_rate_limited_body">Wait a minute, then try again.</string>
+    <string name="listen_session_failed_title">Couldn\'t reach the session</string>
+    <string name="listen_session_failed_body">Check your connection and try again.</string>
+    <string name="listen_try_again">Try again</string>
+    <string name="listen_friend">a friend</string>
+    <string name="listen_you_are_in_session">You\'re in %1$s\'s session</string>
+    <string name="listen_join_session">Join %1$s\'s session</string>
+    <plurals name="listen_listening_now">
+        <item quantity="one">%d listening now</item>
+        <item quantity="other">%d listening now</item>
+    </plurals>
+    <string name="listen_now_playing_label">NOW PLAYING</string>
+    <string name="listen_show_my_name_as">Show my name as</string>
+    <string name="listen_joining">Joining…</string>
+    <string name="listen_open_session">Open the session</string>
+    <string name="listen_join">Join</string>
+    <string name="listen_join_note_hosting">You\'re hosting another session. Joining this one hands yours to someone else.</string>
+    <string name="listen_join_note_in_other">You\'ll leave your current session.</string>
+    <string name="listen_join_note_queue">Your own queue is set aside and comes back when you leave.</string>
+    <string name="listen_start">Start</string>
+    <string name="listen_cd_react">React</string>
+    <string name="listen_event_joined">%1$s joined</string>
+    <string name="listen_event_left">%1$s left</string>
+    <string name="listen_event_skipped">%1$s skipped</string>
+    <string name="listen_event_went_back">%1$s went back</string>
+    <string name="listen_event_paused">%1$s paused</string>
+    <string name="listen_event_resumed">%1$s resumed</string>
+    <string name="listen_event_hosting_you">You\'re hosting now</string>
+    <string name="listen_event_hosting_other">%1$s is hosting now</string>
+    <string name="listen_a11y_move_up">Move up</string>
+    <string name="listen_a11y_move_down">Move down</string>
+
+    <!-- Player sheet & UI components -->
+    <string name="np_pane_title">Now Playing</string>
+    <string name="np_close_player">Close the player</string>
+    <string name="np_open_lyrics">Open lyrics</string>
+    <string name="np_cd_album_art">Album art</string>
+    <string name="np_a11y_next_page">Next page</string>
+    <string name="np_a11y_prev_page">Previous page</string>
+    <string name="np_cd_playback_position">Playback position</string>
+    <string name="np_a11y_playback_position_state">%1$s of %2$s</string>
+    <string name="np_a11y_back_10s">Back 10 seconds</string>
+    <string name="np_a11y_forward_10s">Forward 10 seconds</string>
+    <string name="np_view_lyrics">View lyrics ♪</string>
+    <string name="np_instrumental_break">Instrumental break</string>
+    <string name="np_lyrics_clipboard_label">Lyrics</string>
+    <string name="np_lyrics_looking">Looking for lyrics</string>
+    <!-- Where the lyrics would be: none found, a song without words, or they couldn't be loaded ("Try again" follows where it helps). -->
+    <string name="np_lyrics_none">No lyrics for this song</string>
+    <string name="np_lyrics_instrumental">♪ Instrumental</string>
+    <string name="np_lyrics_error">Couldn\'t load lyrics</string>
+    <!-- Screen reader: what a double tap on a line of the lyrics does ("Double tap to play from this line"). -->
+    <string name="np_lyrics_play_from_line">Play from this line</string>
+    <string name="np_lyrics_from_provider">Lyrics from %1$s</string>
+    <string name="np_lyrics_source_unknown">Lyrics source unknown</string>
+    <string name="np_cd_back_to_cover">Album art, back to the cover</string>
+    <string name="np_cd_lyrics_options">Lyrics options</string>
+    <string name="np_lyrics_sync_offset">Sync offset</string>
+    <string name="np_lyrics_live_line">Live line on cover</string>
+    <string name="np_lyrics_getting_word_synced">Looking…</string>
+    <string name="np_lyrics_get_word_synced">Get word-synced lyrics</string>
+    <string name="np_lyrics_saving_file">Saving…</string>
+    <string name="np_lyrics_save_file">Save with song file</string>
+    <string name="np_lyrics_adjust_sync_title">Adjust sync</string>
+    <string name="np_lyrics_adjust_sync_hint">Positive delays lyrics, negative shows them earlier.</string>
+    <string name="np_lyrics_apply_all_output">Apply to all songs on %1$s</string>
+    <string name="np_lyrics_for_all_output">For all songs on %1$s</string>
+    <string name="np_lyrics_song_adds_offset">This song adds %1$s of its own.</string>
+    <string name="np_lyrics_output_adds_offset">%1$s adds %2$s to every song.</string>
+    <string name="np_lyrics_further_out">Further out:</string>
+    <string name="np_lyrics_seconds_label">Seconds</string>
+    <string name="np_lyrics_reset_zero">Reset to 0</string>
+    <string name="np_done">Done</string>
+    <string name="np_a11y_put_page_back">Put the page back</string>
+    <string name="np_queue_up_next">Up Next</string>
+    <string name="np_queue_removed_track">Removed %1$s</string>
+    <string name="np_undo">Undo</string>
+    <string name="np_a11y_remove_from_queue">Remove from queue</string>
+    <!-- Screen reader: the menu button beside a song in the queue. -->
+    <string name="np_cd_track_options">Track options</string>
+    <string name="np_cd_drag_reorder">Drag to reorder</string>
+    <string name="np_queue_no_upcoming">No upcoming tracks</string>
+    <string name="np_queue_title">Queue</string>
+    <string name="np_queue_playing_from">Playing from %1$s</string>
+    <string name="np_queue_track_position">%1$d of %2$d tracks</string>
+    <string name="np_queue_drag_hint">Drag ≡ to reorder</string>
+    <string name="np_cd_now_playing">Now playing</string>
+    <plurals name="np_queue_more_songs">
+        <item quantity="one">And %1$s more song</item>
+        <item quantity="other">And %1$s more songs</item>
+    </plurals>
+    <string name="signal_badge_bit_perfect">Bit-perfect</string>
+    <string name="signal_badge_hires">Hi-Res</string>
+    <string name="signal_path_title">Signal path</string>
+    <string name="signal_path_empty">Start playing to see the path from file to DAC.</string>
+    <string name="signal_state_unaltered">unaltered</string>
+    <string name="signal_state_alters">alters the signal</string>
+    <string name="signal_hires_output_settings">Hi-Res output settings</string>
+    <string name="np_a11y_show_front_cover">Show front cover</string>
+    <string name="np_a11y_show_back_cover">Show back cover</string>
+
+    <!-- MiniPlayer & NowPlayingActionsUi -->
+    <string name="np_mini_up_next">Up next</string>
+    <string name="np_mini_loading">Loading</string>
+    <string name="np_mini_playing">Playing</string>
+    <string name="np_mini_paused">Paused</string>
+    <string name="np_action_tuning_radio">Tuning radio</string>
+    <string name="np_action_stop_radio">Stop radio</string>
+    <string name="np_action_start_radio">Start radio</string>
+    <string name="np_action_hide_lyrics">Hide lyrics</string>
+    <string name="np_action_lyrics">Lyrics</string>
+    <string name="np_action_save_to_playlist">Save to Playlist</string>
+    <string name="np_action_share_song">Share song</string>
+    <string name="np_action_post_to_community">Post to Community</string>
+    <string name="np_action_view_album">View Album</string>
+    <string name="np_action_equalizer">Equalizer</string>
+    <string name="np_action_download">Download</string>
+    <string name="np_action_downloaded">Downloaded</string>
+    <string name="np_action_remove_download">Remove download</string>
+    <string name="np_action_flag_wrong_match">Flag as Wrong Match</string>
+    <string name="np_action_radio">Radio</string>
+    <string name="np_action_playback_speed">Playback speed</string>
+    <string name="np_action_playback_speed_detail">Playback speed · %1$s</string>
+    <string name="np_cd_standard_art">Standard art</string>
+    <string name="np_cd_full_art">Full art</string>
+    <string name="np_cd_more_actions_downloading">More actions, downloading</string>
+    <string name="np_cd_more_actions">More actions</string>
+    <string name="np_options_title">Track Options</string>
+    <string name="np_options_edit">Edit</string>
+    <string name="np_customize_top_bar">Customize top bar</string>
+    <string name="np_pins_full">The top bar is full. Unpin one to make room.</string>
+    <string name="np_pins_cap_hint">Pin up to %1$d actions to the top bar. The rest stay in this menu.</string>
+    <string name="np_pins_in_top_bar">In the top bar · %1$d of %2$d</string>
+    <string name="np_pins_nothing_pinned">Nothing pinned. The top bar keeps just the menu button.</string>
+    <string name="np_pins_in_this_menu">In this menu</string>
+    <string name="np_pins_beside_title">Beside the title</string>
+    <string name="np_pins_reset">Reset to Radio and Queue</string>
+    <string name="np_pins_state_pinned">Pinned to the top bar</string>
+    <string name="np_pins_state_full">In the menu. The top bar is full</string>
+    <string name="np_pins_state_menu">In the menu</string>
+    <string name="np_title_choice_sleep_timer">Sleep timer</string>
+    <string name="np_title_choice_none">Nothing</string>
+    <string name="np_title_choice_beside">Beside the title</string>
+    <string name="np_title_choice_not_beside">Not beside the title</string>
+
+    <!-- Playback speed, sleep timer, track quality, up next -->
+    <string name="np_speed_normal">Normal</string>
+    <string name="np_sleep_end_badge">End</string>
+    <string name="np_sleep_cd_countdown">Sleep timer: %1$s left</string>
+    <string name="np_sleep_cd_end_of_track">Sleep timer: pauses at the end of this track</string>
+    <string name="np_sleep_cd_off">Set sleep timer</string>
+    <string name="np_sleep_pauses_in">Music pauses in %1$s</string>
+    <plurals name="np_unit_hours">
+        <item quantity="one">%d hour</item>
+        <item quantity="other">%d hours</item>
+    </plurals>
+    <plurals name="np_unit_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <plurals name="np_unit_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
+    <string name="np_quality_via_jiosaavn">via JioSaavn</string>
+    <string name="np_quality_via_yt">via YT</string>
+    <!-- After the format, when a song plays from the listener's own file in place of a stream: "FLAC · your own file" -->
+    <string name="np_quality_own_file">your own file</string>
+    <string name="np_up_next_prefix">Up next</string>
+    <string name="np_up_next_repeating">Repeating this song</string>
+    <string name="np_up_next_repeating_lower">repeating this song</string>
+    <string name="np_up_next_song_by">%1$s by %2$s</string>
+    <string name="np_up_next_cd_queue">Up next: %1$s. Opens the queue.</string>
+
+    <!-- DownloadWatch -->
+    <string name="np_download_failed">Couldn\'t download \'%1$s\'.</string>
+    <string name="np_download_wait_aac">\'%1$s\' isn\'t available as AAC yet.</string>
+    <string name="np_download_wait_reset">\'%1$s\' is waiting for the daily reset.</string>
+    <string name="np_download_wait_tidal_busy">Tidal is busy. Trying \'%1$s\' again shortly.</string>
+    <string name="np_download_wait_fallback">\'%1$s\' waits for Lossy fallback to be on.</string>
+    <string name="np_download_wait_lossless">Waiting for a lossless copy of \'%1$s\'.</string>
+    <string name="np_download_cancelled">Download of \'%1$s\' cancelled.</string>
+
+    <!-- NowPlayingViewModel messages -->
+    <string name="np_err_find_artist">Couldn\'t find this artist</string>
+    <string name="np_err_no_artist_tag">This file has no artist tag.</string>
+    <string name="np_err_restore_queue">Couldn\'t put that song back in the queue.</string>
+    <string name="np_err_save_playlist">Couldn\'t save to playlist.</string>
+    <string name="np_saved_to_named_playlist">Saved to %1$s.</string>
+    <string name="np_saved_to_playlist">Saved to playlist.</string>
+    <string name="np_err_create_playlist">Couldn\'t create the playlist.</string>
+    <string name="np_err_flag_song">Couldn\'t flag this song.</string>
+    <string name="np_msg_playing_next">Playing next</string>
+    <string name="np_msg_download_removed">Download removed.</string>
+    <string name="np_err_queue_download">Couldn\'t queue download.</string>
+    <string name="np_msg_already_on_phone">Already on your phone.</string>
+    <string name="np_msg_downloading">Downloading…</string>
+    <string name="np_msg_looking_for_flac">Looking for FLAC…</string>
+    <string name="np_err_folder_songs_delete">Songs from your folders can\'t be deleted or blocked here.</string>
+    <string name="np_err_not_in_library_delete">This song isn\'t in your library, so there\'s nothing to delete.</string>
+    <string name="np_err_block_song">Couldn\'t block this song.</string>
+    <string name="np_msg_blocked_syncs">Blocked from future syncs.</string>
+    <string name="np_msg_deleted_and_blocked">Deleted and blocked from future syncs.</string>
+    <string name="np_msg_deleted_device">Deleted from your device.</string>
+    <string name="np_err_delete_song">Couldn\'t delete this song.</string>
+    <string name="np_msg_looking_word_synced">Looking for word-synced lyrics…</string>
+    <string name="np_ttml_no_lyrics">No lyrics found for this song</string>
+    <string name="np_ttml_not_loaded">Lyrics aren\'t loaded yet, try again from the lyrics view</string>
+    <string name="np_ttml_upgraded">Word-synced lyrics added</string>
+    <string name="np_ttml_no_ttml">No word-synced lyrics available for this song</string>
+    <string name="np_ttml_not_ready">Word-synced lyrics aren\'t ready yet. Try again in a minute</string>
+    <string name="np_ttml_paused">Word-synced lyrics are paused for a few minutes after repeated timeouts</string>
+    <string name="np_ttml_rate_limited">Word-synced lyrics are rate-limiting, try again later</string>
+    <string name="np_ttml_unconfirmed_miss">A word-synced lyrics service didn\'t respond, and the others have none for this song</string>
+    <string name="np_ttml_failed">Couldn\'t reach the word-synced lyrics services</string>
+    <string name="np_ttml_skipped">Nothing to upgrade for this song</string>
+    <string name="np_err_word_synced">Couldn\'t get word-synced lyrics.</string>
+    <string name="np_lyrics_export_saved_from">Saved %1$s lyrics with the song file</string>
+    <string name="np_lyrics_export_no_other">No other lyrics source has this song, so there\'s nothing to save as a file</string>
+    <string name="np_lyrics_export_saved">Lyrics saved with the song file</string>
+    <string name="np_lyrics_export_none">No lyrics found for this track</string>
+    <string name="np_lyrics_export_not_fetched">Couldn\'t fetch lyrics yet — try again from the lyrics view</string>
+    <string name="np_lyrics_export_err">Couldn\'t save lyrics</string>
+    <string name="np_msg_for_track">%1$s for \'%2$s\'.</string>
+    <string name="np_msg_period">%1$s.</string>
+    <string name="np_err_unlike">Couldn\'t remove from Liked Songs</string>
+    <string name="np_err_like">Couldn\'t add to Liked Songs</string>
+    <string name="np_flac_upgraded">Upgraded to FLAC</string>
+    <string name="np_flac_no_match">No lossless match found</string>
+    <string name="np_flac_error">Couldn\'t check lossless sources</string>
+    <string name="np_flac_paced">Lossless is busy — try again later</string>
+
+    <!-- NowPlayingScreen UI -->
+    <string name="np_inside_page_desc">Inside page %1$d of %2$d</string>
+    <string name="np_cd_back_cover">Back cover</string>
+    <!-- Beside album art that comes from Discogs. The words are the ones Discogs asks for, so they stay in English. -->
+    <string name="np_discogs_credit" translatable="false">Data provided by Discogs</string>
+    <string name="np_delete_block_title">Delete and block \'%1$s\'?</string>
+    <string name="np_delete_title">Delete \'%1$s\'?</string>
+    <string name="np_delete_block_body">It\'s deleted from your device and every playlist, and future syncs never bring it back.</string>
+    <string name="np_delete_body">It\'s deleted from your device and removed from your playlists and Liked Songs.</string>
+    <string name="np_delete_block_confirm">Delete &amp; Block</string>
+    <string name="np_delete_confirm">Delete</string>
+    <string name="np_wrong_match_title">What\'s wrong with this song?</string>
+    <string name="np_wrong_match_body">Pick what should happen to \'%1$s\'.</string>
+    <string name="np_wrong_match_find_flac">Find in FLAC</string>
+    <string name="np_wrong_match_better">Find a better match</string>
+    <string name="np_wrong_match_delete">Delete from library</string>
+    <string name="np_wrong_match_delete_block">Delete and block forever</string>
+    <string name="np_back_to_cover">Back to the cover</string>
+    <string name="np_dismiss">Dismiss</string>
+    <string name="np_not_playing">Not Playing</string>
+    <string name="np_cd_open_artist">Open artist</string>
+    <string name="np_cd_shuffle">Shuffle</string>
+    <string name="np_cd_previous">Previous</string>
+    <string name="np_cd_next">Next</string>
+    <string name="np_cd_repeat">Repeat</string>
+    <string name="np_cd_show_signal_path">Show signal path</string>
+    <string name="np_cd_streaming">Streaming</string>
+    <string name="np_sleep_title">Sleep Timer</string>
+    <string name="np_sleep_end_of_track_note">End of track: music pauses when this song ends</string>
+    <string name="np_sleep_minutes_option">%1$d min</string>
+    <string name="np_sleep_custom">Custom</string>
+    <string name="np_sleep_end_of_track_option">End of Track</string>
+    <string name="np_sleep_cancel_timer">Cancel timer</string>
+    <string name="np_sleep_custom_title">Custom sleep timer</string>
+    <string name="np_sleep_minutes_label">Minutes</string>
+    <string name="np_speed_custom_title">Custom speed</string>
+    <string name="np_speed_custom_label">Speed (0.1 – 4.0)</string>
+    <string name="np_speed_suffix_x">x</string>
 </resources>

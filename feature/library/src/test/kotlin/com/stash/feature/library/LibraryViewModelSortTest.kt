@@ -5,6 +5,9 @@ import com.google.common.truth.Truth.assertWithMessage
 import com.stash.core.auth.model.AuthState
 import com.stash.core.data.album.SavedAlbum
 import com.stash.core.data.db.dao.ArtistSummary
+import com.stash.core.data.genre.ArtistGenreIndex
+import com.stash.core.data.genre.ArtistGenreRepository
+import com.stash.core.data.genre.WeightedGenre
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.model.MusicSource
 import com.stash.core.model.PlayerState
@@ -24,9 +27,11 @@ import com.stash.feature.library.SortOrder.RECENT
 import com.stash.feature.library.SortOrder.RECENTLY_PLAYED
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -35,11 +40,16 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 
 /**
@@ -49,6 +59,8 @@ import org.mockito.kotlin.verify
  * its list alone. The orders' own rules: [LibrarySortingTest].
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class LibraryViewModelSortTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -283,6 +295,32 @@ class LibraryViewModelSortTest {
         assertThat(state.sorts.playlists).isEqualTo(MOST_SONGS)
     }
 
+    // ── Genre ───────────────────────────────────────────────────────────────
+
+    /** Pixel 5, Dec 30: a song given another artist moved to that artist's genre only when the Library was opened again. */
+    @Test fun an_artist_typed_while_the_genre_order_is_open_is_asked_about_at_once() = runTest {
+        val genres: ArtistGenreRepository = mock {
+            on { genreIndex } doReturn flowOf(ArtistGenreIndex.of(mapOf("Drake" to listOf(WeightedGenre("hip-hop", 1f)))))
+        }
+        val library = MutableStateFlow(songs)
+        val vm = buildVm(library = library, store = storeMock(perList = mapOf(SortList.SONGS to GENRE)), genres = genres)
+        backgroundScope.launch { vm.uiState.collect {} }
+        suspend fun shownWith(artist: String) {
+            library.value = songs.map { if (it.id == 14L) it.copy(artist = artist) else it }
+            vm.uiState.first { state -> state.genreSections.isNotEmpty() && state.tracks.any { it.id == 14L && it.artist == artist } }
+        }
+
+        shownWith("Cher")
+        verify(genres, times(1)).requestRefresh(false) // the order opening; ABBA and Cher were there then
+
+        shownWith("Elbow")
+        verify(genres, times(2)).requestRefresh(false)
+
+        shownWith("Drake") // the genre is known
+        shownWith("Elbow") // asked about already
+        verify(genres, times(2)).requestRefresh(false)
+    }
+
     // ── Kept from before the per-tab sorts ──────────────────────────────────
 
     @Test fun librarySongCount_is_the_unfiltered_total_regardless_of_source_filter() = runTest {
@@ -327,10 +365,12 @@ class LibraryViewModelSortTest {
         tracks: List<Track> = songs,
         liked: List<Track> = emptyList(),
         store: LibraryPreferencesStore = storeMock(),
+        library: Flow<List<Track>> = flowOf(tracks),
+        genres: ArtistGenreRepository? = null,
     ): LibraryViewModel {
         val musicRepository: MusicRepository = mock {
-            on { getAllTracks() } doReturn flowOf(tracks)
-            on { getLibraryTracksIncludingOnline() } doReturn flowOf(tracks)
+            on { getAllTracks() } doReturn library
+            on { getLibraryTracksIncludingOnline() } doReturn library
             on { getAllPlaylists() } doReturn flowOf(playlists)
             on { getAllArtists() } doReturn flowOf(artistRows)
             on { getLibraryAlbums() } doReturn flowOf(albums)
@@ -359,6 +399,8 @@ class LibraryViewModelSortTest {
             libraryDeepLinkController = com.stash.core.data.navigation.LibraryDeepLinkController(),
             artistImageDao = mock { on { observeAll() } doReturn flowOf(emptyList()) },
             sharedMixRepository = mock { on { observeActiveFollowedIds() }.thenReturn(flowOf(emptyList())) },
+            context = RuntimeEnvironment.getApplication(),
+            artistGenreRepository = genres,
         )
     }
 }

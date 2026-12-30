@@ -5,6 +5,7 @@ import com.stash.core.common.Clock
 import com.stash.core.data.db.dao.LyricsDao
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.LyricsEntity
+import com.stash.core.data.library.SongEdits
 import com.stash.core.data.prefs.LyricsPreference
 import com.stash.core.data.prefs.LyricsSourcePreference
 import com.stash.data.lyrics.sidecar.LyricsSidecarWriter
@@ -135,6 +136,7 @@ class LyricsRepository @Inject constructor(
     private val sidecarWriter: LyricsSidecarWriter,
     private val clock: Clock,
     private val lyricsPreference: LyricsPreference,
+    private val songEdits: SongEdits? = null,
 ) {
 
     /** The scope shared walks run in, so a caller leaving (a closed screen) doesn't cancel them. */
@@ -336,7 +338,7 @@ class LyricsRepository @Inject constructor(
      * song has no file, no other source has it, or the write failed. The stored row is not touched.
      */
     suspend fun writeSidecarFromOtherSources(trackId: Long, ids: LyricsIds? = null, interactive: Boolean = false): String? {
-        val track = trackDao.getById(trackId) ?: return null
+        val track = trackDao.getById(trackId)?.let { songEdits?.asItCame(it) ?: it } ?: return null
         if (track.filePath == null) return null
         val query = LyricsQuery(
             trackId = track.id,
@@ -601,7 +603,7 @@ class LyricsRepository @Inject constructor(
         if (ttmlSources.isEmpty()) return TtmlUpgradeResult.SKIPPED
         val before = lyricsDao.get(trackId) ?: return TtmlUpgradeResult.SKIPPED
         if (before.ttml != null || before.instrumental) return TtmlUpgradeResult.SKIPPED
-        val track = trackDao.getById(trackId) ?: return TtmlUpgradeResult.SKIPPED
+        val track = trackDao.getById(trackId)?.let { songEdits?.asItCame(it) ?: it } ?: return TtmlUpgradeResult.SKIPPED
 
         val query = LyricsQuery(
             trackId = track.id,
@@ -729,7 +731,7 @@ class LyricsRepository @Inject constructor(
             inFlight[flightKey] ?: run {
                 val startedIn = generation
                 walkScope.async(start = CoroutineStart.LAZY) {
-                    val outcome = walkSourcesNotingApple(query)
+                    val outcome = walkByItsNames(query)
                     // Filed by the walk itself, before it completes: a completion handler runs a moment after
                     // the walk counts as complete, so an asker could have its answer back and still find the
                     // memory empty, or (fresh) join the walk that had just ended.
@@ -762,6 +764,21 @@ class LyricsRepository @Inject constructor(
             return null
         }
         return cached
+    }
+
+    /**
+     * A song the listener renamed (Edit details) is looked up by the names it came with, as every source knows it by those;
+     * where they find nothing, by the listener's own: a corrected title may be the one that has lyrics.
+     */
+    private suspend fun walkByItsNames(query: LyricsQuery): WalkOutcome {
+        val first = songEdits?.of(query.trackId)?.takeIf { it.named } ?: return walkSourcesNotingApple(query)
+        val asItCame = walkSourcesNotingApple(
+            query.copy(
+                title = first.title, artist = first.artist,
+                album = first.album.ifBlank { null }, albumArtist = first.albumArtist.ifBlank { null },
+            ),
+        )
+        return if (asItCame.result != null) asItCame else walkSourcesNotingApple(query)
     }
 
     /** Walks the active sources in order: the first hit, plus whether Apple was asked and cleanly returned nothing. */

@@ -1,13 +1,15 @@
 package com.stash.feature.library.share
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.stash.core.common.extensions.pluralize
 import com.stash.core.data.playlistfile.PlaylistFileExport
 import com.stash.core.data.playlistfile.PlaylistFileExportResult
 import com.stash.core.data.playlistfile.PlaylistTextExport
 import com.stash.data.ytmusic.YouTubeMusicPlaylistExport
+import com.stash.feature.library.R
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +26,7 @@ class PlaylistExportViewModel @Inject constructor(
     private val export: PlaylistFileExport,
     private val youTube: YouTubeMusicPlaylistExport,
     private val youTubeExports: PlaylistYouTubeExports,
+    @param:ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val _state = MutableStateFlow(PlaylistExportUiState())
     val state: StateFlow<PlaylistExportUiState> = _state
@@ -60,9 +63,17 @@ class PlaylistExportViewModel @Inject constructor(
         _state.value = PlaylistExportUiState(working = true)
         viewModelScope.launch {
             _state.value = when (val r = export.writeText(playlistId, uri)) {
-                is PlaylistFileExportResult.Saved -> PlaylistExportUiState(message = "Saved ${pluralize(r.songs, "song")}.")
-                PlaylistFileExportResult.Empty -> PlaylistExportUiState(message = "This playlist has no songs to save.", isError = true)
-                PlaylistFileExportResult.Failed -> PlaylistExportUiState(message = "Couldn't save the file.", isError = true)
+                is PlaylistFileExportResult.Saved -> PlaylistExportUiState(
+                    message = context.resources.getQuantityString(R.plurals.playlist_export_saved, r.songs, r.songs),
+                )
+                PlaylistFileExportResult.Empty -> PlaylistExportUiState(
+                    message = context.getString(R.string.playlist_export_empty),
+                    isError = true,
+                )
+                PlaylistFileExportResult.Failed -> PlaylistExportUiState(
+                    message = context.getString(R.string.playlist_export_failed),
+                    isError = true,
+                )
             }
         }
     }

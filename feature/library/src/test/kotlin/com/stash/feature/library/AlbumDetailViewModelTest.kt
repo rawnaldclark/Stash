@@ -21,6 +21,10 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argThat
 import org.mockito.kotlin.doReturn
@@ -37,6 +41,8 @@ import org.mockito.kotlin.whenever
  * Add to playlist / Download.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class AlbumDetailViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -334,6 +340,7 @@ class AlbumDetailViewModelTest {
         connectivityMonitor: ConnectivityMonitor = mock { on { isConnected() } doReturn true },
     ): AlbumDetailViewModel = AlbumDetailViewModel(
         savedStateHandle = savedStateHandle,
+        context = RuntimeEnvironment.getApplication(),
         musicRepository = musicRepository,
         playerRepository = playerRepository,
         connectivityMonitor = connectivityMonitor,

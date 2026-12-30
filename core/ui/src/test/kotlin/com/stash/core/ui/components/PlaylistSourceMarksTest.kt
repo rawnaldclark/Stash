@@ -76,7 +76,7 @@ class PlaylistSourceMarksTest {
 
     @Test
     fun `a list that came as song names alone, a file or a ListenBrainz playlist, names no service`() {
-        listOf("custom_link_file_0123456789abcdef01234567", "custom_link_lb_54cc305b-f68e-4ab8-a2b9-3188727a3b5b").forEach { id ->
+        listOf("custom_link_file_0123456789abcdef01234567", "custom_link_lb_54cc305b-f68e-4ab8-a2b9-3188727a3b5b", "custom_link_dz_2255104706").forEach { id ->
             assertThat(playlistSourceMarks(BOTH, id, listOf(song(BOTH), song(SPOTIFY), song(YOUTUBE)))).isEmpty()
             assertThat(playlistSourceMark(BOTH, id)).isNull()
         }

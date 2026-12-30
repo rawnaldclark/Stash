@@ -167,6 +167,10 @@ class StashApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var cloudUploads: com.stash.data.cloud.upload.CloudUploads
 
+    /** Automatic backups to a folder the listener picked: off until they turn them on. */
+    @Inject
+    lateinit var autoBackups: com.stash.core.data.backup.AutoBackups
+
     @Inject
     lateinit var losslessSourcePreferences: com.stash.data.download.lossless.LosslessSourcePreferences
 
@@ -337,6 +341,9 @@ class StashApplication : Application(), Configuration.Provider {
     /** Songs saved without their catalogue lookup in a busy sync: the pass for them is queued at start when any are left. */
     @Inject
     lateinit var owedTagLookups: com.stash.data.download.files.OwedTagLookups
+
+    @Inject
+    lateinit var songEdits: com.stash.core.data.library.SongEdits
 
     /** Gate for the one-time canonical re-key after schema 55, see [maybeEnqueueCanonicalRecompute]. */
     @Inject
@@ -716,6 +723,7 @@ class StashApplication : Application(), Configuration.Provider {
             // Your record's taste once a day (nothing without an import): the mixes follow the newest plays
             com.stash.feature.record.taste.RecordTasteWorker.schedule(this@StashApplication)
             com.stash.data.lyrics.worker.SpicyLyricsExpiryWorker.schedulePeriodic(this@StashApplication)
+            autoBackups.ensureScheduled()
         }
         // Auto-sync used to be one delayed chain that nothing re-armed, so an
         // upgrading user with it on has no daily trigger yet. KEEP leaves an
@@ -885,6 +893,25 @@ class StashApplication : Application(), Configuration.Provider {
                 throw e
             } catch (e: Exception) {
                 Log.w("StashStartup", "tag lookup pass not queued", e)
+            }
+        }
+        // Before a sync can ask: an edited song is recognised by the names it came with.
+        applicationScope.launch {
+            try {
+                songEdits.keepFirstNames()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("StashStartup", "edited songs' first names not kept", e)
+            }
+        }
+        applicationScope.launch {
+            try {
+                com.stash.data.download.files.SongFileWork.scheduleIfOwed(applicationContext, songEdits)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("StashStartup", "edited songs' files not queued", e)
             }
         }
         // No automatic lyrics walk over the library (owner decision 2026-10-21): the word-synced
