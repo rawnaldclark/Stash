@@ -80,12 +80,13 @@ class BlocklistGuard @Inject constructor(
     /**
      * Whether blocking [track] would reach another row that a playlist other than [exceptPlaylistId] holds: the key is the
      * song's words, so the same song from the other service, or another version of it, goes by the same one. The library
-     * would hide that row while the block stands, and the next sync would take it out of its synced playlists.
+     * would hide that row while the block stands, and the next sync would take it out of its synced playlists. A song the
+     * listener renamed goes by the names it came with, as [block] keeps it.
      */
     suspend fun reachesSongInAnotherPlaylist(track: TrackEntity, exceptPlaylistId: Long): Boolean =
         trackDao.findAllByCanonicalIdentity(
-            title = matcher.canonicalTitle(track.title),
-            artist = matcher.canonicalArtist(track.artist),
+            title = matcher.canonicalTitle(FirstNames.titleOf(track)),
+            artist = matcher.canonicalArtist(FirstNames.artistOf(track)),
         ).any { it.id != track.id && trackDao.countOtherPlaylistsClaimingTrack(it.id, exceptPlaylistId) > 0 }
 
     /**
