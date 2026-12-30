@@ -46,7 +46,7 @@
     <string name="session_only_host_changes_song">Só o anfitrião pode mudar a música. Peça a troca.</string>
     <string name="session_requests_full">A sessão não pode aceitar mais pedidos agora</string>
     <string name="session_off_air">Esta transmissão está fora do ar</string>
-    <string name="session_end_private_first">Termine primeiro sua sessão privada</string>
+    <string name="session_end_private_first">Termine primeiro o “Ouvir juntos”</string>
     <string name="lt_your_song_skipped_by">%1$s pulada: %2$s não pode tocá-la</string>
     <string name="lt_suggestions_full">O anfitrião ainda tem suas sugestões. Tente de novo depois que ele responder.</string>
     <string name="lt_added_next">Tocando em seguida na sessão</string>
@@ -67,4 +67,26 @@
     <string name="radio_failed_player_not_ready">O player ainda está iniciando. Tente de novo.</string>
     <string name="radio_start_artist">Iniciar a rádio de %1$s</string>
     <string name="lt_added_queue">Adicionado à fila da sessão</string>
+    <string name="tidal_access_label">Stash: reproduzir na sua app do Tidal</string>
+    <string name="radio_depth_close">Fechar</string>
+    <string name="auto_live_notice_title">%1$s está no ar</string>
+    <string name="auto_live_notice_text">Sua estação entrou no ar sozinha. As pessoas podem sintonizar o que você está tocando.</string>
+    <plurals name="away_requests_title">
+        <item quantity="one">%d pedido aguardando</item>
+        <item quantity="many">%d pedidos aguardando</item>
+        <item quantity="other">%d pedidos aguardando</item>
+    </plurals>
+    <string name="away_requests_text">Abra o Stash para tocar ou passar.</string>
+    <string name="session_cohosts_full">Uma sessão pode ter 3 coanfitriões</string>
+    <string name="session_host_reconnecting">%1$s está se reconectando. Tente de novo em um momento.</string>
+    <string name="session_host_reconnecting_unnamed">O anfitrião está se reconectando. Tente de novo em um momento.</string>
+    <string name="radio_depth_close_note">O que você espera ouvir</string>
+    <string name="radio_depth_mixed">Misto</string>
+    <string name="radio_depth_mixed_note">Algumas conhecidas, a maioria novas</string>
+    <string name="radio_depth_far">Bem distante</string>
+    <string name="radio_depth_far_note">Músicas pouco conhecidas</string>
+    <string name="auto_live_channel">Sua estação</string>
+    <string name="session_deck_out">Você perdeu duas rodadas, então fica fora da transmissão</string>
+    <string name="session_request_no_room">A fila está cheia. Esse pedido continua aguardando.</string>
+    <string name="auto_live_notice_end">Encerrar sessão</string>
 </resources>
