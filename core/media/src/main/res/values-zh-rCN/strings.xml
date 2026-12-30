@@ -56,7 +56,14 @@
     <string name="lt_queue_full">会话队列已满</string>
     <string name="session_request_passed">已从 %1$s 切换到 %2$s</string>
     <string name="lt_suggestions_full">主持人还没处理你的推荐，等对方回复后再试。</string>
-    <string name="session_end_private_first">请先结束你的私密会话</string>
+    <string name="session_end_private_first">请先结束“一起听”</string>
     <string name="session_off_air">该电台已停止播出</string>
     <string name="radio_failed_download_mode">电台需要在线播放，请切换到“在线”模式后再开始。</string>
+    <string name="radio_depth_close">近距离</string>
+    <string name="radio_depth_close_note">都是你能猜到的歌手</string>
+    <string name="radio_depth_mixed">混合</string>
+    <string name="radio_depth_mixed_note">几首耳熟，大多是新歌</string>
+    <string name="radio_depth_far">远距离</string>
+    <string name="radio_depth_far_note">冷门好歌</string>
+    <string name="tidal_access_label">Stash：在你的 Tidal 应用中播放</string>
 </resources>
