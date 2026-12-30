@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.up
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.stash.core.media.equalizer.BitPerfectDac
 import com.stash.core.media.equalizer.EqLooks
 import com.stash.core.media.equalizer.Look
@@ -258,7 +259,13 @@ class SoundSheetContentTest {
         for (words in listOf("This song", "+10 dB", "Louder or quieter each time you play Paper Lanterns")) {
             val laidOut = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
             rule.onNodeWithText(words).assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laidOut) }
-            assertThat(laidOut.single().hasVisualOverflow).isFalse()
+            // By its lines: hasVisualOverflow compares with the room a text could have had, so it is true of any short one.
+            val text = laidOut.single()
+            val last = text.lineCount - 1
+            assertWithMessage("$words: cut short").that(text.isLineEllipsized(last)).isFalse()
+            assertWithMessage("$words: its last letter").that(text.getLineEnd(last, visibleEnd = true)).isEqualTo(words.length)
+            assertWithMessage("$words: its widest line").that((0..last).maxOf { text.getLineRight(it) }).isAtMost(text.size.width + 1f)
+            assertWithMessage("$words: its last line").that(text.getLineBottom(last)).isAtMost(text.size.height + 1f)
         }
     }
 
