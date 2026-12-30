@@ -259,4 +259,11 @@ class ArtistGenreDaoTest {
         dao.upsertAll(emptyList())
         assertTrue(dao.observeAll().first().isEmpty())
     }
+
+    @Test fun `artists that renamed songs came with are asked about too, after the listened ones`() = runTest {
+        listened("Nobody Test", plays = 1)
+        dao.upsertAll(listOf(row("Radiohead", status = ArtistGenreEntity.STATUS_TAGGED, fetchedAt = now)))
+
+        assertEquals(listOf("Nobody Test", "Elbow"), dao.missingArtists(limit = 300, now = now, alsoOf = listOf("Elbow", "Radiohead", "elbow")))
+    }
 }

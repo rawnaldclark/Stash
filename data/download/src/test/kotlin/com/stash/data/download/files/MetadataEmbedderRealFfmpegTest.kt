@@ -316,6 +316,41 @@ class MetadataEmbedderRealFfmpegTest {
         assertTrue("the cover stays", coverOf(file)?.contentEquals(art.readBytes()) == true)
     }
 
+    // ---- a song the listener edited (Edit details) ----
+
+    @Test fun `an edit writes only what it changed, in every kind of file, and the names come back`() = runBlocking {
+        val embedder = embedder()
+        val codecs = mapOf("opus" to "libopus", "ogg" to "libvorbis", "mp3" to "libmp3lame", "m4a" to "aac", "flac" to "flac")
+        for ((ext, codec) in codecs) {
+            val file = source(ext, codec)
+            embedder.embedMetadata(file, track.copy(album = "Kid A", albumArtist = "Radiohead"), jpeg())
+            val own = embedder.readWords(file)
+            assertEquals(ext, com.stash.core.data.library.FileWords("Idioteque", "Radiohead", "Kid A", "Radiohead"), own)
+            val before = tags(file)
+            val cover = coverOf(file)
+
+            embedder.changeWords(file, track, WordChange(title = "Porch = song; #1", album = ""), null)
+            assertEquals(ext, own.copy(title = "Porch = song; #1", album = ""), embedder.readWords(file))
+            assertTrue("$ext keeps its cover", coverOf(file).contentEquals(cover))
+
+            embedder.changeWords(file, track, WordChange.between(embedder.readWords(file), own), null)
+            assertEquals("$ext has every tag it had", before.toSet(), tags(file).toSet())
+        }
+    }
+
+    @Test fun `a new cover alone leaves the file's names`() = runBlocking {
+        val embedder = embedder()
+        val file = source("flac", "flac")
+        embedder.embedMetadataReporting(file, youTubeRow, jpeg(), catalog = tidal)
+        val before = tags(file)
+        val newer = bigJpeg()
+
+        embedder.changeWords(file, youTubeRow, WordChange.NONE, newer)
+
+        assertTrue(coverOf(file).contentEquals(newer.readBytes()))
+        assertEquals(before.toSet(), tags(file).toSet())
+    }
+
     @Test fun `a FLAC tagged from its row carries no mark`() = runBlocking {
         val file = source("flac", "flac")
 

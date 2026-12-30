@@ -1,6 +1,7 @@
 package com.stash.core.data.social
 
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.data.library.SongEdits
 import com.stash.core.data.sync.TrackMatcher
 import com.stash.core.data.sync.TrackIdentityEvents
 import com.stash.core.model.Track
@@ -46,6 +47,19 @@ class CrossPlatformLikeResolverTest {
         id = id, name = name, artists = listOf(artist),
         albumName = "Voices", durationMs = durationMs, isrc = null, explicit = false,
     )
+
+    @Test fun `a renamed song is liked as the song it came as`() = runTest {
+        val edits = mockk<SongEdits> { coEvery { asItCame(any<Track>()) } answers { firstArg<Track>().copy(title = "Black Out Days", artist = "Phantogram") } }
+        val resolver = CrossPlatformLikeResolver(spotify, yt, TrackMatcher(), dao, trackIdentityEvents, edits)
+        coEvery { spotify.searchTracksGraphQL(any(), any()) } returns listOf(candidate("abc123"))
+        coEvery { yt.searchCanonicalVideoId(any(), any(), any()) } returns null
+        coEvery { yt.searchCanonicalVideoId("Phantogram", "Black Out Days", any()) } returns "vidABC"
+        val renamed = track().copy(title = "My running song", artist = "Me")
+
+        assertEquals("spotify:track:abc123", resolver.ensureSpotifyUri(renamed))
+        coVerify { spotify.searchTracksGraphQL("Phantogram Black Out Days", any()) }
+        assertEquals("vidABC", resolver.ensureYoutubeId(renamed))
+    }
 
     // ── ensureSpotifyUri ────────────────────────────────────────────────
 

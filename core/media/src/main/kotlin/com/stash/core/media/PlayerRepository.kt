@@ -215,6 +215,12 @@ interface PlayerRepository {
     suspend fun learnArtwork(arts: Map<Long, String>) = Unit
 
     /**
+     * The listener edited song [trackId] (Edit details), or put it back: the queue and what is playing show its row as it is
+     * now. [words], [cover]: the row's names, or its cover, are shown in place of a catalog's.
+     */
+    suspend fun showEdited(trackId: Long, words: Boolean, cover: Boolean) = Unit
+
+    /**
      * Restore the last-played queue — full queue, saved current track,
      * saved position, and shuffle state — and start playing. Reuses the
      * normal [setQueue] resolution path, so it works in both offline and

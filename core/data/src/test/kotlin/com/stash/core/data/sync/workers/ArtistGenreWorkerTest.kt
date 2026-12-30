@@ -6,6 +6,7 @@ import androidx.work.WorkerParameters
 import com.stash.core.data.db.dao.ArtistGenreDao
 import com.stash.core.data.db.dao.LastFmCacheDao
 import com.stash.core.data.db.entity.ArtistGenreEntity
+import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.genre.WeightedGenre
 import com.stash.core.data.genre.WeightedGenreCodec
 import com.stash.core.data.lastfm.LastFmApiClient
@@ -14,6 +15,7 @@ import com.stash.core.data.lastfm.LastFmCredentials
 import com.stash.core.data.lastfm.LastFmRateLimitedException
 import com.stash.core.data.lastfm.LastFmTag
 import com.stash.core.data.lastfm.LastFmTagsAnswer
+import com.stash.core.data.library.RenamedSongs
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -54,8 +56,8 @@ class ArtistGenreWorkerTest {
         if (ArtistGenreWorker.runLock.isLocked) ArtistGenreWorker.runLock.unlock()
     }
 
-    private fun worker(credentials: LastFmCredentials = configured) =
-        ArtistGenreWorker(appContext, workerParams, dao, cacheDao, api, credentials).apply {
+    private fun worker(credentials: LastFmCredentials = configured, renamedSongs: RenamedSongs? = null) =
+        ArtistGenreWorker(appContext, workerParams, dao, cacheDao, api, credentials, renamedSongs).apply {
             clock = { now }
             pause = { }
         }
@@ -398,5 +400,18 @@ class ArtistGenreWorkerTest {
         val result = worker().doWork()
 
         assertTrue(result is ListenableWorker.Result.Success)
+    }
+
+    @Test fun `the artists that renamed songs came with are asked about too`() = runTest {
+        fun renamed(id: Long, artist: String, first: String) = TrackEntity(id = id, title = "Birds Test", artist = artist)
+            .let { RenamedSongs.Renamed(it, cameAs = it.copy(title = "Starlings", artist = first)) }
+        val edits = mockk<RenamedSongs> {
+            coEvery { all() } returns listOf(renamed(1, "Nobody Test", first = "Elbow"), renamed(2, "Guy Garvey", first = "Guy Garvey"))
+        }
+        coEvery { dao.missingArtists(any(), any(), any()) } returns emptyList()
+
+        worker(renamedSongs = edits).doWork()
+
+        coVerify(exactly = 1) { dao.missingArtists(ArtistGenreWorker.BATCH_SIZE, now, listOf("Elbow")) }
     }
 }

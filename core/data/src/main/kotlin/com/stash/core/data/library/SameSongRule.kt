@@ -28,6 +28,9 @@ import com.stash.core.data.db.entity.TrackEntity
  *
  * Callers look up the incoming song's own ids first, so the same video (or Spotify track) always
  * finds its row before this rule is consulted.
+ *
+ * A song the listener renamed (Edit details) is compared by the title it came with ([FirstNames]): its canonical words are
+ * still that one's.
  */
 object SameSongRule {
 
@@ -50,7 +53,7 @@ object SameSongRule {
         (if (row.soundCloudId != null || soundCloudId != null) row.soundCloudId == soundCloudId else true) &&
             idsAgree(row.youtubeId, youtubeId) &&
             idsAgree(row.spotifyUri, spotifyUri) &&
-            TrackCanonical.sameVersion(row.title, title)
+            TrackCanonical.sameVersion(FirstNames.titleOf(row), title)
 
     /**
      * Whether [row], found by words, may stand for an incoming song: [isSameSong], and for a
@@ -104,7 +107,7 @@ object SameSongRule {
     ): Boolean = holdsFile(row) &&
         !row.matchFlagged &&
         isSameSong(row, title, youtubeId = null, spotifyUri = null, soundCloudId = soundCloudId) &&
-        TrackCanonical.sameTake(row.title, title) &&
+        TrackCanonical.sameTake(FirstNames.titleOf(row), title) &&
         (row.explicit == null || explicit == null || row.explicit == explicit) &&
         lengthsAgree(row.durationMs, durationMs)
 
@@ -198,7 +201,7 @@ suspend fun TrackDao.libraryCopiesOf(rows: List<TrackEntity>): Map<Long, TrackEn
     for (row in rows) {
         SameSongRule.libraryCopyAmong(
             rows = candidates[row.canonicalTitle to row.canonicalArtist].orEmpty(),
-            title = row.title,
+            title = FirstNames.titleOf(row),
             durationMs = row.durationMs,
             soundCloudId = row.soundCloudId,
             excludeTrackId = row.id,
