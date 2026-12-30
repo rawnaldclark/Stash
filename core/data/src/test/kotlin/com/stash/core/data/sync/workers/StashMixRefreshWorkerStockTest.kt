@@ -136,6 +136,21 @@ class StashMixRefreshWorkerStockTest {
         coVerify(exactly = 1) { pool.firstFew(any(), any(), search.known, any()) }
     }
 
+    /** The first songs and the search read the same lists, and may come across a song in two versions. */
+    @Test fun `a song is queued once, whatever its version`() {
+        val song = "Music Sounds Better With You"
+        coEvery { trackDao.getLibraryCanonicalKeys() } returns listOf(SongKey.of("Modjo", "Lady - Radio Edit"))
+        coEvery { pool.firstFew(any(), any(), any(), any()) } coAnswers { arg<suspend (MixPool.Built) -> Unit>(3)(MixPool.Built(listOf(MixPool.Song("Stardust", song, 1f)), 1)) }
+        finds(MixPool.Built(listOf("Stardust" to "$song - Radio Edit", "Stardust" to "$song - Bob Sinclar Remix", "Modjo" to "Lady", "Modjo" to "Chillin'").map { MixPool.Song(it.first, it.second, 1f) }, 4))
+        val queued = ArrayList<String>()
+        coEvery { generator.queueDiscoveryCandidates(any(), any(), any()) } answers { queued += secondArg<List<MixGenerator.DiscoveryCandidate>>().map { it.title } }
+
+        refresh(byHand = true)
+
+        assertThat(queued).containsExactly(song, "$song - Bob Sinclar Remix", "Chillin'")
+        assertThat(asked.single().known).containsAtLeast("modjo|lady - radio edit", "modjo|lady")
+    }
+
     @Test fun `at night nobody waits, and the next night rests`() {
         refresh()
         assertThat(asked.single().soon).isEqualTo(0)
