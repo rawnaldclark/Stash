@@ -52,4 +52,37 @@
     <string name="lt_suggested_to">Iminungkahi sa %1$s</string>
     <string name="resuming_channel_name">Pag-playback</string>
     <string name="session_couldnt_join">Hindi makasali sa sesyon na ito</string>
+    <plurals name="session_requests_sent_to">
+        <item quantity="one">%1$d kahilingan ng kanta ang ipinadala kay %2$s</item>
+        <item quantity="other">%1$d kahilingan ng kanta ang ipinadala kay %2$s</item>
+    </plurals>
+    <plurals name="session_requests_sent">
+        <item quantity="one">%1$d kahilingan ng kanta ang naipadala</item>
+        <item quantity="other">%1$d kahilingan ng kanta ang naipadala</item>
+    </plurals>
+    <plurals name="session_requests_cap">
+        <item quantity="one">May %1$d kahilingan ng kanta kang naghihintay</item>
+        <item quantity="other">May %1$d kahilingan ng kanta kang naghihintay</item>
+    </plurals>
+    <string name="session_requests_full">Hindi na maaaring tumanggap ng karagdagang mga kahilingan ang sesyon sa ngayon</string>
+    <string name="session_request_passed">Ipinasa ni %1$s kay %2$s</string>
+    <string name="session_request_passed_unnamed">Ipinasa ng host ang %1$s</string>
+    <string name="session_ended_named">Natapos na ang session ni %1$s</string>
+    <string name="session_ended">Natapos ang sesyon</string>
+    <string name="session_deck_out">Nakaligtaan mo ang dalawang turno, kaya wala ka na sa kubyerta</string>
+    <string name="auto_live_channel">Ang iyong istasyon</string>
+    <string name="auto_live_notice_title">Naka-live si %1$s</string>
+    <string name="auto_live_notice_text">Nag-live nang mag-isa ang istasyon mo. Maaaring makinig ang mga tao sa pinapatugtog mo.</string>
+    <string name="auto_live_notice_end">Tapusin ang sesyon</string>
+    <plurals name="away_requests_title">
+        <item quantity="one">May %d kahilingan ng kanta na naghihintay</item>
+        <item quantity="many">%d pedidos aguardando</item>
+        <item quantity="other">May %d kahilingan ng kanta na naghihintay</item>
+    </plurals>
+    <string name="session_cohosts_full">Ang isang sesyon ay maaaring magkaroon ng 3 co-host</string>
+    <string name="session_request_no_room">Puno na ang pila. Naghihintay pa rin ang kahilingang iyon.</string>
+    <string name="session_host_reconnecting">Muling kumokonekta si %1$s. Subukan muli pagkalipas ng ilang sandali.</string>
+    <string name="session_host_reconnecting_unnamed">Kumokonekta muli ang host. Subukan muli maya-maya.</string>
+    <string name="session_off_air">Hindi na pinapalabas ang istasyong ito</string>
+    <string name="away_requests_text">Buksan ang Stash para laruin ang mga ito o ipasa.</string>
 </resources>
