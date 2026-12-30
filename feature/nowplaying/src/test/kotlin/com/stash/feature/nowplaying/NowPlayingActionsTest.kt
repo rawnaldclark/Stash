@@ -1,5 +1,6 @@
 package com.stash.feature.nowplaying
 
+import android.content.res.Resources
 import com.stash.core.data.prefs.NowPlayingAction
 import com.stash.core.data.prefs.NowPlayingAction.CAST
 import com.stash.core.data.prefs.NowPlayingAction.DOWNLOAD
@@ -21,8 +22,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class NowPlayingActionsTest {
+
+    private val resources: Resources by lazy { RuntimeEnvironment.getApplication().resources }
 
     @Test fun `preview downloads and wrong-match actions for exact SoundCloud uploads stay hidden`() {
         assertFalse(isActionAvailable(DOWNLOAD, ActionContext(isPreview = true)))
@@ -62,10 +71,10 @@ class NowPlayingActionsTest {
     }
 
     @Test fun `its words come from the screen, and the row shows one icon whatever they are`() {
-        val going = actionVisual(LISTEN_TOGETHER, ActionVisualState(sessionLabel = "Going live…"))
+        val going = actionVisual(LISTEN_TOGETHER, ActionVisualState(sessionLabel = "Going live…"), resources)
         assertEquals("Going live…", going.label)
         assertFalse(going.active)
-        assertEquals(going.icon, actionVisual(LISTEN_TOGETHER, ActionVisualState(sessionLabel = "Start a session")).icon)
+        assertEquals(going.icon, actionVisual(LISTEN_TOGETHER, ActionVisualState(sessionLabel = "Start a session"), resources).icon)
     }
 
     // ── order ────────────────────────────────────────────────────────────────────────────────
@@ -376,9 +385,9 @@ class NowPlayingActionsTest {
     }
 
     @Test fun `View Artist's words come from the screen, its icon is its own`() {
-        val v = actionVisual(VIEW_ARTIST, ActionVisualState(viewArtistLabel = "View Artist"))
+        val v = actionVisual(VIEW_ARTIST, ActionVisualState(viewArtistLabel = "View Artist"), resources)
         assertEquals("View Artist", v.label)
-        assertFalse(v.icon == actionVisual(VIEW_ALBUM, ActionVisualState()).icon)
+        assertFalse(v.icon == actionVisual(VIEW_ALBUM, ActionVisualState(), resources).icon)
     }
 
     @Test fun `a cloud song can't be flagged as a wrong match but keeps download and share`() {

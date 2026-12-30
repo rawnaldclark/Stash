@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import androidx.media3.common.MediaItem
+import com.stash.core.data.library.FirstNames
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.prefs.TidalAppPreference
 import com.stash.core.media.EXTRA_OTHER_VERSION
@@ -157,8 +158,9 @@ class TidalApp @Inject constructor(
 
     internal fun mediaFor(item: MediaItem, contentId: String): CastMedia? {
         if (!wants(item)) return null
-        val song = BrowserSongs.trackOf(item)
-        // As every other source is asked: an upload's "Artist - Song (Official Video)" by the song's own words.
+        // As every other source is asked: an upload's "Artist - Song (Official Video)" by the song's own words, and a song the
+        // listener renamed by the ones it came with.
+        val song = FirstNames.asItCame(BrowserSongs.trackOf(item))
         val query = TrackQuery(
             artist = song.artist,
             title = song.title,

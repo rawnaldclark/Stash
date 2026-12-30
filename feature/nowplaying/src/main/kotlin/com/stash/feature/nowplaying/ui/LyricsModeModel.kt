@@ -1,7 +1,9 @@
 package com.stash.feature.nowplaying.ui
 
+import androidx.annotation.StringRes
 import com.stash.data.lyrics.parser.LrcLine
 import com.stash.data.lyrics.parser.TtmlLyrics
+import com.stash.feature.nowplaying.R
 import kotlin.math.max
 import kotlin.math.min
 
@@ -25,12 +27,17 @@ internal sealed interface LyricsBody {
     data class Plain(val text: String) : LyricsBody
 
     /** Nothing to sing along to: a calm one-liner, with "Try again" where a retry can help. */
-    data class Message(val text: String, val canRetry: Boolean) : LyricsBody
+    data class Message(@param:StringRes val text: Int, val canRetry: Boolean) : LyricsBody
 }
 
-internal const val NO_LYRICS_MESSAGE = "No lyrics for this song"
-internal const val INSTRUMENTAL_MESSAGE = "♪ Instrumental"
-internal const val LYRICS_ERROR_MESSAGE = "Couldn't load lyrics"
+@get:StringRes
+internal val NO_LYRICS_MESSAGE: Int = R.string.np_lyrics_none
+
+@get:StringRes
+internal val INSTRUMENTAL_MESSAGE: Int = R.string.np_lyrics_instrumental
+
+@get:StringRes
+internal val LYRICS_ERROR_MESSAGE: Int = R.string.np_lyrics_error
 
 internal fun lyricsBodyFor(state: LyricsViewState): LyricsBody = when (state) {
     LyricsViewState.Loading -> LyricsBody.Loading

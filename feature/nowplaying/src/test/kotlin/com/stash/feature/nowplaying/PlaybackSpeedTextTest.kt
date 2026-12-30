@@ -1,10 +1,19 @@
 package com.stash.feature.nowplaying
 
+import android.content.res.Resources
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class PlaybackSpeedTextTest {
+
+    private val resources: Resources by lazy { RuntimeEnvironment.getApplication().resources }
 
     @Test fun `speeds read the same in every locale`() {
         assertEquals("1x", formatSpeed(1f))
@@ -15,8 +24,8 @@ class PlaybackSpeedTextTest {
     }
 
     @Test fun `normal speed is called Normal`() {
-        assertEquals("Normal", speedLabel(1f))
-        assertEquals("1.5x", speedLabel(1.5f))
+        assertEquals("Normal", speedLabel(1f, resources))
+        assertEquals("1.5x", speedLabel(1.5f, resources))
     }
 
     @Test fun `a decimal keypad's comma types a point`() {
@@ -54,10 +63,10 @@ class PlaybackSpeedTextTest {
     }
 
     @Test fun `the speed action names a non-standard tuning`() {
-        assertEquals("Playback speed", speedActionLabel(1f, null))
-        assertEquals("Playback speed · A432", speedActionLabel(1f, "A432"))
-        assertEquals("Playback speed · 1.25x", speedActionLabel(1.25f, null))
-        assertEquals("Playback speed · 1.25x · A431,5", speedActionLabel(1.25f, "A431,5"))
+        assertEquals("Playback speed", speedActionLabel(1f, null, resources))
+        assertEquals("Playback speed · A432", speedActionLabel(1f, "A432", resources))
+        assertEquals("Playback speed · 1.25x", speedActionLabel(1.25f, null, resources))
+        assertEquals("Playback speed · 1.25x · A431,5", speedActionLabel(1.25f, "A431,5", resources))
     }
 
     @Test fun `the speed action is on for a speed or a tuning`() {

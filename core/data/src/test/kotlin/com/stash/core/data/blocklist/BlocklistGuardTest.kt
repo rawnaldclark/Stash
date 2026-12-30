@@ -11,6 +11,8 @@ import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.sync.TrackMatcher
 import com.stash.core.model.MusicSource
 import com.stash.core.data.library.CanonicalRecomputeState
+import com.stash.core.data.library.FirstNames
+import com.stash.core.data.library.SongEdit
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -69,6 +71,7 @@ class BlocklistGuardTest {
     @After
     fun teardown() {
         unmockkStatic("androidx.room.RoomDatabaseKt")
+        FirstNames.keep(emptyMap())
     }
 
     @Test
@@ -121,6 +124,32 @@ class BlocklistGuardTest {
         coVerify(exactly = 1) { playlistDao.deleteAllCrossRefsForTrack(42L) }
         coVerify(exactly = 1) { downloadQueueDao.deleteByTrackId(42L) }
         coVerify(exactly = 1) { trackDao.deleteById(42L) }
+    }
+
+    /** A sync brings the song under the names it came with, and its stored canonical words are those. */
+    @Test
+    fun `a song the listener renamed is blocked by the names it came with, and listed by theirs`() = runTest {
+        FirstNames.keep(mapOf(42L to SongEdit("505", "Arctic Monkeys", "Favourite Worst Nightmare", "")))
+        val captured = slot<TrackBlocklistEntity>()
+        coEvery { blocklistDao.insert(capture(captured)) } just Runs
+
+        guard.block(TrackEntity(id = 42L, title = "Porch song", artist = "Grandpa"), BlockSource.CONTEXT_MENU)
+
+        assertEquals("arctic monkeys|505", captured.captured.canonicalKey)
+        assertEquals("Porch song", captured.captured.title)
+        assertEquals("Grandpa", captured.captured.artist)
+    }
+
+    @Test
+    fun `whether a renamed song is blocked goes by the names it came with, not by theirs`() = runTest {
+        FirstNames.keep(mapOf(1L to SongEdit("505", "Arctic Monkeys", "", ""), 2L to SongEdit("Porch song", "Grandpa", "", "")))
+        coEvery { trackDao.getById(1L) } returns TrackEntity(id = 1L, title = "Porch song", artist = "Grandpa")
+        coEvery { trackDao.getById(2L) } returns TrackEntity(id = 2L, title = "505", artist = "Arctic Monkeys")
+        coEvery { blocklistDao.isBlocked(any(), any(), any()) } returns false
+        coEvery { blocklistDao.isBlocked("arctic monkeys|505", any(), any()) } returns true
+
+        assertTrue(guard.isBlockedByTrackId(1L))
+        assertFalse(guard.isBlockedByTrackId(2L))
     }
 
     @Test

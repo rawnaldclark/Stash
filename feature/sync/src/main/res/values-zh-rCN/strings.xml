@@ -152,9 +152,7 @@
     <string name="sync_failed_downloads_title_artist">%1$s — %2$s</string>
     <string name="sync_failed_downloads_playlist_reason">%1$s · %2$s</string>
     <string name="sync_failed_downloads_cd_retry">重试</string>
-    <string name="sync_schedule_prefix">"同步 "</string>
-    <string name="sync_schedule_at_time">" 在 "</string>
-    <string name="sync_schedule_on_network">" 使用 "</string>
+    <string name="sync_schedule_summary">同步 %1$s 在 %2$s 使用 %3$s</string>
     <string name="sync_schedule_wifi_only">仅 Wi-Fi</string>
     <string name="sync_schedule_any_network">任意网络</string>
     <string name="sync_schedule_tap_hint">点按任意选项即可更改</string>

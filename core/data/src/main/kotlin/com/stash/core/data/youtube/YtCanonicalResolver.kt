@@ -28,6 +28,7 @@ import javax.inject.Singleton
 class YtCanonicalResolver @Inject constructor(
     private val trackDao: TrackDao,
     private val innerTubeClient: InnerTubeClient,
+    private val songEdits: com.stash.core.data.library.SongEdits? = null,
 ) {
     suspend fun resolve(track: TrackEntity): CanonicalLookup {
         // Tier 1: ATV/OMV already downloaded — use stored id.
@@ -48,7 +49,12 @@ class YtCanonicalResolver @Inject constructor(
 
         // Tier 3: search and cache. The advisory picks the explicit or clean copy
         // by the same rule as playback's YouTube search.
-        val lookup = innerTubeClient.searchCanonicalLookup(track.artist, track.title, track.explicit)
+        // A song the listener renamed is searched by the names it came with, then by theirs.
+        var lookup: CanonicalLookup = CanonicalLookup.NoMatch
+        for (called in songEdits?.lookUpAs(track) ?: listOf(track)) {
+            lookup = innerTubeClient.searchCanonicalLookup(called.artist, called.title, track.explicit)
+            if (lookup !is CanonicalLookup.NoMatch) break
+        }
         if (lookup !is CanonicalLookup.Found) return lookup
         if (lookup.match.videoId.isBlank()) return CanonicalLookup.NoMatch
         trackDao.updateYtCanonicalVideoId(track.id, lookup.match.videoId)

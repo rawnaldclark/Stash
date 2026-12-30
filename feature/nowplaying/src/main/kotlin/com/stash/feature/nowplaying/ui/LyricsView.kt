@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.res.stringResource
+import com.stash.feature.nowplaying.R
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -242,8 +244,9 @@ internal fun InstrumentalBreakNotes(
     } else {
         null
     }
+    val breakDesc = stringResource(R.string.np_instrumental_break)
     Row(
-        modifier = modifier.clearAndSetSemantics { contentDescription = INSTRUMENTAL_BREAK_DESCRIPTION },
+        modifier = modifier.clearAndSetSemantics { contentDescription = breakDesc },
         horizontalArrangement = Arrangement.spacedBy(spacing, alignment),
     ) {
         for (note in 0 until BREAK_NOTES) {
@@ -428,9 +431,6 @@ private const val BREAK_NOTE_SPACING = 0.45f
 
 /** One slow breath of the ♪ row (a resting pulse, not a beat). */
 private const val BREAK_BREATH_MS = 2_400
-
-/** TalkBack's action on a lyric line ("Double-tap to play from this line"): tap-to-seek. */
-internal const val LYRIC_LINE_CLICK_LABEL = "Play from this line"
 
 /** The edge fades over the lyrics area: the web's 24px top, 120px bottom. */
 internal val LYRICS_FADE_TOP = 24.dp

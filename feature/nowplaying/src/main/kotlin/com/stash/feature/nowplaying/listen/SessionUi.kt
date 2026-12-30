@@ -128,16 +128,20 @@ private fun FaceStack(members: List<RoomMember>, hostId: String?, faceSize: Dp =
 
 // ── The mini player ───────────────────────────────────────────────────────────
 
-internal fun sessionTitle(room: ListenTogetherState.InRoom): String {
+@Composable
+private fun sessionTitle(room: ListenTogetherState.InRoom): String {
     val others = room.members.filter { it.id != room.myId }
-    return if (others.isEmpty()) "Waiting for friends to join" else "Listening with ${nameList(others.map { it.name ?: "Someone" })}"
+    val someone = stringResource(R.string.listen_someone)
+    return if (others.isEmpty()) stringResource(R.string.private_waiting)
+    else stringResource(R.string.private_listening_with, nameList(others.map { it.name ?: someone }))
 }
 
 /** A private session's faces on the mini player, on every screen, and a dot while a suggestion waits for the host. */
 @Composable
 internal fun MiniSessionFaces(room: ListenTogetherState.InRoom) {
     val waiting = room.isHost && room.suggestions.isNotEmpty()
-    val label = sessionTitle(room) + if (waiting) ", a suggestion is waiting" else ""
+    val title = sessionTitle(room)
+    val label = if (waiting) stringResource(R.string.private_listening_suggestion, title) else title
     Box(Modifier.clearAndSetSemantics { contentDescription = label }) {
         Row(verticalAlignment = Alignment.CenterVertically) { FaceStack(room.members, room.hostId, faceSize = 22.dp, max = 3) }
         if (waiting) {
@@ -195,13 +199,15 @@ internal fun eventText(e: SessionEvent, myId: String?, res: Resources): String {
     val who = e.name ?: res.getString(R.string.listen_someone)
     val song = e.song ?: res.getString(R.string.listen_a_song)
     return when (e.kind) {
-        SessionEvent.Kind.JOINED -> "$who joined"
-        SessionEvent.Kind.LEFT -> "$who left"
-        SessionEvent.Kind.SKIPPED -> "$who skipped"
-        SessionEvent.Kind.WENT_BACK -> "$who went back"
-        SessionEvent.Kind.PAUSED -> "$who paused"
-        SessionEvent.Kind.RESUMED -> "$who resumed"
-        SessionEvent.Kind.HOSTING -> if (e.memberId == myId) "You're hosting now" else "$who is hosting now"
+        SessionEvent.Kind.JOINED -> res.getString(R.string.listen_event_joined, who)
+        SessionEvent.Kind.LEFT -> res.getString(R.string.listen_event_left, who)
+        SessionEvent.Kind.SKIPPED -> res.getString(R.string.listen_event_skipped, who)
+        SessionEvent.Kind.WENT_BACK -> res.getString(R.string.listen_event_went_back, who)
+        SessionEvent.Kind.PAUSED -> res.getString(R.string.listen_event_paused, who)
+        SessionEvent.Kind.RESUMED -> res.getString(R.string.listen_event_resumed, who)
+        SessionEvent.Kind.HOSTING ->
+            if (e.memberId == myId) res.getString(R.string.listen_event_hosting_you)
+            else res.getString(R.string.listen_event_hosting_other, who)
         // "Sam added Xtal", "Sam added 3 songs": a whole selection is one notice.
         SessionEvent.Kind.ADDED ->
             if (e.count <= 1 && e.song != null) res.getString(R.string.listen_added_song, who, e.song)

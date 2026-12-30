@@ -1,5 +1,6 @@
 package com.stash.feature.library.share
 
+import android.content.Context
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
@@ -16,6 +17,7 @@ import com.stash.core.data.playlistfile.PlaylistFileLoad
 import com.stash.core.data.playlistfile.PlaylistFileProblem
 import com.stash.feature.library.R
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -56,6 +58,7 @@ class LinkImportViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val importer: LinkImporter,
     private val files: PlaylistFileImport,
+    @param:ApplicationContext private val context: Context,
 ) : ViewModel() {
     private var link: MusicLink? = MusicLinks.find(savedStateHandle.get<String>("link"))
 
@@ -131,7 +134,7 @@ class LinkImportViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "add failed: ${e.javaClass.simpleName}")
-                _state.update { (it as? LinkImportUiState.Ready)?.copy(progress = null, message = "Couldn't add this. Try again.") ?: it }
+                _state.update { (it as? LinkImportUiState.Ready)?.copy(progress = null, message = context.getString(R.string.link_import_err_add)) ?: it }
             }
         }
     }

@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying
 
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material3.Icon
@@ -80,15 +82,16 @@ internal fun SleepTimerButton(
     modifier: Modifier = Modifier,
 ) {
     val remaining = rememberSleepTimerRemainingMs(state)
+    val resources = LocalResources.current
     val caption = when (state) {
         is SleepTimerController.State.Countdown -> sleepTimerBadge(remaining ?: 0L)
-        SleepTimerController.State.EndOfTrack -> "End"
+        SleepTimerController.State.EndOfTrack -> stringResource(R.string.np_sleep_end_badge)
         SleepTimerController.State.Off -> null
     }
     val description = when (state) {
-        is SleepTimerController.State.Countdown -> "Sleep timer: ${sleepTimerSpoken(remaining ?: 0L)} left"
-        SleepTimerController.State.EndOfTrack -> "Sleep timer: pauses at the end of this track"
-        SleepTimerController.State.Off -> "Set sleep timer"
+        is SleepTimerController.State.Countdown -> stringResource(R.string.np_sleep_cd_countdown, sleepTimerSpoken(remaining ?: 0L, resources = resources))
+        SleepTimerController.State.EndOfTrack -> stringResource(R.string.np_sleep_cd_end_of_track)
+        SleepTimerController.State.Off -> stringResource(R.string.np_sleep_cd_off)
     }
     Layout(
         content = {

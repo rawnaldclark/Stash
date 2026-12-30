@@ -11,7 +11,12 @@ sealed interface Feed {
     val units: Int
 
     /** The app's own line: "Reading 2,318 likes and 14,906 plays.", "Looking up songs by ...". Appears whole. */
-    data class Note(val text: String) : Feed { override val units get() = text.length }
+    data class Note(val text: String, val about: About = About.Other) : Feed {
+        override val units get() = text.length
+
+        /** What the screen's header takes from the note once it shows; the words can be in any language. */
+        enum class About { Looking, Refill, Other }
+    }
 
     /** A **line** of the summarised thinking, once it is whole. */
     data class Heading(val text: String) : Feed { override val units get() = text.length }

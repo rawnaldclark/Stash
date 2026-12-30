@@ -21,12 +21,19 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class ShareMixViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val repo = mockk<SharedMixRepository>(relaxed = true)
     private val pref = mockk<SharePreference>(relaxed = true)
+    private fun newVm() = ShareMixViewModel(repo, pref, RuntimeEnvironment.getApplication())
     @Before fun setUp() { Dispatchers.setMain(dispatcher) }
     @After fun tearDown() { Dispatchers.resetMain() }
 
@@ -38,7 +45,7 @@ class ShareMixViewModelTest {
             row.value = SharedMixEntity(5, "Kx7Qa2pL", SharedMixEntity.ROLE_OWNER, name = "Sleep", editKey = "k")
             ShareResult.Ok("https://x/m/Kx7Qa2pL")
         }
-        val vm = ShareMixViewModel(repo, pref); vm.bind(5, "Ambient"); advanceUntilIdle()
+        val vm = newVm(); vm.bind(5, "Ambient"); advanceUntilIdle()
         assertThat((vm.state.value as ShareMixUiState.NotShared).displayName).isEqualTo("Rawn")
         vm.create("Sleep", "Rawn", autoUpdate = true); advanceUntilIdle()
         coVerify { pref.setDisplayName("Rawn") }
@@ -50,7 +57,7 @@ class ShareMixViewModelTest {
     @Test fun `rebinding the same playlist clears a stale error`() = runTest(dispatcher) {
         coEvery { repo.observe(5) } returns flowOf(null)
         coEvery { repo.share(any(), any(), any(), any()) } throws IOException("disk")
-        val vm = ShareMixViewModel(repo, pref); vm.bind(5, "Ambient"); advanceUntilIdle()
+        val vm = newVm(); vm.bind(5, "Ambient"); advanceUntilIdle()
         vm.create("Sleep", null, autoUpdate = true); advanceUntilIdle()
         assertThat((vm.state.value as ShareMixUiState.NotShared).error).isNotNull()
         vm.bind(5, "Ambient"); advanceUntilIdle()
@@ -59,18 +66,18 @@ class ShareMixViewModelTest {
 
     @Test fun `an owned share shows its link, a followed one shows the original link read-only`() = runTest(dispatcher) {
         coEvery { repo.observe(5) } returns flowOf(SharedMixEntity(5, "Kx7Qa2pL", SharedMixEntity.ROLE_OWNER, name = "Sleep", editKey = "k"))
-        val owned = ShareMixViewModel(repo, pref); owned.bind(5, "Ambient"); advanceUntilIdle()
+        val owned = newVm(); owned.bind(5, "Ambient"); advanceUntilIdle()
         val s = owned.state.value as ShareMixUiState.Shared
         assertThat(s.url).endsWith("/m/Kx7Qa2pL"); assertThat(s.canManage).isTrue()
         coEvery { repo.observe(6) } returns flowOf(SharedMixEntity(6, "BBBBBBBB", SharedMixEntity.ROLE_FOLLOWER, name = "F"))
-        val followed = ShareMixViewModel(repo, pref); followed.bind(6, "F"); advanceUntilIdle()
+        val followed = newVm(); followed.bind(6, "F"); advanceUntilIdle()
         assertThat((followed.state.value as ShareMixUiState.Shared).canManage).isFalse()
     }
 
     @Test fun `a create that throws shows an error instead of crashing`() = runTest(dispatcher) {
         coEvery { repo.observe(5) } returns flowOf(null)
         coEvery { repo.share(any(), any(), any(), any()) } throws IOException("disk")
-        val vm = ShareMixViewModel(repo, pref); vm.bind(5, "Ambient"); advanceUntilIdle()
+        val vm = newVm(); vm.bind(5, "Ambient"); advanceUntilIdle()
         vm.create("Sleep", null, autoUpdate = true); advanceUntilIdle()
         val s = vm.state.value as ShareMixUiState.NotShared
         assertThat(s.working).isFalse(); assertThat(s.error).isNotNull()
@@ -79,7 +86,7 @@ class ShareMixViewModelTest {
     @Test fun `a failed stop sharing keeps the link and shows an error`() = runTest(dispatcher) {
         coEvery { repo.observe(5) } returns flowOf(SharedMixEntity(5, "Kx7Qa2pL", SharedMixEntity.ROLE_OWNER, name = "Sleep", editKey = "k"))
         coEvery { repo.stopSharing(5) } returns false
-        val vm = ShareMixViewModel(repo, pref); vm.bind(5, "Ambient"); advanceUntilIdle()
+        val vm = newVm(); vm.bind(5, "Ambient"); advanceUntilIdle()
         var done = false
         vm.stopSharing { done = true }; advanceUntilIdle()
         assertThat(done).isFalse()

@@ -1,35 +1,38 @@
 package com.stash.core.ui.selection
 
+import android.content.res.Resources
 import com.stash.core.model.Track
 import com.stash.core.model.keepsFileWhenBlocked
+import com.stash.core.ui.R
 
 /** What the question before deleting one song says about it, with [alsoBlock] as its tick stands. */
-fun deleteSongBody(track: Track, alsoBlock: Boolean): String =
-    deleteBody("\"${track.title}\" by ${track.artist}", listOf(track), alsoBlock)
+fun deleteSongBody(track: Track, alsoBlock: Boolean, resources: Resources): String =
+    deleteBody(listOf(track), alsoBlock, resources) { withFile ->
+        resources.getString(if (withFile) R.string.delete_song_body_file else R.string.delete_song_body, track.title, track.artist)
+    }
 
 /** What the question before deleting several songs says about them, with [alsoBlock] as its tick stands. */
-fun deleteSongsBody(tracks: List<Track>, alsoBlock: Boolean): String =
-    deleteBody(if (tracks.size == 1) "1 song" else "${tracks.size} songs", tracks, alsoBlock)
+fun deleteSongsBody(tracks: List<Track>, alsoBlock: Boolean, resources: Resources): String =
+    deleteBody(tracks, alsoBlock, resources) { withFiles ->
+        resources.getQuantityString(if (withFiles) R.plurals.delete_songs_body_files else R.plurals.delete_songs_body, tracks.size, tracks.size)
+    }
 
 /**
  * Every song leaves the library. A song with no file on this device has nothing more to say, and one the block leaves in the
  * listener's own folder ([keepsFileWhenBlocked]) isn't called deleted: the question says that its file stays.
+ *
+ * @param first The first sentence; true when every song's file goes with it.
  */
-private fun deleteBody(what: String, tracks: List<Track>, alsoBlock: Boolean): String {
+private fun deleteBody(tracks: List<Track>, alsoBlock: Boolean, resources: Resources, first: (Boolean) -> String): String {
     val (kept, deleted) = tracks.filter { it.isDownloaded }.partition { alsoBlock && it.keepsFileWhenBlocked }
-    return buildString {
-        append(what).append(" will be removed from your library")
-        when (deleted.size) {
-            0 -> append(".")
-            tracks.size -> append(" and deleted from this device.")
-            1 -> append(". 1 of them is also deleted from this device.")
-            else -> append(". ${deleted.size} of them are also deleted from this device.")
-        }
+    val allGo = deleted.isNotEmpty() && deleted.size == tracks.size
+    return listOfNotNull(
+        first(allGo),
+        if (deleted.isEmpty() || allGo) null else resources.getQuantityString(R.plurals.delete_songs_some_files, deleted.size, deleted.size),
         when {
-            kept.isEmpty() -> Unit
-            tracks.size == 1 -> append(" Its file stays where it is.")
-            kept.size == 1 -> append(" The file you imported stays where it is.")
-            else -> append(" The ${kept.size} files you imported stay where they are.")
-        }
-    }
+            kept.isEmpty() -> null
+            tracks.size == 1 -> resources.getString(R.string.delete_song_file_stays)
+            else -> resources.getQuantityString(R.plurals.delete_songs_files_stay, kept.size, kept.size)
+        },
+    ).joinToString(" ")
 }
