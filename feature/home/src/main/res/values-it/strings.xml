@@ -1,3 +1,63 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="home_album_load_failed">Impossibile caricare questo album</string>
+    <string name="home_song_card">%1$s - %2$s</string>
+    <string name="home_backfill_running_title">Aggiornamento tag della libreria</string>
+    <string name="home_backfill_running_subtitle">Aggiungi la copertina dell\'album e i metadati ai file esistenti</string>
+    <string name="home_streaming_dialog_title">Online</string>
+    <string name="home_cd_clear_search">Cancella la ricerca</string>
+    <string name="home_msg_deleted">Eliminato “%s”</string>
+    <string name="home_personalize_btn">Inizia</string>
+    <string name="home_msg_cant_refresh_no_recipe">Impossibile aggiornare: questo mix non è collegato a una ricetta</string>
+    <string name="home_new_from_artists">Novità dagli artisti seguiti</string>
+    <string name="home_section_your_playlists">Le tue playlist</string>
+    <string name="home_section_new_releases">Nuove uscite</string>
+    <string name="home_section_top_albums">Album più ascoltati</string>
+    <string name="home_section_made_for_you">Realizzato per te</string>
+    <string name="home_section_radios">Radio</string>
+    <string name="home_album_shuffle">Casuale</string>
+    <string name="home_section_mood_decades">Umore e decenni</string>
+    <string name="home_see_all">Vedi tutto</string>
+    <string name="home_action_search">Ricerca</string>
+    <string name="home_action_open">Apri</string>
+    <string name="home_action_play_all">Riproduci tutto</string>
+    <string name="home_action_refresh">Ricarica</string>
+    <plurals name="home_backfill_saf_skipped">
+        <item quantity="one">%d brano sulla memoria esterna verrà taggato al prossimo download</item>
+        <item quantity="many">%d brani sulla memoria esterna verranno taggati al prossimo download</item>
+        <item quantity="other">%d brani sulla memoria esterna verranno taggati al prossimo download</item>
+    </plurals>
+    <string name="home_msg_refreshed">Aggiornato %s</string>
+    <string name="home_msg_refresh_failed">Aggiornamento non riuscito: riprova più tardi</string>
+    <string name="home_daily_discover_offline">Visita il sito per scoprire le novità di oggi</string>
+    <string name="home_card_more">Di più per %1$s</string>
+    <string name="home_album_play_next">Riproduci successivo</string>
+    <string name="home_album_add_to_queue">Aggiunto alla coda</string>
+    <string name="home_liked_songs">Canzoni preferite</string>
+    <string name="home_cd_favorite">Preferito</string>
+    <string name="home_mix_no_tracks_yet">Ancora nessuna traccia</string>
+    <string name="home_mix_card_building">In creazione…</string>
+    <string name="home_backfill_finished_title">Tag della libreria aggiornati</string>
+    <string name="home_streaming_dialog_body">La funzione Sync manterrà aggiornate le tue playlist senza dover salvare i brani sul telefono, e tutto verrà riprodotto in streaming. Puoi passare alla modalità offline in qualsiasi momento: in questo caso verranno riprodotti solo i brani scaricati, mentre Sync salverà le playlist e i mix attivi.</string>
+    <string name="home_streaming_dialog_confirm">Ho capito</string>
+    <string name="home_back">Indietro</string>
+    <string name="home_search_qobuz_playlists_placeholder">Cerca tutte le playlist di Qobuz…</string>
+    <string name="home_no_playlists_match">Nessuna playlist corrisponde a \"%s\"</string>
+    <plurals name="home_tracks_count">
+        <item quantity="one">%d traccia</item>
+        <item quantity="many">%d tracce</item>
+        <item quantity="other">%d tracce</item>
+    </plurals>
+    <plurals name="home_songs_count">
+        <item quantity="one">%d brano</item>
+        <item quantity="many">%d brani</item>
+        <item quantity="other">%d brani</item>
+    </plurals>
+    <string name="home_album_view_album">Visualizza l\'album</string>
+    <string name="home_album_view_artist">Visualizza l\'artista</string>
+    <string name="home_album_playing_next">Riprodurre la traccia successiva</string>
+    <string name="home_album_added_to_queue">Album aggiunto alla coda</string>
+    <string name="home_album_add_failed">Impossibile aggiungere l\'album alla coda</string>
+    <string name="home_album_no_artist">Impossibile trovare l\'artista di questo album</string>
+    <string name="home_lossless_offline_action">Connetti</string>
 </resources>
