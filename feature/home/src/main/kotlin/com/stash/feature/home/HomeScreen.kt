@@ -195,6 +195,8 @@ fun HomeScreen(
     onShareMix: (Long) -> Unit = {},
     /** Community's section, from feature/community; the app fills it (spec 2026-09-26 §3). */
     communitySection: @Composable () -> Unit = {},
+    /** Home's one-time card about Community while it's off, in the place Community itself would take. Null: no card. */
+    communityInvite: (@Composable () -> Unit)? = null,
     /** "Your listening", from feature/listening; renders nothing until there's a listen. */
     yourListeningSection: @Composable () -> Unit = {},
     /** "Your record", from feature/record: the way into the record, or its invitation. */
@@ -535,6 +537,9 @@ fun HomeScreen(
                 it == HomeSection.QOBUZ_PLAYLISTS ||
                 it == HomeSection.TOP_ALBUMS
         }
+        // Where Community goes the first time it's turned on: directly under Discover, or first without it.
+        val inviteUnder = HomeSection.DISCOVER.takeIf { it == uiState.sections.firstOrNull() }
+        if (communityInvite != null && inviteUnder == null) item(key = "section_community_invite") { communityInvite() }
         uiState.sections.forEach { section ->
             val chipsLead = uiState.qobuzDiscoveryEnabled && section == firstQobuzSection
             if (chipsLead) {
@@ -805,6 +810,7 @@ fun HomeScreen(
                     }
                 }
             }
+            if (communityInvite != null && section == inviteUnder) item(key = "section_community_invite") { communityInvite() }
         }
 
         // ── Edit Home: the Home layout page, from the end of the feed ──

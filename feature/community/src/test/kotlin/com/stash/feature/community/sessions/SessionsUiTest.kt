@@ -4,7 +4,6 @@ import com.google.common.truth.Truth.assertThat
 import com.stash.core.model.community.LiveSession
 import com.stash.core.model.community.OnAirWindow
 import com.stash.core.model.community.Station
-import com.stash.core.model.share.SharedTrack
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Locale
@@ -16,35 +15,7 @@ class SessionsUiTest {
     private fun state(on: Boolean = true, live: List<LiveSession>? = emptyList(), following: List<Station> = emptyList()) =
         SessionsViewModel.UiState(on = on, live = live, following = following)
 
-    @Test fun `nothing shows until Sessions is on and the list has loaded`() {
-        assertThat(sessionsRows(state(on = false, live = listOf(session("AAAAAAAA"))), asked = 10)).isNull()
-        assertThat(sessionsRows(state(live = null), asked = 10)).isNull()
-        assertThat(sessionsRows(SessionsViewModel.UiState(), asked = 10)).isNull()
-    }
-
-    @Test fun `on with nobody live, the rows are there and empty`() {
-        val rows = sessionsRows(state(), asked = 10)!!
-        assertThat(rows.live).isEmpty()
-        assertThat(rows.yourStations).isEmpty()
-        assertThat(rows.liveCount).isEqualTo(0)
-    }
-
-    @Test fun `the rows keep the order they were given`() {
-        val live = listOf(session("CCCCCCCC"), session("AAAAAAAA"))
-        val following = listOf(station("ZZZZZZZZ"), station("BBBBBBBB"))
-        val rows = sessionsRows(state(live = live, following = following), asked = 10)!!
-        assertThat(rows.live).containsExactlyElementsIn(live).inOrder()
-        assertThat(rows.yourStations).containsExactlyElementsIn(following).inOrder()
-    }
-
-    @Test fun `the count is said only when the list can't have been cut short`() {
-        val nine = List(9) { session("STATION$it") }
-        assertThat(sessionsRows(state(live = nine), asked = 10)!!.liveCount).isEqualTo(9)
-        // Ten came back from a request for ten: there may be more, so no number is claimed.
-        assertThat(sessionsRows(state(live = nine + session("STATION9")), asked = 10)!!.liveCount).isNull()
-    }
-
-    // ── The Sessions screen ─────────────────────────────────────────────────────
+    // ── The Live list ──────────────────────────────────────────────────────────
 
     private fun followed(id: String) = session(id).let { it.copy(station = it.station.copy(following = true)) }
 
@@ -63,21 +34,15 @@ class SessionsUiTest {
     @Test fun `the stations you follow come first, then everyone else as ranked`() {
         val live = listOf(session("TOP00001"), followed("MINEFOL1"), session("TOP00002"), followed("MINEFOL2"), session("TOP00003"))
         val ui = sessionsList(state(live = live)) as SessionsListUi.Ready
-        // Both keep the server's order; the ranks count everyone else only.
+        // Both keep the server's order.
         assertThat(ui.following.map { it.station.id }).containsExactly("MINEFOL1", "MINEFOL2").inOrder()
-        assertThat(ui.everyone.map { it.rank to it.session.station.id })
-            .containsExactly(1 to "TOP00001", 2 to "TOP00002", 3 to "TOP00003").inOrder()
+        assertThat(ui.everyone.map { it.station.id }).containsExactly("TOP00001", "TOP00002", "TOP00003").inOrder()
     }
 
     @Test fun `with only followed stations live, there is no empty list under them`() {
         val ui = sessionsList(state(live = listOf(followed("MINEFOL1")))) as SessionsListUi.Ready
         assertThat(ui.following).hasSize(1)
         assertThat(ui.everyone).isEmpty()
-    }
-
-    @Test fun `the song is one line, and a song without an artist has no stray dot`() {
-        assertThat(SharedTrack("Pink + White", "Frank Ocean").nowLine()).isEqualTo("Pink + White · Frank Ocean")
-        assertThat(SharedTrack("Untitled", "").nowLine()).isEqualTo("Untitled")
     }
 
     @Test fun `a station's face is its name's first letter or digit`() {

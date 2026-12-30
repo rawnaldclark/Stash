@@ -12,13 +12,23 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.stash.core.data.prefs.HomeSectionsPreference
+import com.stash.core.media.PlayerRepository
 import com.stash.core.model.community.PostTarget
+import com.stash.core.model.shownArt
+import com.stash.core.model.shownTitle
 import com.stash.core.ui.components.LocalPostToCommunity
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /** Which posting sheet is open (spec 2026-09-26 §3 Posting). The app's nav host holds one for every screen. */
 @Stable
@@ -46,8 +56,35 @@ fun rememberCommunityPosting(): CommunityPosting =
  * [on] is null until the switch is read.
  */
 @HiltViewModel
-class CommunityHostViewModel @Inject constructor(homeSections: HomeSectionsPreference) : ViewModel() {
+class CommunityHostViewModel @Inject constructor(
+    private val homeSections: HomeSectionsPreference,
+    player: PlayerRepository,
+) : ViewModel() {
     val on: StateFlow<Boolean?> = homeSections.communityOn.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The song Home's one-time card opens with. */
+    data class Played(val title: String, val art: String?)
+
+    /**
+     * Home's one card about Community, for someone who has never touched its switch: the last song that played since the
+     * app opened. Null when there's nothing to ask, or nothing has played yet. Only what this phone already knows:
+     * nothing is asked of the Worker.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val invite: StateFlow<Played?> = homeSections.communityUnasked.flatMapLatest { unasked ->
+        if (!unasked) {
+            flowOf(null)
+        } else {
+            player.playerState
+                .mapNotNull { s -> s.currentTrack?.takeIf { s.isPlaying && it.shownTitle.isNotBlank() } }
+                .map { Played(it.shownTitle, it.shownArt) }
+                .distinctUntilChanged()
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun turnOn() { viewModelScope.launch { homeSections.setCommunityOn(true) } }
+
+    fun notNow() { viewModelScope.launch { homeSections.setCommunityAsked() } }
 }
 
 /**

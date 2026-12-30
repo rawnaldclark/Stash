@@ -26,4 +26,9 @@ dependencies {
     testImplementation("io.mockk:mockk:1.13.8") // same version core/data uses
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+    // FrontRowTest composes Front row on Robolectric, as :feature:home's HomeAlbumRowsSizeTest does Home's rows. The
+    // Compose BOM is only on the main classpath, so it is applied again here.
+    testImplementation(platform(libs.compose.bom))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.compose.ui:ui-test-manifest")
 }
