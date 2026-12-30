@@ -43,6 +43,8 @@ data class SoulseekSignIn(
     val error: String? = null,
     /** The Stash account's username, filled in as a starting point; empty without a Stash account. */
     val suggestedName: String = "",
+    /** Outcome of a password change: null until one finishes. */
+    val passwordChanged: Boolean? = null,
 )
 
 @HiltViewModel
@@ -71,6 +73,15 @@ class SoulseekViewModel @Inject constructor(
         }
     }
     fun dismiss() { if (!_signIn.value.busy) _signIn.value = SoulseekSignIn() }
+    fun changePassword(newPassword: String) {
+        if (_signIn.value.busy || newPassword.isEmpty()) return
+        _signIn.value = _signIn.value.copy(busy = true, passwordChanged = null)
+        viewModelScope.launch {
+            val changed = client.changePassword(newPassword)
+            _signIn.value = _signIn.value.copy(busy = false, passwordChanged = changed)
+        }
+    }
+
     fun signOut() {
         viewModelScope.launch {
             client.signOut()
@@ -116,15 +127,58 @@ internal fun SoulseekSection(viewModel: SoulseekViewModel = hiltViewModel()) {
     if (!signIn.open) return
 
     if (name != null) {
+        var newPassword by remember { mutableStateOf("") }
+        var repeated by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = viewModel::dismiss,
             title = { Text(stringResource(R.string.settings_soulseek_title)) },
-            text = { Text(stringResource(R.string.settings_soulseek_signed_in, name)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.settings_soulseek_signed_in, name))
+                    Text(stringResource(R.string.settings_soulseek_forgot_note), style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = newPassword,
+                        onValueChange = { newPassword = it },
+                        label = { Text(stringResource(R.string.settings_soulseek_new_password)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                    OutlinedTextField(
+                        value = repeated,
+                        onValueChange = { repeated = it },
+                        label = { Text(stringResource(R.string.settings_soulseek_repeat_password)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                    TextButton(
+                        onClick = { viewModel.changePassword(newPassword) },
+                        enabled = !signIn.busy && newPassword.isNotEmpty() && newPassword == repeated,
+                    ) {
+                        Text(stringResource(R.string.settings_soulseek_change_password))
+                    }
+                    signIn.passwordChanged?.let { changed ->
+                        Text(
+                            text = stringResource(
+                                if (changed) {
+                                    R.string.settings_soulseek_password_changed
+                                } else {
+                                    R.string.settings_soulseek_password_unconfirmed
+                                },
+                            ),
+                            color = if (changed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
             confirmButton = {
-                TextButton(onClick = viewModel::signOut) { Text(stringResource(R.string.settings_soulseek_sign_out)) }
+                TextButton(onClick = viewModel::dismiss, enabled = !signIn.busy) {
+                    Text(stringResource(R.string.settings_soulseek_close))
+                }
             },
             dismissButton = {
-                TextButton(onClick = viewModel::dismiss) { Text(stringResource(R.string.settings_soulseek_cancel)) }
+                TextButton(onClick = viewModel::signOut, enabled = !signIn.busy) {
+                    Text(stringResource(R.string.settings_soulseek_sign_out))
+                }
             },
         )
         return

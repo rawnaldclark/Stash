@@ -189,6 +189,20 @@ class SoulseekSession(
 
     val isConnected: Boolean get() = server != null && !closed
 
+    @Volatile
+    private var passwordEcho: java.util.concurrent.CompletableFuture<String>? = null
+
+    /** Server code 142. True once the server echoes [newPassword], meaning it has stored it. Blocks. */
+    fun changePassword(newPassword: String): Boolean {
+        val live = server ?: return false
+        val echo = java.util.concurrent.CompletableFuture<String>()
+        passwordEcho = echo
+        live.send(CHANGE_PASSWORD, MessageWriter().writeString(newPassword).toByteArray())
+        return runCatching {
+            echo.get(10, java.util.concurrent.TimeUnit.SECONDS) == newPassword
+        }.getOrDefault(false)
+    }
+
     /** Phrases the server does not allow on the search network (server code 160), lower case. */
     @Volatile
     var excludedPhrases: List<String> = emptyList()
@@ -291,6 +305,8 @@ class SoulseekSession(
         when (message.code) {
             ConnectToPeer.CODE -> handleConnectToPeer(message.body)
             GetPeerAddress.CODE -> handlePeerAddress(message.body)
+
+            CHANGE_PASSWORD -> passwordEcho?.complete(MessageReader(message.body).readString())
 
             EXCLUDED_SEARCH_PHRASES -> {
                 val reader = MessageReader(message.body)
@@ -1062,6 +1078,7 @@ class SoulseekSession(
     }
 
     companion object {
+        private const val CHANGE_PASSWORD = 142L
         private const val EXCLUDED_SEARCH_PHRASES = 160L
 
         const val DEFAULT_HOST = "server.slsknet.org"

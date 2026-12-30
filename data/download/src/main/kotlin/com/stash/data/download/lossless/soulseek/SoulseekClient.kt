@@ -69,6 +69,22 @@ class SoulseekClient @Inject constructor(
         }
     }
 
+    /**
+     * Sets a new password, saved here only once the server confirms it. Runs in the client's own
+     * scope, so leaving the screen cannot lose a change the server already made.
+     */
+    suspend fun changePassword(newPassword: String): Boolean = scope.async {
+        busy++
+        try {
+            val live = connected() ?: return@async false
+            val username = credentials.load()?.first ?: return@async false
+            live.changePassword(newPassword).also { if (it) credentials.save(username, newPassword) }
+        } finally {
+            busy--
+            scheduleHangUp()
+        }
+    }.await()
+
     suspend fun signOut() = connecting.withLock {
         close()
         credentials.clear()
