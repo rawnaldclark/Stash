@@ -572,11 +572,15 @@ class SyncViewModelTest {
             prefs.setArrivalChosen(pinNewPlaylists = true)
             syncScheduler.triggerManualSync(any())
         }
+        coVerify(exactly = 0) { playlistDao.leaveOwnPlaylistsUnpicked() }
         assertFalse(vm.uiState.value.showArrivalSheet)
         assertNull(vm.uiState.value.openManageFor)
     }
 
-    /** Save to this phone: Download mode, nothing pinned, and the playlists open to pick from. */
+    /**
+     * Save to this phone: Download mode, nothing pinned, and the playlists open to pick from. Those made in Stash are
+     * unpicked before the sync, which downloaded them otherwise.
+     */
     @Test
     fun `Save to this phone picks Download mode and opens the playlists`() = runTest {
         every { spotifyAccounts.spotifyAuthState } returns MutableStateFlow(mockk<AuthState.Connected>(relaxed = true))
@@ -588,6 +592,7 @@ class SyncViewModelTest {
         coVerifyOrder {
             streamingPreference.setEnabled(false)
             prefs.setArrivalChosen(pinNewPlaylists = false)
+            playlistDao.leaveOwnPlaylistsUnpicked()
             syncScheduler.triggerManualSync(any())
         }
         assertEquals(SyncSource.SPOTIFY, vm.uiState.value.openManageFor)

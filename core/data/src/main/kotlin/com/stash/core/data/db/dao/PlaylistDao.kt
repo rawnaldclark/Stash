@@ -72,6 +72,13 @@ data class SongPlaylistName(
     val name: String,
 )
 
+/** A saved playlist's songs, and how many of them are downloaded ([PlaylistDao.observeSavedSongsOnPhone]). */
+data class SavedSongsOnPhone(
+    val playlistId: Long,
+    val songs: Int,
+    val onPhone: Int,
+)
+
 /**
  * Data-access object for [PlaylistEntity] and the
  * [PlaylistTrackCrossRef] join table.
@@ -1171,6 +1178,39 @@ interface PlaylistDao {
     /** The followed mix's "Download this mix" switch (spec §6): sync_enabled only, no Home pin. */
     @Query("UPDATE playlists SET sync_enabled = :enabled WHERE id = :playlistId")
     suspend fun setSyncEnabled(playlistId: Long, enabled: Boolean)
+
+    /**
+     * The first-sync sheet's "Save to this phone" says to pick what to save, so a playlist made in Stash starts unpicked
+     * like the account's own. Its row was made switched on (createPlaylist does), and in Download mode the
+     * first sync downloaded every song in it. One the listener already keeps (`keep_offline`) stays on, and so does a
+     * followed mix (`share:`), whose switch only the listener sets. It still shows in Library ([getAllVisible]'s
+     * `custom_` arm), and nothing downloaded is taken off.
+     */
+    @Query(
+        """
+        UPDATE playlists SET sync_enabled = 0
+        WHERE source = 'BOTH' AND type = 'CUSTOM' AND source_id LIKE 'custom_%'
+          AND keep_offline = 0 AND sync_enabled = 1
+        """
+    )
+    suspend fun leaveOwnPlaylistsUnpicked()
+
+    /**
+     * How many of each saved playlist's songs are on the phone, for the Sync tab's lines. Saved is its Save switch, or with
+     * [withSynced] (Download mode) switched on for sync: the rule of the Sync tab's own rows. A playlist with no songs here
+     * yet has its row too, with zeros.
+     */
+    @Query(
+        """
+        SELECT p.id AS playlistId, COUNT(t.id) AS songs, COALESCE(SUM(t.is_downloaded), 0) AS onPhone
+        FROM playlists p
+        LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id AND pt.removed_at IS NULL
+        LEFT JOIN tracks t ON t.id = pt.track_id
+        WHERE p.keep_offline = 1 OR (:withSynced AND p.sync_enabled = 1)
+        GROUP BY p.id
+        """
+    )
+    fun observeSavedSongsOnPhone(withSynced: Boolean): Flow<List<SavedSongsOnPhone>>
 
     /** The playlist page's Download switch (#474). Never touches sync_enabled. */
     @Query("UPDATE playlists SET keep_offline = :on WHERE id = :playlistId")
