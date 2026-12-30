@@ -99,6 +99,7 @@ private val NEVER_BACKED_UP = listOf(
     "addon_manifests.preferences_pb",
     "addon_index.preferences_pb",
     "qbdlx_creds.preferences_pb",
+    "soulseek_login.preferences_pb",
     "auth_tokens.preferences_pb",
     "lastfm_session.preferences_pb",
     "listenbrainz.preferences_pb",

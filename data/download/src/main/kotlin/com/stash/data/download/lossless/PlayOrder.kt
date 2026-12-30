@@ -112,6 +112,8 @@ class PlayOrder(
     companion object {
         const val QOBUZ = "qobuz"
         const val TIDAL = "tidal"
+        /** Not in [effective]'s named two: it has a key only so it can be dragged and switched; unplaced it is asked last. */
+        const val SOULSEEK = "soulseek"
         const val ADDON_PREFIX = "addon:"
 
         fun addonKey(id: String): String = ADDON_PREFIX + id
@@ -159,6 +161,7 @@ class PlayOrder(
         fun keyOfSource(sourceId: String): String? = when {
             sourceId == QBDLX_SOURCE_ID -> QOBUZ
             sourceId == TIDAL_SOURCE_ID -> TIDAL
+            sourceId == SOULSEEK -> SOULSEEK
             sourceId.startsWith(ADDON_PREFIX) -> sourceId
             else -> null
         }

@@ -91,6 +91,7 @@ fun AddonsScreen(
     onFullScreen: (Boolean) -> Unit = {},
     viewModel: AddonsViewModel = hiltViewModel(),
 ) {
+    val soulseek: SoulseekViewModel = hiltViewModel()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val highlighted by viewModel.highlighted.collectAsStateWithLifecycle()
     val saveFailed by viewModel.saveFailed.collectAsStateWithLifecycle()
@@ -135,7 +136,13 @@ fun AddonsScreen(
         state = state,
         highlightedEntry = highlighted,
         onBack = onBack,
-        onOpen = { row -> if (row.kind == AddonOverview.Kind.QOBUZ) onOpenLosslessSources() else onOpenAddon(row.key) },
+        onOpen = { row ->
+            when (row.kind) {
+                AddonOverview.Kind.QOBUZ -> onOpenLosslessSources()
+                AddonOverview.Kind.SOULSEEK -> soulseek.open()
+                else -> onOpenAddon(row.key)
+            }
+        },
         onAddFromLink = onAddFromLink,
         onDropped = viewModel::onDropped,
         onNudged = viewModel::onNudged,
@@ -150,6 +157,7 @@ fun AddonsScreen(
         },
         onOpenExtensions = if (viewModel.extensionsAvailable) ({ onOpenExtensions(null) }) else null,
         verifyingKey = verifyingKey,
+        soulseek = { SoulseekSection(soulseek) },
     )
 }
 
@@ -192,6 +200,8 @@ internal fun AddonsContent(
     onOpenExtensions: (() -> Unit)? = null,
     /** The extension whose page is being asked for: its button shows progress, and no Verify button answers a tap. */
     verifyingKey: String? = null,
+    /** The Soulseek section; a slot because it has its own view model. */
+    soulseek: @Composable () -> Unit = {},
 ) {
     // The page's own scroll, so holding a dragged row near the top or bottom can scroll it.
     val scrollState = rememberScrollState()
@@ -316,6 +326,8 @@ internal fun AddonsContent(
                 },
             )
         }
+
+        soulseek()
 
         SettingsSectionLabel(stringResource(R.string.settings_addons_get_section))
         SettingsGroupCard(

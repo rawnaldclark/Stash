@@ -44,6 +44,7 @@
         <exclude domain="file" path="datastore/addon_manifests.preferences_pb" />
         <exclude domain="file" path="datastore/addon_index.preferences_pb" />
         <exclude domain="file" path="datastore/qbdlx_creds.preferences_pb" />
+        <exclude domain="file" path="datastore/soulseek_login.preferences_pb" />
         <exclude domain="file" path="datastore/auth_tokens.preferences_pb" />
         <exclude domain="file" path="datastore/lastfm_session.preferences_pb" />
         <exclude domain="file" path="datastore/listenbrainz.preferences_pb" />
@@ -79,6 +80,7 @@
         <exclude domain="file" path="datastore/addon_manifests.preferences_pb" />
         <exclude domain="file" path="datastore/addon_index.preferences_pb" />
         <exclude domain="file" path="datastore/qbdlx_creds.preferences_pb" />
+        <exclude domain="file" path="datastore/soulseek_login.preferences_pb" />
         <exclude domain="file" path="datastore/auth_tokens.preferences_pb" />
         <exclude domain="file" path="datastore/lastfm_session.preferences_pb" />
         <exclude domain="file" path="datastore/listenbrainz.preferences_pb" />
