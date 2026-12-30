@@ -46,4 +46,21 @@ class StatedLevelTest {
         assertNull(StatedLevel.ofReplayGain(-51f, 1f))
         assertNull(StatedLevel.of(null, -1f))
     }
+
+    @Test fun `a peak no recording can have is left out, and the loudness stays`() {
+        for (peak in listOf(40f, 0.0001f, Float.POSITIVE_INFINITY)) {
+            val song = StatedLevel.ofReplayGain(-9f, peak)!!
+            assertEquals(-9f, song.lufs, 0f)
+            assertNull("peak $peak", song.peakDbfs)
+        }
+        assertEquals("a lossy copy can go over full scale", 1f, StatedLevel.ofReplayGain(-9f, 1.122f)!!.peakDbfs!!, 0.01f)
+    }
+
+    @Test fun `Tidal's own numbers, as its answers have them`() {
+        // Tidal gives ReplayGain's numbers: read from -14 LUFS, the second would be as loud as -3.9, which no song is.
+        assertEquals(-10.21f, StatedLevel.ofReplayGain(-7.79f, 0.94406f)!!.lufs, 0.001f)
+        val loud = StatedLevel.ofReplayGain(-10.1f, 0.901468f)!!
+        assertEquals(-7.9f, loud.lufs, 0.001f)
+        assertEquals(-0.9f, loud.peakDbfs!!, 0.01f)
+    }
 }

@@ -3,7 +3,8 @@ package com.stash.core.model
 /**
  * How loud a recording is by the word of the service that streams it: its integrated loudness in LUFS and, where the
  * service says, its highest peak in dBFS. Loudness normalization plays a stream by it, since only files on the phone
- * are measured. It comes with the answer a play asks for anyway: YouTube's player answer, Qobuz's catalog row.
+ * are measured. It comes with the answer a play asks for anyway: YouTube's player answer, Qobuz's catalog row,
+ * Tidal's playback answer.
  *
  * It describes that service's own copy, so it travels with the stream and is never kept for the song: another service's
  * copy of it may be another master.
@@ -23,6 +24,9 @@ data class StatedLevel(
         /** What a recording can be: anything outside is a number that means something else, or nothing. */
         private val BELIEVABLE_LUFS = -60f..0f
 
+        /** What its peak can be: a lossy copy goes a little over full scale, never far. A song is turned down by it, so it counts. */
+        private val BELIEVABLE_PEAK_DBFS = -60f..12f
+
         /**
          * From YouTube's `loudnessDb`, how far a song is over (or, negative, under) its reference. YouTube gives no peak.
          * Null when it says nothing, or nothing believable.
@@ -39,8 +43,8 @@ data class StatedLevel(
             return of(REPLAY_GAIN_REFERENCE_LUFS - gainDb, peak?.takeIf { it > 0f && it.isFinite() }?.let { 20f * kotlin.math.log10(it) })
         }
 
-        /** [lufs] and [peakDbfs] as they are, or null when [lufs] is no loudness a recording can have. */
+        /** [lufs], with [peakDbfs] when a recording can have it, or null when [lufs] is no loudness a recording can have. */
         fun of(lufs: Float?, peakDbfs: Float?): StatedLevel? =
-            if (lufs == null || lufs !in BELIEVABLE_LUFS) null else StatedLevel(lufs, peakDbfs?.takeIf { it.isFinite() })
+            if (lufs == null || lufs !in BELIEVABLE_LUFS) null else StatedLevel(lufs, peakDbfs?.takeIf { it in BELIEVABLE_PEAK_DBFS })
     }
 }

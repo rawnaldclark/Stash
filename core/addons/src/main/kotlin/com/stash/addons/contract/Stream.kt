@@ -1,4 +1,6 @@
 // Vendored from stash-addon-spec types/kotlin at 6de2370 (Stash Add-ons v1; these files last changed there in 43a5acc). Edit the spec, then copy it here again.
+// LOCAL EXTENSION of spec 6de2370, pending a spec update: StreamInfo.replayGain/peakAmplitude. Copy the spec again only after it carries
+// these, or these edits are lost.
 package com.stash.addons.contract
 
 import kotlinx.serialization.SerialName
@@ -119,6 +121,13 @@ public data class StreamInfo(
     /** A URL answering a StreamInfo for a file to keep. */
     val download: String? = null,
     val quota: Quota? = null,
+    /**
+     * How loud the recording is, when the add-on's service says (Tidal does): the dB that would bring it to ReplayGain's
+     * reference, -18 LUFS (negative for a loud one).
+     */
+    val replayGain: Double? = null,
+    /** With [replayGain]: the recording's highest sample as a share of full scale (1 = full). */
+    val peakAmplitude: Double? = null,
 )
 
 /** `GET /quota` (SPEC.md 4.8). [limit] null: no limit. */

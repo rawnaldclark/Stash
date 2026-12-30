@@ -35,6 +35,9 @@ import kotlin.math.roundToLong
  *  - the CD-only lane (`V1_LOSSLESS_TIER_CD_ONLY = "1"`, as deployed) reaches a scenario's relay
  *    as the extra ask parameter [CD_LANE], which is never on the real wire: the Worker passes it
  *    in-process.
+ *
+ * One thing here is ahead of that commit: the face passes the relay's `replayGain` and `peakAmplitude` on, which it can
+ * only do once the add-on has the change of `infra/tidal-relay` that puts them in the relay's answer.
  */
 internal object V1FacePort {
 
@@ -141,6 +144,7 @@ internal object V1FacePort {
                 put("mime", "audio/mp4"); put("bitrate", 320_000); put("sampleRate", 44_100); put("cors", false)
                 expiresAt?.takeIf { it > 0 }?.let { put("expiresAt", it) }
                 put("quality", "AAC 320")
+                passLevel(b)
             }
         }
         if (b.str("codec") != "flac") return null
@@ -156,7 +160,13 @@ internal object V1FacePort {
             put("bitDepth", bitDepth); put("sampleRate", sampleRate); put("bitrate", minOf(kbps.toLong() * 1000, 100_000_000L)); put("cors", false)
             expiry?.takeIf { it > 0 }?.let { put("expiresAt", it) }
             put("quality", "${if (tier == "hires") "Hi-Res" else "CD"} $bitDepth/${sampleRate / 1000.0}")
+            passLevel(b)
         }
+    }
+
+    /** The relay's two loudness numbers, as they came; the app judges them. */
+    private fun kotlinx.serialization.json.JsonObjectBuilder.passLevel(b: JsonObject) {
+        for (k in listOf("replayGain", "peakAmplitude")) b[k]?.let { put(k, it) }
     }
 
     private val QUALITY_MISSES = setOf("lossless_unavailable", "web_flac_unavailable", "manifest_missing", "unsupported_manifest")

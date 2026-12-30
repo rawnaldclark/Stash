@@ -459,6 +459,9 @@ object AddonValidator {
             headers = headers,
             download = optUrl(o, "download", "", options, Limits.STREAM_URL),
             quota = if (o.given("quota")) quota(o["quota"], "/quota") else null,
+            // Optional extras no v1 add-on had to send right before: a malformed one is dropped, never the stream.
+            replayGain = lenient { optDouble(o, "replayGain", "") },
+            peakAmplitude = lenient { optDouble(o, "peakAmplitude", "") },
         )
         checkTierConsistency(info)
         return info
