@@ -32,6 +32,7 @@ class BlocklistIntegrityWorkerTest {
     private val blocklistDao: TrackBlocklistDao = mockk(relaxed = true)
     private val downloadQueueDao: DownloadQueueDao = mockk(relaxed = true)
     private val fileDeleter: FileDeleter = mockk(relaxed = true)
+    private val lyricsFiles: com.stash.core.data.files.SongLyricsFiles = mockk(relaxed = true)
     private val paths = mutableMapOf<Long, String?>()
 
     @Before
@@ -112,6 +113,25 @@ class BlocklistIntegrityWorkerTest {
         coVerify(exactly = 1) { fileDeleter.delete("/music/6.flac") }
     }
 
+    @Test
+    fun `in the picked folder a leaked download goes with its lyrics files, an imported song's file stays`() = runTest {
+        val folder = "content://com.android.externalstorage.documents/tree/primary%3AMusic/document/primary%3AMusic%2F"
+        coEvery { blocklistDao.getAllKeys() } returns listOf("roberta flack|killing me softly")
+        coEvery { trackDao.isTrackInProtectedPlaylist(any()) } returns false
+        coEvery { downloadQueueDao.hasUserRequest(any()) } returns false
+        coEvery { trackDao.getAllForIntegrityScan() } returns listOf(
+            entity(1L, "roberta flack", "killing me softly").copy(source = MusicSource.SPOTIFY, filePath = folder + "1.flac"),
+            entity(2L, "roberta flack", "killing me softly").copy(source = MusicSource.LOCAL, filePath = folder + "2.flac"),
+        )
+
+        worker().doWork()
+
+        coVerify(exactly = 1) { fileDeleter.delete(folder + "1.flac") }
+        coVerify(exactly = 1) { lyricsFiles.deleteBeside(1L, folder + "1.flac", any()) }
+        coVerify(exactly = 0) { fileDeleter.delete(folder + "2.flac") }
+        coVerify(exactly = 1) { trackDao.deleteById(2L) }
+    }
+
     private fun entity(id: Long, canonicalArtist: String, canonicalTitle: String) = TrackEntity(
         id = id, title = canonicalTitle, artist = canonicalArtist, source = MusicSource.LOCAL,
         canonicalArtist = canonicalArtist, canonicalTitle = canonicalTitle,
@@ -127,6 +147,7 @@ class BlocklistIntegrityWorkerTest {
         playlistDao = mockk(relaxed = true),
         downloadQueueDao = downloadQueueDao,
         fileDeleter = fileDeleter,
+        lyricsFiles = lyricsFiles,
     )
 
     private companion object {

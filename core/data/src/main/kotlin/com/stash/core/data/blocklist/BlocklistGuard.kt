@@ -79,7 +79,8 @@ class BlocklistGuard @Inject constructor(
     /**
      * Atomic block. Inserts a blocklist entry, hard-deletes every
      * `playlist_tracks` row referencing this track id, deletes any
-     * `download_queue` rows, deletes the audio + art files, and deletes
+     * `download_queue` rows, deletes the audio (its download, see
+     * [fileToDeleteWithBlock]), lyrics and art files, and deletes
      * the `tracks` row itself. Row deletes happen in one Room transaction.
      *
      * File deletes happen OUTSIDE the transaction to avoid holding a write
@@ -101,7 +102,7 @@ class BlocklistGuard @Inject constructor(
             blockedFrom = source.name,
         )
         // Not a file another song still plays from (two rows can share one).
-        track.filePath?.takeUnless { trackDao.fileUsedByAnotherTrack(it, track.id) }?.let { path ->
+        track.fileToDeleteWithBlock()?.takeUnless { trackDao.fileUsedByAnotherTrack(it, track.id) }?.let { path ->
             fileDeleter.delete(path)
             lyricsFiles?.deleteBeside(track.id, path)
         }
