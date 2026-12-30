@@ -176,13 +176,10 @@ fun NowPlayingScreen(
     caratulas: CaratulasTransitionViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    // The cover hand-over (rama `transiciones`): the global transition over the crossfade's own
-    // duration, running only while crossfade is on and the in-app switch allows it.
+    // The cover hand-over (rama `transiciones`): the global transition over its own fixed
+    // duration, firing on every track change — manual or automatic, playing or paused — while
+    // the master and the in-app switch allow it. Nothing of the crossfade reaches here.
     val caratulasRuntime by caratulas.state.collectAsStateWithLifecycle()
-    // The EARLY hand-over (crossfade sync): while the audio blend runs, the arriving song is
-    // offered before the metadata swaps, so the big art's transition starts inside the outgoing
-    // song's last seconds and its midpoint rides the blend's own midpoint, not the swap at its end.
-    val handoverTrack = LocalCaratulasHandover.current
     val track = uiState.currentTrack
     // The album's back, once its image is in hand: a tap on the art turns the cover over to it, and
     // a swipe there turns through the pages inside.
@@ -1385,14 +1382,13 @@ fun NowPlayingScreen(
                                             val front: @Composable (Modifier) -> Unit = { m ->
                                                 // The cover hand-over (rama `transiciones`): the big art
                                                 // hands the cover over with the global transition too —
-                                                // over the crossfade's own duration, while crossfade is
-                                                // on and the in-app switch allows it; otherwise the swap
-                                                // is the plain one, as before. The key carries both art
-                                                // sources, so a leaving face keeps the leaving song's
-                                                // cover through the blend.
+                                                // over the hand-over's own fixed duration, whenever the
+                                                // track changes, playing or paused; with the switches
+                                                // off the swap is the plain one, as before. The key
+                                                // carries both art sources, so a leaving face keeps the
+                                                // leaving song's cover through the hand-over.
                                                 CaratulasTransitionBox(
                                                     target = CoverKey(track?.albumArtPath, track?.albumArtUrl),
-                                                    earlyTarget = handoverTrack?.let { CoverKey(it.albumArtPath, it.albumArtUrl) },
                                                     transition = caratulasRuntime.transition,
                                                     durationMs = caratulasRuntime.durationMs,
                                                     active = caratulasRuntime.active,

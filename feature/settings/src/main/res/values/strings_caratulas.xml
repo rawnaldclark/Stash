@@ -1,18 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Settings > Appearance > Album covers: the master switch, the in-app switch and its
-         keep-running-without-crossfade option. The Deshacer row moved into the cover transition
-         sheet's top bar (session memory only — nothing cached, punto 3), and the timing note
-         under the rows left with it (punto 2): the runtime resolves and centres the hand-over's
-         window itself, so no formula is spelled out here any more. The master is fully
-         independent of the audio crossfade: off stops the cover transition in the app even while
-         crossfade stays on. The widgets-and-system surfaces take each new cover directly
+    <!-- Settings > Appearance > Album covers: the master switch and the in-app switch. The cover
+         transition is fully decoupled from the audio crossfade (rama «Transiciones de carátulas
+         2»): it fires on a track change alone — manual or automatic, playing or paused — at its
+         own fixed duration, so no string here mentions the blend any more, and the
+         keep-transitions-without-crossfade option left with the dependency it governed. The
+         Deshacer lives in the cover transition sheet's top bar (session memory only — nothing
+         cached, punto 3). The widgets-and-system surfaces take each new cover directly
          (punto 5): no transition runs there, so their old switch and its strings are gone.
          English only: every other language is translated externally (Weblate) from this base. -->
     <string name="settings_caratulas_section">Album covers</string>
     <string name="settings_caratulas_master_title">Cover animations</string>
-    <string name="settings_caratulas_master_desc">The master switch, fully independent of the audio crossfade: off disables the cover transition in the app, even while crossfade stays on</string>
+    <string name="settings_caratulas_master_desc">Off, the covers swap at once, without animation</string>
     <string name="settings_caratulas_in_app_title">Cover transitions in the app</string>
-    <string name="settings_caratulas_in_app_desc">The mini player and Now Playing hand the cover over with the crossfade\'s own animation and timing</string>
-    <string name="settings_caratulas_keep_title">Keep transitions without crossfade</string>
+    <string name="settings_caratulas_in_app_desc">The mini player and Now Playing hand the cover over with the selected transition, on every track change — playing or paused</string>
 </resources>

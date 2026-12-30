@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
@@ -26,7 +27,10 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.abs
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * The one reusable cover-transition component: when [target] changes — the next song's cover —
@@ -34,32 +38,29 @@ import kotlinx.coroutines.delay
  * played forward or mirrored by the direction the song change went ([CaratulasDirection]). One
  * global transition for every surface that calls this; there is no per-surface choice.
  *
+ * The hand-over is fully decoupled from the audio crossfade (rama «Transiciones de carátulas
+ * 2»): a TRACK CHANGE alone fires it — manual (Next/Prev) or automatic (a track ends and the
+ * next one starts) — the same while the player plays and while it sits paused. Nothing of the
+ * blend's time, state, duration or activation reaches this box; the duration the caller passes
+ * is the hand-over's own fixed, intermediate one.
+ *
  * The whole hand-over runs on ONE explicit progress `Animatable` — no `AnimatedContent` and its
- * per-child transition state anywhere — so a rapid burst of skips never
- * leaves a face half-guessed at its start value: on interruption the current hand-over lands
- * first, and the next restarts from a clean, flat state.
+ * per-child transition state anywhere — driven by ONE tween that is never restarted mid-flight
+ * (the «tirón y otro tirón» fix): when a newer target lands while this one is still revealing,
+ * the motion CARRIES ON to its end and only the cover being revealed switches — one continuous
+ * sweep from the cover on screen to the last-chosen song, never a restart from zero on every
+ * tap. A change back to the cover already on screen RETRACTS the partial reveal at the same
+ * pace instead of hard-cutting it, and a burst of skips collapses into one hand-over:
  *
- * The duration is always passed in by the caller (already resolved to the animation's own time —
- * two thirds of the crossfade's, or the 2 s default without it — by
- * `com.stash.core.data.prefs.CaratulasTransitionSync`); nothing here stores or fetches it. With
- * [active] false the content swaps at once, without animation. Everything is Compose animation on
- * the device: no network, nothing remote, no bitmaps leave this box.
- *
- * The EARLY hand-over ([earlyTarget], the crossfade sync, punto 1): while an audio crossfade's
- * blend is running, the caller offers the arriving song's cover BEFORE the player's metadata
- * swaps, and the box treats it as the real target — the transition then starts inside the
- * outgoing track's last seconds and its midpoint lands on the blend's own midpoint, instead of
- * firing late, after the outgoing song's time had already run out. When the metadata catches up
- * with the same key, the hand-over simply finishes: nothing restarts, and a burst of skips or a
- * manual Next/Prev collapses the same way — one animation, never a duplicate or a misaligned one.
- *
- * Rapid skips are handled before the swap even starts:
  *  - a *debounce* ([CARATULAS_DEBOUNCE_MS]) holds a burst of song changes for a quiet window,
- *    so the hand-over plays ONCE — from the cover on screen to the last-chosen song — instead of
- *    restarting mid-flight on every tap;
+ *    so the hand-over plays ONCE — from the cover on screen to the last-chosen song — instead
+ *    of restarting mid-flight on every tap;
  *  - [CaratulasSwapMemory] keeps a fixed-size, in-memory-only history of the recent covers (and
  *    the direction their hand-overs ran): nothing accumulates without bound, and nothing touches
  *    the permanent storage with these frequent changes.
+ *
+ * With [active] false the content swaps at once, without animation. Everything is Compose
+ * animation on the device: no network, nothing remote, no bitmaps leave this box.
  *
  * Direction: [queueIndex] is the caller's queue position of the arriving song when it knows one
  * (the picker's preview drives its own); every surface inside the app reads
@@ -90,30 +91,26 @@ fun CaratulasTransitionBox(
     modifier: Modifier = Modifier,
     active: Boolean = true,
     queueIndex: Int? = null,
-    earlyTarget: Any? = null,
     content: @Composable (Any?) -> Unit,
 ) {
-    // The effective key this box hands over to: the caller's early offer during a running blend,
-    // else the metadata's own. Every state below keys off this one value.
-    val effectiveTarget = earlyTarget ?: target
     if (!active || durationMs <= 0L) {
-        Box(modifier) { content(effectiveTarget) }
+        Box(modifier) { content(target) }
         return
     }
 
     // The debounce: a quiet window of CARATULAS_DEBOUNCE_MS after the last song change. Each new
     // key restarts the wait (the LaunchedEffect relaunches), so a burst of skips collapses into
     // ONE hand-over — no mid-flight restarts, no flicker between half-landed faces.
-    var debounced by remember { mutableStateOf(effectiveTarget) }
-    LaunchedEffect(effectiveTarget) {
-        if (effectiveTarget != debounced) {
+    var debounced by remember { mutableStateOf(target) }
+    LaunchedEffect(target) {
+        if (target != debounced) {
             delay(CARATULAS_DEBOUNCE_MS)
-            debounced = effectiveTarget
+            debounced = target
         }
     }
 
     val memory = remember { CaratulasSwapMemory() }
-    var settled by remember { mutableStateOf(effectiveTarget) }
+    var settled by remember { mutableStateOf(target) }
     var arriving by remember { mutableStateOf<Any?>(null) }
     var forward by remember { mutableStateOf(true) }
     // The queue position: the caller's own when it passes one, the app-root Local otherwise,
@@ -123,30 +120,73 @@ fun CaratulasTransitionBox(
     val progress = remember { Animatable(0f) }
     val path = remember { Path() }
 
-    LaunchedEffect(debounced, durationMs, transition) {
-        // The value this effect's hand-over runs for, captured first: when a faster song
-        // interrupts mid-swap, the cancelled effect's finally still lands ITS key, not the
-        // newer one — the interrupted face settles, then the next hand-over restarts clean.
-        val to = debounced
-        if (to == settled) return@LaunchedEffect
-        // Local copies of the two positions (delegated state can't smart-cast): the arriving
-        // song's, and the last hand-over's.
-        val step = liveIndex
-        val previous = lastStep
-        val direction = when {
-            step != null && previous != null && step != previous ->
-                if (step > previous) CaratulasDirection.FORWARD else CaratulasDirection.BACKWARD
-            else -> memory.directionFor(to) ?: CaratulasDirection.FORWARD
-        }
-        forward = direction == CaratulasDirection.FORWARD
-        lastStep = step
-        memory.record(settled)
-        arriving = to
-        progress.snapTo(0f)
-        try {
-            progress.animateTo(1f, tween(durationMs.toInt().coerceIn(1, 12_000), easing = FastOutSlowInEasing))
-        } finally {
-            settled = to
+    // ONE driver coroutine for the box's whole life (keyed only on what defines the animation
+    // itself — the duration and the transition — never on the target): it waits for the next
+    // track change, plays one tween for it, and never restarts that tween mid-flight. A newer
+    // target arriving while the sweep runs only switches the cover the sweep is revealing.
+    LaunchedEffect(durationMs, transition) {
+        while (true) {
+            val to = snapshotFlow { debounced }.first { it != settled }
+            // Local copies of the two positions (delegated state can't smart-cast): the arriving
+            // song's, and the last hand-over's.
+            val step = liveIndex
+            val previous = lastStep
+            val direction = when {
+                step != null && previous != null && step != previous ->
+                    if (step > previous) CaratulasDirection.FORWARD else CaratulasDirection.BACKWARD
+                else -> memory.directionFor(to) ?: CaratulasDirection.FORWARD
+            }
+            forward = direction == CaratulasDirection.FORWARD
+            lastStep = step
+            memory.record(settled)
+            arriving = to
+            progress.snapTo(0f)
+            var showing = to
+            var cameHome = false
+            coroutineScope {
+                val animation = launch {
+                    progress.animateTo(
+                        1f,
+                        tween(durationMs.toInt().coerceIn(1, 12_000), easing = FastOutSlowInEasing),
+                    )
+                }
+                val retargets = launch {
+                    snapshotFlow { debounced }.collect { newer ->
+                        when {
+                            newer == showing -> Unit
+                            // The listener went back to the cover already on screen: the partial
+                            // reveal retracts instead of hard-cutting (the sweep below reads
+                            // cameHome and eases the progress back out).
+                            newer == settled -> {
+                                cameHome = true
+                                animation.cancel()
+                            }
+                            // A newer song while this sweep still runs: the COVER the sweep draws
+                            // switches at once, but the motion itself never restarts — the reveal
+                            // simply continues onto the last-chosen song. No second tirón.
+                            else -> {
+                                showing = newer
+                                arriving = newer
+                            }
+                        }
+                    }
+                }
+                animation.join()
+                retargets.cancel()
+            }
+            if (cameHome) {
+                // Retrace the way it came, at the same pace, over the fraction of the sweep it
+                // had reached — back to the settled cover with no hard cut, then wait quietly.
+                val retractMs = (durationMs * progress.value).toLong().coerceIn(1L, durationMs)
+                try {
+                    progress.animateTo(0f, tween(retractMs.toInt().coerceIn(1, 12_000), easing = FastOutSlowInEasing))
+                } finally {
+                    arriving = null
+                    progress.snapTo(0f)
+                }
+                continue
+            }
+            settled = showing
             arriving = null
             progress.snapTo(0f)
         }
@@ -456,7 +496,8 @@ private fun staggered(index: Int, count: Int, p: Float): Float {
  * before the loop restarted. One easing, the same in both directions, the same curve the pushed
  * and swung faces ride. [forward] plays the wipe the way it came on a backward change: the
  * mosaic's tiles in reverse order, the strips wiping the other way, the blinds mirrored, the
- * corner reveal opening from the opposite corner.
+ * corner reveal sweeping from the opposite corner — its FULL inverse, the same quality the
+ * forward one has.
  */
 private fun ContentDrawScope.drawCompound(
     type: CaratulasTransition,
@@ -482,16 +523,38 @@ private fun ContentDrawScope.drawCompound(
             clipPath(path) { drawCover() }
         }
         CaratulasTransition.REVELADO_ESQUINA -> {
+            // The corner reveal, both directions of the SAME quality (rama «Transiciones de
+            // carátulas 2»): a wedge whose hypotenuse sweeps the WHOLE square — from one
+            // corner, across to the far one — covering the entire cover by the sweep's end.
+            // Forward it opens from the top-left; going back, from the bottom-right corner,
+            // the exact mirrored sweep — neither the old half-cover wedge that ended in a
+            // pop, nor a lopsided «tirón y otro tirón».
             path.rewind()
+            val t = (2f * p).coerceIn(0f, 2f)
             if (forward) {
-                path.moveTo(0f, 0f)
-                path.lineTo(p * size.width, 0f)
-                path.lineTo(0f, p * size.height)
+                if (t <= 1f) {
+                    path.moveTo(0f, 0f)
+                    path.lineTo(t * size.width, 0f)
+                    path.lineTo(0f, t * size.height)
+                } else {
+                    path.moveTo(0f, 0f)
+                    path.lineTo(size.width, 0f)
+                    path.lineTo(size.width, (t - 1f) * size.height)
+                    path.lineTo((t - 1f) * size.width, size.height)
+                    path.lineTo(0f, size.height)
+                }
             } else {
-                // Coming back, the reveal opens from the opposite corner.
-                path.moveTo(size.width, size.height)
-                path.lineTo(size.width * (1f - p), size.height)
-                path.lineTo(size.width, size.height * (1f - p))
+                if (t <= 1f) {
+                    path.moveTo(size.width, size.height)
+                    path.lineTo(size.width * (1f - t), size.height)
+                    path.lineTo(size.width, size.height * (1f - t))
+                } else {
+                    path.moveTo(size.width, size.height)
+                    path.lineTo(0f, size.height)
+                    path.lineTo(0f, (2f - t) * size.height)
+                    path.lineTo((2f - t) * size.width, 0f)
+                    path.lineTo(size.width, 0f)
+                }
             }
             path.close()
             clipPath(path) { drawCover() }

@@ -162,13 +162,10 @@ fun MiniPlayer(
     // Sessions: the card says whose session it is, and that it's live or private; a listener's close leaves.
     val sessionState by session.state.collectAsStateWithLifecycle()
     val chrome = LocalAlbumChrome.current
-    // The cover hand-over: the global transition over the crossfade's own duration, running only
-    // while crossfade is on and the in-app switch allows it (CaratulasTransitionViewModel).
+    // The cover hand-over: the global transition over its own fixed duration, firing on every
+    // track change — manual or automatic, playing or paused — while the master and the in-app
+    // switch allow it (CaratulasTransitionViewModel). Nothing of the crossfade reaches here.
     val caratulasRuntime by caratulas.state.collectAsStateWithLifecycle()
-    // The EARLY hand-over (crossfade sync): while the audio blend runs, the arriving song is
-    // offered before the metadata swaps, so the transition starts inside the outgoing song's
-    // last seconds and its midpoint rides the blend's own midpoint instead of firing late.
-    val handoverTrack = LocalCaratulasHandover.current
 
     AnimatedVisibility(
         visible = uiState.hasTrack,
@@ -282,12 +279,11 @@ fun MiniPlayer(
                         if (artModel != null) {
                             val context = LocalContext.current
                             // The cover hand-over (rama `transiciones`): the old cover and the new one
-                            // trade places over the crossfade's own duration with the global transition,
-                            // while crossfade is on and the in-app switch allows it; otherwise the swap
-                            // is the plain one, as before.
+                            // trade places with the global transition, over the hand-over's own
+                            // fixed duration, whenever the track changes — playing or paused;
+                            // with the switches off the swap is the plain one, as before.
                             CaratulasTransitionBox(
                                 target = artModel,
-                                earlyTarget = handoverTrack?.shownArt,
                                 transition = caratulasRuntime.transition,
                                 durationMs = caratulasRuntime.durationMs,
                                 active = caratulasRuntime.active,

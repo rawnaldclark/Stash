@@ -323,7 +323,7 @@ class MainActivity : AppCompatActivity() {
                     LocalCreateTrackLink provides createTrackLink,
                 ) {
                     // The carátulas runtime, provided once here at the app's root: the playing
-                    // song's queue place and the cover hand-over's resolved duration, live, so
+                    // song's queue place and the cover hand-over's fixed duration, live, so
                     // every cover-transition surface (mini player, big art, fullscreen art) reads
                     // the same values the same way from wherever in the tree it sits.
                     com.stash.feature.nowplaying.CaratulasRuntimeProvider {

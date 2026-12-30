@@ -22,10 +22,11 @@ private val Context.caratulasDataStore: DataStore<Preferences> by preferencesDat
 )
 
 /**
- * Persists the carátulas master switch, the where-switches, the keep-without-crossfade option
- * and the selected transition via DataStore. Every write is free — animations are never
- * mandatory, so nothing is refused: the master switch alone turns them all off, wherever they
- * play, and the two where-switches may both sit off with the master on.
+ * Persists the carátulas master switch, the where-switches and the selected transition via
+ * DataStore. Every write is free — animations are never mandatory, so nothing is refused: the
+ * master switch alone turns them all off, wherever they play, and the two where-switches may
+ * both sit off with the master on. The keep-without-crossfade option is GONE (the decoupling):
+ * a stored value survives harmlessly in the file, but nothing writes or reads it any more.
  */
 @Singleton
 class CaratulasTransitionPreferencesManager @Inject constructor(
@@ -34,7 +35,6 @@ class CaratulasTransitionPreferencesManager @Inject constructor(
     private val masterKey = booleanPreferencesKey("caratulas_master_enabled")
     private val inAppKey = booleanPreferencesKey("caratulas_in_app_enabled")
     private val widgetsSystemKey = booleanPreferencesKey("caratulas_widgets_system_enabled")
-    private val keepWithoutKey = booleanPreferencesKey("caratulas_keep_without_crossfade")
     private val selectedKey = stringPreferencesKey("caratulas_selected_transition")
 
     /** Emits the master switch, defaulting to `true`. */
@@ -57,11 +57,6 @@ class CaratulasTransitionPreferencesManager @Inject constructor(
         prefs[selectedKey] ?: CaratulasTransitions.DEFAULT_ID
     }
 
-    /** Emits whether the transitions keep running (at 2 s) while crossfade is off, defaulting to `false`. */
-    override val keepWithoutCrossfade: Flow<Boolean> = context.caratulasDataStore.data.map { prefs ->
-        prefs[keepWithoutKey] ?: false
-    }
-
     /** Persists the master switch — always: off is a real state, not a refused one. */
     override suspend fun setMasterEnabled(value: Boolean) {
         context.caratulasDataStore.edit { prefs ->
@@ -80,13 +75,6 @@ class CaratulasTransitionPreferencesManager @Inject constructor(
     override suspend fun setEnabledWidgetsSystem(value: Boolean) {
         context.caratulasDataStore.edit { prefs ->
             prefs[widgetsSystemKey] = value
-        }
-    }
-
-    /** Persists the keep-without-crossfade option. Free to flip: the crossfade governs timing, not this. */
-    override suspend fun setKeepWithoutCrossfade(value: Boolean) {
-        context.caratulasDataStore.edit { prefs ->
-            prefs[keepWithoutKey] = value
         }
     }
 

@@ -20,8 +20,8 @@ enum class CaratulasFamily(val labelRes: Int) {
  * is the default; the blocks resolve through [member] once the hand-over's direction is known.
  *
  * The id is the persisted key ([com.stash.core.data.prefs.CaratulasTransitionPreference] stores
- * it); the duration is NOT part of a transition — it is always the crossfade's own, passed in
- * live by the renderer. [fromId] resolves a stored id, falling back to [DEFAULT] so an old or
+ * it); the duration is NOT part of a transition — it is the hand-over's own fixed intermediate
+ * one (1.5 s, decoupled from any crossfade), passed in live by the renderer. [fromId] resolves a stored id, falling back to [DEFAULT] so an old or
  * unknown value never breaks the picker. The eight members folded into blocks stay resolvable
  * by id (an old stored choice keeps playing) while the picker lists only their blocks
  * ([inPicker]); [pairOwnerOf] points an old stored member at its block for the sheet's mark.

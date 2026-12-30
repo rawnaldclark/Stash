@@ -39,6 +39,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.stash.core.data.prefs.CaratulasTransitionPreference
+import com.stash.core.data.prefs.CaratulasTransitions
 import com.stash.core.ui.caratulas.CaratulasFamily
 import com.stash.core.ui.caratulas.CaratulasTransition
 import com.stash.core.ui.caratulas.CaratulasTransitionBox
@@ -140,12 +141,12 @@ class CaratulasTransitionPickerViewModel @Inject constructor(
  * The "Cover transition" row (rama `transiciones`): the one global transition every surface
  * plays, picked from the catalog grouped by its four families — the twenty single transitions
  * plus the four bidirectional pair blocks (punto 2), whose members no longer list loose. Its
- * duration is never a setting here — the sync resolves it (two thirds of the crossfade's, or
- * the 2 s default without it) and the early hand-over centres it on the blend's midpoint.
- * Fundido is the initial default. With [enabled] false the row grays out and stops answering:
- * nothing reproduces the transition right now, so picking one would invite a contradictory
- * state. The sheet stays open on a pick so the choice can be auditioned against the others
- * before dismissing.
+ * duration is never a setting here — the hand-over owns a FIXED intermediate one (1.5 s,
+ * decoupled from any crossfade, rama «Transiciones de carátulas 2»), so there is nothing to
+ * resolve or spell out. Fundido is the initial default. With [enabled] false the row grays out
+ * and stops answering: nothing reproduces the transition right now, so picking one would invite
+ * a contradictory state. The sheet stays open on a pick so the choice can be auditioned
+ * against the others before dismissing.
  */
 @Composable
 internal fun CaratulasTransitionRow(
@@ -303,13 +304,13 @@ private fun CaratulasTransitionSheet(
 /**
  * A live look at [transition] (rama `transiciones`): two placeholder covers trade places with
  * the picked transition, on a slow loop, so the listener sees what a choice does before keeping
- * it. The preview plays at the sheet's own pace (2 s) — it is a look at the transition's shape,
- * not at the hand-over's timing, which the sync resolves and centres on every surface. The loop
- * is a plain toggle on a fixed beat — swap, play, one quiet beat, swap — so the restart never
- * lands mid-flight and the cycle runs without a hitch; the renderer eases every face once (the
- * compuestos no longer ease the eased progress again, which crawled the second half) and builds
- * its blur effects once, so an idle preview stays smooth at full frame rate. Everything runs in
- * Compose on the device; nothing loads or leaves it.
+ * it. The preview plays at the hand-over's own FIXED beat (the same 1.5 s every surface plays —
+ * the decoupling left nothing else to pace it by). The loop is a plain toggle on a fixed beat —
+ * swap, play, one quiet beat, swap — so the restart never lands mid-flight and the cycle runs
+ * without a hitch; the renderer eases every face once (the compuestos no longer ease the eased
+ * progress again, which crawled the second half) and builds its blur effects once, so an idle
+ * preview stays smooth at full frame rate. Everything runs in Compose on the device; nothing
+ * loads or leaves it.
  */
 @Composable
 private fun CaratulasTransitionPreview(transition: CaratulasTransition, modifier: Modifier = Modifier) {
@@ -317,14 +318,14 @@ private fun CaratulasTransitionPreview(transition: CaratulasTransition, modifier
     LaunchedEffect(transition) {
         coverA = !coverA // the tapped transition plays at once; then the loop keeps swapping
         while (true) {
-            delay(2_400)
+            delay(1_900)
             coverA = !coverA
         }
     }
     CaratulasTransitionBox(
         target = coverA,
         transition = transition,
-        durationMs = 2_000,
+        durationMs = CaratulasTransitions.TRANSITION_MS,
         // Alternating step, so the preview plays the entry's forward variant one swap and its
         // mirrored one (the backward pair) the next — both directions of every choice, live.
         queueIndex = if (coverA) 0 else 1,

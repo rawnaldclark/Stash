@@ -1116,10 +1116,11 @@ class StashPlaybackService : MediaLibraryService() {
         serviceScope.launch { crossfadePreference.durationMs.collect { crossfadeDurationMs = it } }
         // Settings › Playback › When another app plays sound: lower, pause or keep playing.
         serviceScope.launch { otherAppSoundPreference.choice.collect { crossfadeEngine?.otherAppSound = it } }
-        // The cover hand-over for the system surfaces (rama `configuracion`): while a crossfade
-        // runs and the widgets-and-system switch is on, the session's artwork load for a changed
-        // cover waits out the blend (CaratulasArtBitmapLoader), so the notification, the floating
-        // island and the control centre keep the previous cover until the ear hears the next one.
+        // The cover hand-over for the system surfaces: PERMANENTLY DIRECT (punto 5) — the state
+        // always reports the widgets-and-system side inactive, so the session's artwork load for
+        // a changed cover never waits (CaratulasArtBitmapLoader holds nothing): the notification,
+        // the floating island and the control centre take each new cover at once, decoupled from
+        // any crossfade, and the state's own fixed duration is read for nothing here.
         serviceScope.launch {
             caratulasSync.state.collect { caratulasArtHoldMs = if (it.widgetsSystemActive) it.durationMs else null }
         }

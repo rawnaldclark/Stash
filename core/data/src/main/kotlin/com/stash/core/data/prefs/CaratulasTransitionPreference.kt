@@ -4,22 +4,21 @@ import kotlinx.coroutines.flow.Flow
 
 /**
  * The carátulas (album-cover) transition preferences: the master switch (cover animations
- * everywhere, fully independent of the audio crossfade), where the transitions play (inside the
- * app, and on the widgets and system surfaces), which transition is selected, and whether the
- * hand-over keeps running (at [CaratulasTransitions.NO_CROSSFADE_MS]) when crossfade is off.
- * One global transition for every surface — there is no per-surface choice.
+ * everywhere), where the transitions play (inside the app, and on the widgets and system
+ * surfaces), and which transition is selected. One global transition for every surface — there
+ * is no per-surface choice.
+ *
+ * NOTHING here knows about the audio crossfade any more (rama «Transiciones de carátulas 2»):
+ * the cover hand-over is fully decoupled from it. It fires strictly on a track change — manual
+ * (Next/Prev) or automatic (a track ends and the next one starts) — the same whether the player
+ * is playing or paused, and its duration is the FIXED, intermediate
+ * [CaratulasTransitions.TRANSITION_MS] (1.5 s), never a function of the blend's configured
+ * seconds. No time, state, duration or activation of the crossfade reaches these preferences.
  *
  * Animations are never mandatory: the master switch turns them ALL off — inside the app, on the
- * widgets and on the system surfaces — even while the audio crossfade stays on; and the two
- * where-switches are free to flip too (both may sit off with the master on: the sections simply
- * have nothing to show). Nothing is refused.
- *
- * The transition's duration is not stored here: with crossfade on it scales to two thirds of
- * the crossfade's own duration, read live through [CaratulasTransitionSync] — and the hand-over
- * is CENTRED on the blend's midpoint by [caratulasHandoverStartRemainingMs], so the visual peak
- * rides the middle of the mix window instead of after it; with crossfade off it stays at the
- * fixed 2 s default while [keepWithoutCrossfade] is on, and the transitions pause on their own
- * when it is off — without touching these switches.
+ * widgets and on the system surfaces — whatever the crossfade does; and the where-switches are
+ * free to flip too (both may sit off with the master on: the sections simply have nothing to
+ * show). Nothing is refused.
  *
  * Lives in `:core:data` so feature modules can inject it without depending on a concrete
  * preferences implementation. The DataStore-backed implementation is
@@ -28,25 +27,19 @@ import kotlinx.coroutines.flow.Flow
 interface CaratulasTransitionPreference {
 
     /**
-     * The master switch for cover animations: everything everywhere, fully independent of the
-     * audio crossfade — off, and no surface animates its cover, whatever the crossfade does.
-     * Default true.
+     * The master switch for cover animations: everything everywhere. Off, and no surface
+     * animates its cover, whatever the crossfade does. Default true.
      */
     val masterEnabled: Flow<Boolean>
 
     /** Cover transitions inside the app (mini player, Now Playing). Default true. */
     val enabledInApp: Flow<Boolean>
 
-    /** The cover hand-over on the home-screen widget and the system surfaces. Default true. */
-    val enabledWidgetsSystem: Flow<Boolean>
-
     /**
-     * Keeps the cover transitions running — at the fixed [CaratulasTransitions.NO_CROSSFADE_MS]
-     * default — even while crossfade is off. Default false. Free to flip: with crossfade on it
-     * has no effect (the crossfade's own timing already runs the hand-over), so the settings
-     * row grays it out instead of refusing the state.
+     * The cover hand-over on the home-screen widget and the system surfaces — kept in storage
+     * for compatibility, but nothing reads it: those surfaces take each new cover directly.
      */
-    val keepWithoutCrossfade: Flow<Boolean>
+    val enabledWidgetsSystem: Flow<Boolean>
 
     /** The selected transition's id, defaulting to [CaratulasTransitions.DEFAULT_ID] ("fundido"). */
     val selectedTransitionId: Flow<String>
@@ -60,9 +53,6 @@ interface CaratulasTransitionPreference {
     /** Persists the widgets-and-system switch — freely, same as the in-app one. */
     suspend fun setEnabledWidgetsSystem(value: Boolean)
 
-    /** Persists whether the transitions keep running (at 2 s) while crossfade is off. */
-    suspend fun setKeepWithoutCrossfade(value: Boolean)
-
     /** Persists the selected transition id (one of the `:core:ui` catalog's ids). */
     suspend fun setSelectedTransitionId(id: String)
 }
@@ -74,66 +64,32 @@ object CaratulasTransitions {
     const val DEFAULT_ID = "fundido"
 
     /**
-     * The animation's duration when there is no crossfade to follow: the fixed 2 s default the
-     * keep-transitions-without-crossfade option runs at. Not adjustable — the option is on/off.
+     * The cover transition's own duration, FIXED and intermediate (rama «Transiciones de
+     * carátulas 2»): 1.5 s — between 1 and 2 seconds, mid-short, quick enough not to get in
+     * the way and slow enough not to pass unnoticed, at a steady pace and with no abrupt cut.
+     * Not adjustable, and never a function of the audio crossfade: the hand-over runs at this
+     * very beat whether the blend is on, off, long or short.
      */
-    const val NO_CROSSFADE_MS = 2_000L
+    const val TRANSITION_MS = 1_500L
 }
 
 /**
- * Whether the hand-over runs at all, on its own so it can be tested without a DataStore: the
- * master switch AND a timing source — the crossfade's own blend, or the keep-without-crossfade
- * option's fixed 2 s default. The master is fully independent of the crossfade: it turns every
- * cover animation off even while the crossfade stays on, which is exactly what the rule folds in.
+ * One snapshot of the carátulas transition system, combined from the switches. NOTHING of the
+ * audio crossfade reaches this state (the decoupling): the hand-over fires on a track change
+ * alone, playing or paused, and the duration is always the fixed
+ * [CaratulasTransitions.TRANSITION_MS]. Every surface (in-app renderer, widget hold,
+ * MediaSession art hold) reads this one value.
  */
-fun caratulasMasterActive(master: Boolean, crossfadeOn: Boolean, keepWithout: Boolean): Boolean =
-    master && (crossfadeOn || keepWithout)
-
-/**
- * The cover animation's duration, resolved from the crossfade's own: while the crossfade is on
- * the animation scales to two thirds of it (clamped first, so a harsh setting never inflates
- * the eye's hand-over), and without crossfade it is the fixed 2 s default the
- * keep-transitions-without-crossfade option runs at. The early hand-over
- * ([caratulasHandoverStartRemainingMs]) CENTRES this window on the blend's midpoint, so the
- * peak lands on the middle of the mix window. Pure function, tested without a DataStore.
- */
-fun caratulasAnimationMs(crossfadeOn: Boolean, crossfadeMs: Long): Long =
-    if (crossfadeOn) clampCrossfadeMs(crossfadeMs) / 3L * 2L else CaratulasTransitions.NO_CROSSFADE_MS
-
-/**
- * The wall-clock remaining of the playing song at which the EARLY cover hand-over opens (the
- * crossfade sync, punto 1): the arriving song's cover is offered this many milliseconds before
- * the song ends, so the transition starts inside the outgoing track's last seconds and its
- * midpoint — the crossing or peak — lands on the audio blend's own midpoint. The blend runs its
- * last [caratulasAnimationMs] window centred there; the metadata swap at the blend's end then
- * finds the same cover already settled and restarts nothing.
- *
- * With the crossfade off there is no blend to centre on: 0 — the hand-over waits for the
- * metadata swap, as it always did without one. Pure function, tested without a DataStore.
- */
-fun caratulasHandoverStartRemainingMs(crossfadeOn: Boolean, crossfadeMs: Long, animationMs: Long): Long {
-    if (!crossfadeOn) return 0L
-    val fade = clampCrossfadeMs(crossfadeMs)
-    return ((fade + animationMs) / 2L).coerceIn(0L, fade)
-}
-
-/** One snapshot of the carátulas transition system, combined from the switches and the crossfade. */
 data class CaratulasTransitionState(
     val inAppActive: Boolean,
     val widgetsSystemActive: Boolean,
 
     /**
-     * The animation's own duration, already resolved: two thirds of the crossfade's while it is
-     * on, the fixed 2 s default while the keep-without-crossfade option carries it. Every
-     * surface (in-app renderer, widget hold, MediaSession art hold) reads this one value.
+     * The animation's own duration, always the fixed intermediate
+     * [CaratulasTransitions.TRANSITION_MS] — no timing source left to resolve, no blend to
+     * wait for.
      */
     val durationMs: Long,
-
-    /** Whether the audio crossfade is on: only a real blend opens the early hand-over early. */
-    val crossfadeOn: Boolean,
-
-    /** The crossfade's own (clamped) duration — the mix window the hand-over centres on. */
-    val crossfadeMs: Long,
 
     val selectedId: String,
 )

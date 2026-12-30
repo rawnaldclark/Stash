@@ -20,13 +20,13 @@ data class CaratulasRuntime(
 )
 
 /**
- * The in-app surfaces' view of the carátulas transition system (rama `transiciones`): the global
- * transition, the animation's own duration (two thirds of the crossfade's while it is on, the
- * fixed 2 s default while the keep-without-crossfade option carries it — already resolved by the
- * sync, nothing re-clamped here), and whether the hand-over runs at all (crossfade off with the
- * keep option off, or the in-app switch off, pauses it). Everything arrives already resolved —
- * [CaratulasTransition.fromId] falls back to Fundido, so a stored id the catalog doesn't know
- * can't break a surface. Nothing here touches the network: it reads DataStore-backed flows.
+ * The in-app surfaces' view of the carátulas transition system (rama «Transiciones de
+ * carátulas 2»): the global transition, the animation's own FIXED intermediate duration
+ * (1.5 s — already resolved by the sync, nothing of the crossfade consulted anywhere), and
+ * whether the hand-over runs at all (the master or the in-app switch off pauses it). Everything
+ * arrives already resolved — [CaratulasTransition.fromId] falls back to Fundido, so a stored id
+ * the catalog doesn't know can't break a surface. Nothing here touches the network: it reads
+ * DataStore-backed flows.
  */
 @HiltViewModel
 class CaratulasTransitionViewModel @Inject constructor(
@@ -44,6 +44,6 @@ class CaratulasTransitionViewModel @Inject constructor(
         .stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000),
-            CaratulasRuntime(CaratulasTransition.DEFAULT, CaratulasTransitions.NO_CROSSFADE_MS, false),
+            CaratulasRuntime(CaratulasTransition.DEFAULT, CaratulasTransitions.TRANSITION_MS, false),
         )
 }
