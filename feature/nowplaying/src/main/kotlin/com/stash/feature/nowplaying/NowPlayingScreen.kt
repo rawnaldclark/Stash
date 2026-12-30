@@ -177,6 +177,10 @@ fun NowPlayingScreen(
     // The cover hand-over (rama `transiciones`): the global transition over the crossfade's own
     // duration, running only while crossfade is on and the in-app switch allows it.
     val caratulasRuntime by caratulas.state.collectAsStateWithLifecycle()
+    // The EARLY hand-over (crossfade sync): while the audio blend runs, the arriving song is
+    // offered before the metadata swaps, so the big art's transition starts inside the outgoing
+    // song's last seconds and its midpoint rides the blend's own midpoint, not the swap at its end.
+    val handoverTrack = LocalCaratulasHandover.current
     val track = uiState.currentTrack
     // The album's back, once its image is in hand: a tap on the art turns the cover over to it, and
     // a swipe there turns through the pages inside.
@@ -1467,6 +1471,7 @@ fun NowPlayingScreen(
                                                 // cover through the blend.
                                                 CaratulasTransitionBox(
                                                     target = CoverKey(track?.albumArtPath, track?.albumArtUrl),
+                                                    earlyTarget = handoverTrack?.let { CoverKey(it.albumArtPath, it.albumArtUrl) },
                                                     transition = caratulasRuntime.transition,
                                                     durationMs = caratulasRuntime.durationMs,
                                                     active = caratulasRuntime.active,

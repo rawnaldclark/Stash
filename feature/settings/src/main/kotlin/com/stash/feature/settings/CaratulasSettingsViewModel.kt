@@ -3,7 +3,6 @@ package com.stash.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stash.core.data.prefs.CaratulasTransitionPreference
-import com.stash.core.data.prefs.CaratulasUndo
 import com.stash.core.data.prefs.CrossfadePreference
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -15,12 +14,14 @@ import javax.inject.Inject
 /**
  * The Carátulas section's own ViewModel (the screen's other sections each carry one too), so
  * the monolithic [SettingsViewModel] stays untouched: the master switch, the in-app switch,
- * the keep-transitions-without-crossfade option, the crossfade state the transitions follow,
- * and the section's Deshacer (punto 1) — [canUndo] grays the button while there is nothing to
- * bring back, and [undo] restores exactly the previous state of every preference this section
- * or the transition picker wrote ([CaratulasUndo], the one stack both writers share).
+ * the keep-transitions-without-crossfade option, and the crossfade state the transitions follow.
  *
- * The widgets-and-system switch is GONE (punto 5): the widget, the floating island, the
+ * The section's Deshacer row is GONE (punto 3): the Undo moved into the cover transition sheet's
+ * top bar, where it watches that session's transition picks only — [CaratulasTransitionPickerViewModel]
+ * carries it, memory-only, no shared stack. Nothing records into any undo history from here any
+ * more, and the switches are free flips with nothing to bring back.
+ *
+ * The widgets-and-system switch is GONE too (punto 5): the widget, the floating island, the
  * control centre and KLWP now take each new cover directly — no transition, no hold — so
  * there is nothing left for a switch to turn there, and the row left the section with it.
  *
@@ -29,12 +30,11 @@ import javax.inject.Inject
  * section grays out everything that depends on it instead of bouncing a switch back. The
  * keep-without-crossfade option grays out while crossfade is on (it would have nothing to
  * keep: the crossfade already runs the hand-over), so the settings can never contradict
- * each other. Every write records the previous state first, so Deshacer always has it.
+ * each other.
  */
 @HiltViewModel
 class CaratulasSettingsViewModel @Inject constructor(
     private val caratulas: CaratulasTransitionPreference,
-    private val undoHistory: CaratulasUndo,
     crossfade: CrossfadePreference,
 ) : ViewModel() {
 
@@ -69,45 +69,18 @@ class CaratulasSettingsViewModel @Inject constructor(
         false,
     )
 
-    /** The crossfade's own duration (clamped 1000–12000 ms); the animation scales to 2/3 of it. */
-    val durationMs: StateFlow<Long> = crossfade.durationMs.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
-        6_000L,
-    )
-
-    /** Whether the Deshacer button has anything to bring back. */
-    val canUndo: StateFlow<Boolean> = undoHistory.canUndo
-
-    /** Persists the master flip, recording the previous state first — Deshacer keeps it. */
+    /** Persists the master flip — freely: animations are never mandatory. */
     fun onMasterToggle(enabled: Boolean) {
-        viewModelScope.launch {
-            undoHistory.rememberCurrent()
-            caratulas.setMasterEnabled(enabled)
-        }
+        viewModelScope.launch { caratulas.setMasterEnabled(enabled) }
     }
 
-    /** Persists the in-app switch flip, recording the previous state first. */
+    /** Persists the in-app switch flip. */
     fun onInAppToggle(enabled: Boolean) {
-        viewModelScope.launch {
-            undoHistory.rememberCurrent()
-            caratulas.setEnabledInApp(enabled)
-        }
+        viewModelScope.launch { caratulas.setEnabledInApp(enabled) }
     }
 
-    /** Persists the keep-without-crossfade flip, recording the previous state first. */
+    /** Persists the keep-without-crossfade flip. */
     fun onKeepWithoutToggle(enabled: Boolean) {
-        viewModelScope.launch {
-            undoHistory.rememberCurrent()
-            caratulas.setKeepWithoutCrossfade(enabled)
-        }
-    }
-
-    /**
-     * Deshacer (punto 1): the last change made in this section — or in the transition picker,
-     * which records into the same stack — goes back to the state right before it.
-     */
-    fun undo() {
-        viewModelScope.launch { undoHistory.undo() }
+        viewModelScope.launch { caratulas.setKeepWithoutCrossfade(enabled) }
     }
 }

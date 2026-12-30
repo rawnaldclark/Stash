@@ -45,6 +45,14 @@ import kotlinx.coroutines.delay
  * [active] false the content swaps at once, without animation. Everything is Compose animation on
  * the device: no network, nothing remote, no bitmaps leave this box.
  *
+ * The EARLY hand-over ([earlyTarget], the crossfade sync, punto 1): while an audio crossfade's
+ * blend is running, the caller offers the arriving song's cover BEFORE the player's metadata
+ * swaps, and the box treats it as the real target — the transition then starts inside the
+ * outgoing track's last seconds and its midpoint lands on the blend's own midpoint, instead of
+ * firing late, after the outgoing song's time had already run out. When the metadata catches up
+ * with the same key, the hand-over simply finishes: nothing restarts, and a burst of skips or a
+ * manual Next/Prev collapses the same way — one animation, never a duplicate or a misaligned one.
+ *
  * Rapid skips are handled before the swap even starts:
  *  - a *debounce* ([CARATULAS_DEBOUNCE_MS]) holds a burst of song changes for a quiet window,
  *    so the hand-over plays ONCE — from the cover on screen to the last-chosen song — instead of
@@ -66,7 +74,9 @@ import kotlinx.coroutines.delay
  * draw the arriving cover through animated shapes (tiles, strips, blinds, circles) clipped at
  * the draw level — one content instance, drawn through up to nine windows, never nine
  * composables. Every family mirrors its geometry when the song change went backward, and a
- * pair block (punto 2) plays the member its direction chose, its own forward variant.
+ * pair block (punto 2) plays the member its direction chose, its own forward variant. One
+ * easing curve, applied ONCE (by the progress tween) in both directions — the compuestos no
+ * longer ease the eased value again, which stalled the second half of every loop.
  *
  * The box CLIPS to its own bounds (punto 3): a pushed, sliding or swinging face can never
  * draw over the lyrics or any view outside the box — the outgoing cover leaves cleanly
@@ -80,26 +90,30 @@ fun CaratulasTransitionBox(
     modifier: Modifier = Modifier,
     active: Boolean = true,
     queueIndex: Int? = null,
+    earlyTarget: Any? = null,
     content: @Composable (Any?) -> Unit,
 ) {
+    // The effective key this box hands over to: the caller's early offer during a running blend,
+    // else the metadata's own. Every state below keys off this one value.
+    val effectiveTarget = earlyTarget ?: target
     if (!active || durationMs <= 0L) {
-        Box(modifier) { content(target) }
+        Box(modifier) { content(effectiveTarget) }
         return
     }
 
     // The debounce: a quiet window of CARATULAS_DEBOUNCE_MS after the last song change. Each new
     // key restarts the wait (the LaunchedEffect relaunches), so a burst of skips collapses into
     // ONE hand-over — no mid-flight restarts, no flicker between half-landed faces.
-    var debounced by remember { mutableStateOf(target) }
-    LaunchedEffect(target) {
-        if (target != debounced) {
+    var debounced by remember { mutableStateOf(effectiveTarget) }
+    LaunchedEffect(effectiveTarget) {
+        if (effectiveTarget != debounced) {
             delay(CARATULAS_DEBOUNCE_MS)
-            debounced = target
+            debounced = effectiveTarget
         }
     }
 
     val memory = remember { CaratulasSwapMemory() }
-    var settled by remember { mutableStateOf(target) }
+    var settled by remember { mutableStateOf(effectiveTarget) }
     var arriving by remember { mutableStateOf<Any?>(null) }
     var forward by remember { mutableStateOf(true) }
     // The queue position: the caller's own when it passes one, the app-root Local otherwise,
@@ -181,6 +195,30 @@ internal const val CARATULAS_DEBOUNCE_MS = 150L
 internal const val CARATULAS_MEMORY_CAPACITY = 8
 
 /**
+ * The strongest blur the hand-over rides, in pixels ([CaratulasTransition.FUNDIDO_DESENFOQUE]).
+ */
+private const val CARATULAS_BLUR_MAX_RADIUS = 20f
+
+/** Whole-pixel quantisation of the blur radius, so the cache below stays tiny. */
+private const val CARATULAS_BLUR_RADIUS_STEPS = 20
+
+/**
+ * The blur effects a face rides, cached by whole-pixel radius: a [BlurEffect] built every frame
+ * allocates on the UI thread through the whole hand-over — the preview loop's own hitch in the
+ * second half of each cycle — so each radius is built once and reused. Graphics layers draw on
+ * the UI thread, single-threaded, so the cache needs no synchronisation.
+ */
+private val blurEffectsByRadius = arrayOfNulls<BlurEffect>(CARATULAS_BLUR_RADIUS_STEPS + 1)
+
+/** The cached [BlurEffect] for a radius, built on first use; null below the visible threshold. */
+private fun blurEffect(radius: Float): BlurEffect? {
+    val whole = radius.toInt().coerceIn(0, CARATULAS_BLUR_RADIUS_STEPS)
+    if (whole <= 0) return null
+    return blurEffectsByRadius[whole]
+        ?: BlurEffect(whole.toFloat(), whole.toFloat(), TileMode.Decal).also { blurEffectsByRadius[whole] = it }
+}
+
+/**
  * The hand-over history, in memory only, fixed size ([capacity]): the covers the surface played
  * lately, in order — the last hand-overs that ran, kept as a short buffer. Never persisted, so
  * frequent song changes never touch the permanent storage; never unbounded, so a long listening
@@ -247,9 +285,10 @@ private const val CUBE_SWING_DEG = 90f
 
 /**
  * The per-face geometry, read from the single progress [p] inside the graphics layer (a layer
- * update per frame — the composition never rebuilds). [outgoing] is the settled face leaving,
- * `false` the arriving one taking over. [forward] mirrors the whole geometry for a backward
- * song change: every push, slide, swing and wipe retraces the way it came.
+ * update per frame — the composition never rebuilds). [p] already carries the hand-over's easing
+ * (the tween applies [FastOutSlowInEasing] before the layer reads it). [outgoing] is the settled
+ * face leaving, `false` the arriving one taking over. [forward] mirrors the whole geometry for a
+ * backward song change: every push, slide, swing and wipe retraces the way it came.
  */
 private fun faceGeometry(
     s: GraphicsLayerScope,
@@ -311,10 +350,10 @@ private fun faceGeometry(
             // Both faces ride the SAME progress — the leaving one blurs out as it fades, the
             // arriving one clears as it lands — so the blur is a deterministic curve of the
             // hand-over, never a spring that keeps wobbling after the fade. The effect clears
-            // on zero (a radius below half a pixel sets none): the settled cover is crisp, and
-            // the blur can never stay stuck on it.
-            val radius = if (outgoing) 20f * p else 20f * (1f - p)
-            s.renderEffect = if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Decal) else null
+            // on zero (below half a pixel blurEffect returns none): the settled cover is
+            // crisp, the blur can never stay stuck on it, and no BlurEffect is built per frame.
+            val radius = if (outgoing) CARATULAS_BLUR_MAX_RADIUS * p else CARATULAS_BLUR_MAX_RADIUS * (1f - p)
+            s.renderEffect = blurEffect(radius)
         }
         CaratulasTransition.EMPUJE_IZQUIERDA -> {
             s.translationX = if (outgoing) -sign * w * p else sign * w * (1f - p)
@@ -411,9 +450,13 @@ private fun staggered(index: Int, count: Int, p: Float): Float {
 }
 
 /**
- * Draws the content through the compuesto's animated windows, at the draw level. [forward] plays
- * the wipe the way it came on a backward change: the mosaic's tiles in reverse order, the strips
- * wiping the other way, the blinds mirrored, the corner reveal opening from the opposite corner.
+ * Draws the content through the compuesto's animated windows, at the draw level. [p] already
+ * carries the hand-over's easing (the tween eased it): easing it again here would SQUARE the
+ * curve — the second half of every cycle crawled at a near-flat slope and read as a hitch right
+ * before the loop restarted. One easing, the same in both directions, the same curve the pushed
+ * and swung faces ride. [forward] plays the wipe the way it came on a backward change: the
+ * mosaic's tiles in reverse order, the strips wiping the other way, the blinds mirrored, the
+ * corner reveal opening from the opposite corner.
  */
 private fun ContentDrawScope.drawCompound(
     type: CaratulasTransition,
@@ -421,14 +464,13 @@ private fun ContentDrawScope.drawCompound(
     forward: Boolean,
     path: Path,
 ) {
-    val eased = FastOutSlowInEasing.transform(p)
     // drawContent() must dispatch on THIS ContentDrawScope: the clip blocks below shadow it
     // with their own plain DrawScope receiver, so the call is captured here once and the
     // blocks invoke the capture instead.
     val drawCover = { drawContent() }
     when (type) {
         CaratulasTransition.REVELADO_CIRCULAR -> {
-            val r = eased * size.width.coerceAtLeast(size.height)
+            val r = p * size.width.coerceAtLeast(size.height)
             val oval = Rect(
                 left = size.width / 2f - r,
                 top = size.height / 2f - r,
@@ -443,13 +485,13 @@ private fun ContentDrawScope.drawCompound(
             path.rewind()
             if (forward) {
                 path.moveTo(0f, 0f)
-                path.lineTo(eased * size.width, 0f)
-                path.lineTo(0f, eased * size.height)
+                path.lineTo(p * size.width, 0f)
+                path.lineTo(0f, p * size.height)
             } else {
                 // Coming back, the reveal opens from the opposite corner.
                 path.moveTo(size.width, size.height)
-                path.lineTo(size.width * (1f - eased), size.height)
-                path.lineTo(size.width, size.height * (1f - eased))
+                path.lineTo(size.width * (1f - p), size.height)
+                path.lineTo(size.width, size.height * (1f - p))
             }
             path.close()
             clipPath(path) { drawCover() }
@@ -461,7 +503,7 @@ private fun ContentDrawScope.drawCompound(
             val ch = size.height / 3f
             for (slot in 0 until 9) {
                 val phase = if (forward) slot else 8 - slot
-                val tp = FastOutSlowInEasing.transform(staggered(phase, 9, p))
+                val tp = staggered(phase, 9, p)
                 if (tp <= 0f) continue
                 val w = cw * tp
                 val h = ch * tp
@@ -474,7 +516,7 @@ private fun ContentDrawScope.drawCompound(
             // Six vertical strips, each wiping downward, staggered; upward coming back.
             val cw = size.width / 6f
             for (i in 0 until 6) {
-                val tp = FastOutSlowInEasing.transform(staggered(i, 6, p))
+                val tp = staggered(i, 6, p)
                 if (tp <= 0f) continue
                 if (forward) {
                     clipRect(i * cw, 0f, (i + 1) * cw, size.height * tp) { drawCover() }
@@ -487,7 +529,7 @@ private fun ContentDrawScope.drawCompound(
             // Five horizontal strips, each wiping rightward, staggered; leftward coming back.
             val rh = size.height / 5f
             for (i in 0 until 5) {
-                val tp = FastOutSlowInEasing.transform(staggered(i, 5, p))
+                val tp = staggered(i, 5, p)
                 if (tp <= 0f) continue
                 if (forward) {
                     clipRect(0f, i * rh, size.width * tp, (i + 1) * rh) { drawCover() }
@@ -501,7 +543,7 @@ private fun ContentDrawScope.drawCompound(
             // from which side.
             val rh = size.height / 8f
             for (i in 0 until 8) {
-                val tp = FastOutSlowInEasing.transform(staggered(i, 8, p))
+                val tp = staggered(i, 8, p)
                 if (tp <= 0f) continue
                 val leftFirst = if (forward) i % 2 == 0 else i % 2 == 1
                 val left = if (leftFirst) 0f else size.width * (1f - tp)

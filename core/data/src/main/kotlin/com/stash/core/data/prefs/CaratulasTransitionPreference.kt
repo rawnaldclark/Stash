@@ -15,9 +15,11 @@ import kotlinx.coroutines.flow.Flow
  * have nothing to show). Nothing is refused.
  *
  * The transition's duration is not stored here: with crossfade on it scales to two thirds of
- * the crossfade's own duration, read live through [CaratulasTransitionSync]; with crossfade
- * off it stays at the fixed 2 s default while [keepWithoutCrossfade] is on, and the
- * transitions pause on their own when it is off — without touching these switches.
+ * the crossfade's own duration, read live through [CaratulasTransitionSync] — and the hand-over
+ * is CENTRED on the blend's midpoint by [caratulasHandoverStartRemainingMs], so the visual peak
+ * rides the middle of the mix window instead of after it; with crossfade off it stays at the
+ * fixed 2 s default while [keepWithoutCrossfade] is on, and the transitions pause on their own
+ * when it is off — without touching these switches.
  *
  * Lives in `:core:data` so feature modules can inject it without depending on a concrete
  * preferences implementation. The DataStore-backed implementation is
@@ -91,10 +93,29 @@ fun caratulasMasterActive(master: Boolean, crossfadeOn: Boolean, keepWithout: Bo
  * The cover animation's duration, resolved from the crossfade's own: while the crossfade is on
  * the animation scales to two thirds of it (clamped first, so a harsh setting never inflates
  * the eye's hand-over), and without crossfade it is the fixed 2 s default the
- * keep-transitions-without-crossfade option runs at. Pure function, tested without a DataStore.
+ * keep-transitions-without-crossfade option runs at. The early hand-over
+ * ([caratulasHandoverStartRemainingMs]) CENTRES this window on the blend's midpoint, so the
+ * peak lands on the middle of the mix window. Pure function, tested without a DataStore.
  */
 fun caratulasAnimationMs(crossfadeOn: Boolean, crossfadeMs: Long): Long =
     if (crossfadeOn) clampCrossfadeMs(crossfadeMs) / 3L * 2L else CaratulasTransitions.NO_CROSSFADE_MS
+
+/**
+ * The wall-clock remaining of the playing song at which the EARLY cover hand-over opens (the
+ * crossfade sync, punto 1): the arriving song's cover is offered this many milliseconds before
+ * the song ends, so the transition starts inside the outgoing track's last seconds and its
+ * midpoint — the crossing or peak — lands on the audio blend's own midpoint. The blend runs its
+ * last [caratulasAnimationMs] window centred there; the metadata swap at the blend's end then
+ * finds the same cover already settled and restarts nothing.
+ *
+ * With the crossfade off there is no blend to centre on: 0 — the hand-over waits for the
+ * metadata swap, as it always did without one. Pure function, tested without a DataStore.
+ */
+fun caratulasHandoverStartRemainingMs(crossfadeOn: Boolean, crossfadeMs: Long, animationMs: Long): Long {
+    if (!crossfadeOn) return 0L
+    val fade = clampCrossfadeMs(crossfadeMs)
+    return ((fade + animationMs) / 2L).coerceIn(0L, fade)
+}
 
 /** One snapshot of the carátulas transition system, combined from the switches and the crossfade. */
 data class CaratulasTransitionState(
@@ -107,5 +128,12 @@ data class CaratulasTransitionState(
      * surface (in-app renderer, widget hold, MediaSession art hold) reads this one value.
      */
     val durationMs: Long,
+
+    /** Whether the audio crossfade is on: only a real blend opens the early hand-over early. */
+    val crossfadeOn: Boolean,
+
+    /** The crossfade's own (clamped) duration — the mix window the hand-over centres on. */
+    val crossfadeMs: Long,
+
     val selectedId: String,
 )

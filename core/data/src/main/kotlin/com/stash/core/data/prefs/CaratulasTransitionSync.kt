@@ -33,9 +33,13 @@ private data class CaratulasWhere(
  *    the crossfade stays on. The listener can silence the animations without touching the
  *    blend the ear hears;
  *  - with the master on and crossfade on, the animation's duration scales to TWO THIRDS of the
- *    crossfade's own ([caratulasAnimationMs], crossfade clamped to 1000..12000 ms first), so
- *    changing the crossfade re-times every cover hand-over at once while the eye's hand-over
- *    stays lighter than the ear's blend;
+ *    crossfade's own ([caratulasAnimationMs], crossfade clamped to 1000..12000 ms first), and
+ *    the hand-over is CENTRED on the blend's midpoint ([caratulasHandoverStartRemainingMs]):
+ *    the arriving cover is offered while the outgoing song still plays its last seconds, so
+ *    the visual crossing rides the middle of the mix window instead of firing late — after
+ *    the outgoing track's time had already run out. Changing the crossfade re-times and
+ *    re-centres every cover hand-over at once while the eye's hand-over stays lighter than
+ *    the ear's blend;
  *  - with crossfade off, the keep-transitions-without-crossfade option carries the hand-over
  *    at the fixed 2 s default ([CaratulasTransitions.NO_CROSSFADE_MS]) — and when that option
  *    is off too, the surfaces report inactive: the transitions pause on their own, without
@@ -92,6 +96,10 @@ class CaratulasTransitionSync @Inject constructor(
             // el MediaSession y el hold del widget) quedan sin efecto por diseño.
             widgetsSystemActive = false,
             durationMs = caratulasAnimationMs(timing.crossfadeOn, timing.crossfadeMs),
+            // The blend's own window, carried so the surfaces can open the hand-over early and
+            // centre it on the midpoint (punto 1) — read live, never a stored copy.
+            crossfadeOn = timing.crossfadeOn,
+            crossfadeMs = timing.crossfadeMs,
             selectedId = selectedId,
         )
     }

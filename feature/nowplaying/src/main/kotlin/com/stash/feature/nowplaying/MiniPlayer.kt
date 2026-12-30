@@ -164,6 +164,10 @@ fun MiniPlayer(
     // The cover hand-over: the global transition over the crossfade's own duration, running only
     // while crossfade is on and the in-app switch allows it (CaratulasTransitionViewModel).
     val caratulasRuntime by caratulas.state.collectAsStateWithLifecycle()
+    // The EARLY hand-over (crossfade sync): while the audio blend runs, the arriving song is
+    // offered before the metadata swaps, so the transition starts inside the outgoing song's
+    // last seconds and its midpoint rides the blend's own midpoint instead of firing late.
+    val handoverTrack = LocalCaratulasHandover.current
 
     AnimatedVisibility(
         visible = uiState.hasTrack,
@@ -281,6 +285,7 @@ fun MiniPlayer(
                             // is the plain one, as before.
                             CaratulasTransitionBox(
                                 target = artModel,
+                                earlyTarget = handoverTrack?.shownArt,
                                 transition = caratulasRuntime.transition,
                                 durationMs = caratulasRuntime.durationMs,
                                 active = caratulasRuntime.active,
