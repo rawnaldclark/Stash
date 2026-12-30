@@ -365,7 +365,7 @@ class DownloadManager @Inject constructor(
             DownloadMode.LOSSLESS -> downloadLossless(track, preResolvedUrl, fallbackOn)
             DownloadMode.AAC -> downloadAac(track, preResolvedUrl, fallbackOn)
             // Opus (smallest): YouTube only, and always Opus: the YouTube quality picks the Opus
-            // bitrate, never an AAC/m4a stream (Best and Max would otherwise prefer one).
+            // bitrate, never an AAC/m4a stream (Max would otherwise prefer one).
             // No lossless, Tidal or JioSaavn lookup.
             DownloadMode.OPUS -> {
                 Log.i(TAG, "Opus mode: YouTube for '${track.artist} - ${track.title}'")

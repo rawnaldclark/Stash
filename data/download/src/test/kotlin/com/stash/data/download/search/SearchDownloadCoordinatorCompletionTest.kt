@@ -306,8 +306,8 @@ class SearchDownloadCoordinatorCompletionTest {
     }
 
     @Test
-    fun `Normal quality downloads JioSaavn's 96 kbps variant and keeps it`() = runTest {
-        arrangeJioSaavnVariant(QualityTier.NORMAL, measuredKbps = 97)
+    fun `Low quality downloads JioSaavn's 96 kbps variant and keeps it`() = runTest {
+        arrangeJioSaavnVariant(QualityTier.LOW, measuredKbps = 97)
 
         val statuses = newSubject().download(track()).toList()
 
@@ -329,7 +329,7 @@ class SearchDownloadCoordinatorCompletionTest {
 
     @Test
     fun `a 30 second preview falls through to YouTube even at the 96 kbps asked for`() = runTest {
-        arrangeJioSaavnVariant(QualityTier.NORMAL, measuredKbps = 97, durationMs = 30_000L)
+        arrangeJioSaavnVariant(QualityTier.LOW, measuredKbps = 97, durationMs = 30_000L)
 
         val statuses = newSubject().download(track()).toList()
 

@@ -504,7 +504,7 @@
     <string name="settings_download_mode_opus_desc">From YouTube.</string>
     <string name="settings_flac_quality_title">FLAC quality</string>
     <string name="settings_youtube_quality_title">YouTube quality</string>
-    <string name="settings_download_quality_rates_desc">Sets YouTube downloads at the rates below, and JioSaavn at 96 kbps on Low and Normal, 160 on High, 320 on Best and Max.</string>
+    <string name="settings_download_quality_rates_desc">These are YouTube\'s rates. JioSaavn\'s are 320 kbps on Max, 160 on Normal and 96 on Low.</string>
     <string name="settings_save_data_title">Data saver</string>
     <string name="settings_data_saver_subtitle">On mobile data and metered Wi-Fi: lower quality streams, smaller pictures, no prefetch. Downloads unaffected.</string>
     <string name="settings_lossless_title">Lossless</string>
@@ -642,8 +642,6 @@
     <!-- Settings > Audio & Quality > AudioQualityPicker -->
     <string name="settings_audio_quality_bitrate_size">%1$d kbps  ~%2$s MB/min</string>
     <string name="settings_quality_tier_max">Max</string>
-    <string name="settings_quality_tier_best">Best</string>
-    <string name="settings_quality_tier_high">High</string>
     <string name="settings_quality_tier_normal">Normal</string>
     <string name="settings_quality_tier_low">Low</string>
 

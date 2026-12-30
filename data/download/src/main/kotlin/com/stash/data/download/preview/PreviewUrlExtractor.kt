@@ -159,8 +159,8 @@ class PreviewUrlExtractor @Inject constructor(
 
         /**
          * The lowest lossy stream, for Data saver with Lossless off and for search previews under
-         * Data saver: the same "low" the download tier means (QualityTier.LOW → 250/249, Opus
-         * ~70 / ~50 kbps), per client shape. With Lossless on, Data saver streams YouTube's best.
+         * Data saver: Opus at ~70 kbps, else ~50 (250/249), per client shape. That's the download
+         * tier's Normal; its Low takes 249 first. With Lossless on, Data saver streams YouTube's best.
          */
         private const val LOW_FORMAT_SELECTOR = "250/249/bestaudio"
         private const val LOW_FAST_CLIENT_FORMAT_SELECTOR = "250/249/140/bestaudio/best"

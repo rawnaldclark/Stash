@@ -446,8 +446,6 @@
     <string name="settings_supporter_donate_button">在 Ko-fi 赞助</string>
     <string name="settings_supporter_remove_code_button">从此设备移除支持者兑换码</string>
     <string name="settings_audio_quality_bitrate_size">%1$d kbps，约 %2$s MB/分钟</string>
-    <string name="settings_quality_tier_best">最佳</string>
-    <string name="settings_quality_tier_high">高</string>
     <string name="settings_quality_tier_low">低</string>
     <string name="settings_lossless_routing_header">路由</string>
     <string name="settings_save">保存</string>
@@ -717,7 +715,7 @@
     <string name="settings_download_mode_aac_desc">Tidal 的 320 kbps，会占用你的每日额度。</string>
     <string name="settings_download_mode_opus">Opus（体积最小）</string>
     <string name="settings_download_mode_opus_desc">来自 YouTube。</string>
-    <string name="settings_download_quality_rates_desc">YouTube 下载使用下面的码率；JioSaavn 在“低”和“普通”为 96 kbps，“高”为 160，“最佳”和“最高”为 320。</string>
+    <string name="settings_download_quality_rates_desc">YouTube 下载使用上面的码率；JioSaavn 在“低”为 96 kbps，“普通”为 160，“最高”为 320。</string>
     <string name="settings_lossless_subtitle_off">关闭：歌曲从 JioSaavn 或 YouTube 播放</string>
     <string name="settings_lossless_subtitle_active">以 FLAC 串流</string>
     <string name="settings_qobuz_signin_desc">用你自己的 Qobuz 订阅登录，确保获得无损音质。</string>

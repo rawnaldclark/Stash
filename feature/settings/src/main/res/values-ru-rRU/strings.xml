@@ -93,7 +93,6 @@
     <string name="settings_supporter_different_email_button">Использовать другой адрес эл.почты</string>
     <!-- Settings > Audio & Quality > AudioQualityPicker -->
     <string name="settings_audio_quality_bitrate_size">%1$d кбит/c ~%2$s МБ/мин</string>
-    <string name="settings_quality_tier_best">Лучшее</string>
     <!-- Settings > Audio & Quality > LosslessRoutingStatus -->
     <!-- Settings > Playback -->
     <string name="settings_stream_on_cellular_title">Поток через мобильный интернет</string>
