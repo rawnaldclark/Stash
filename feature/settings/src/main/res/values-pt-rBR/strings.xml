@@ -201,7 +201,7 @@
     <string name="settings_open_stash_on_section">Abra Stash em</string>
     <string name="settings_start_tab_home">Início</string>
     <string name="settings_start_tab_library">Biblioteca</string>
-    <string name="settings_start_tab_search">Procurar</string>
+    <string name="settings_start_tab_search">Buscar</string>
     <string name="settings_home_layout_section">Layout inicial</string>
     <string name="settings_home_layout_desc">Arraste as seções da página inicial para organizá-las na ordem que preferir ou oculte as que não usa.</string>
     <string name="settings_home_section_community_desc">Playlists e músicas de que outros ouvintes do Stash gostam. Suas postagens mostram seu nome.</string>
@@ -218,8 +218,8 @@
     <string name="settings_home_section_mood_decades">Humor e décadas</string>
     <string name="settings_home_section_community">Comunidade</string>
     <string name="settings_home_section_your_listening">Sua escuta</string>
-    <string name="settings_home_section_move_up">Mova %1$s para cima</string>
-    <string name="settings_home_section_move_down">Mova %1$s para baixo</string>
+    <string name="settings_home_section_move_up">Mover %1$s para cima</string>
+    <string name="settings_home_section_move_down">Mover %1$s para baixo</string>
     <string name="settings_home_section_show_desc">Mostrar %1$s na página inicial</string>
     <!-- Settings > Audio & Quality -->
     <string name="settings_download_quality_title">Qualidade de download</string>
@@ -235,23 +235,23 @@
     <string name="settings_save_data_title">Economia de dados</string>
     <string name="settings_lossless_title">Lossless</string>
     <string name="settings_lossless_subtitle_off">Desativado: as músicas tocam do JioSaavn ou do YouTube</string>
-    <string name="settings_lossless_subtitle_no_source">Ainda não há fonte sem perdas configurada</string>
+    <string name="settings_lossless_subtitle_no_source">Ainda não há fonte Lossless configurada</string>
     <string name="settings_lossless_subtitle_active">Transmite em FLAC</string>
-    <string name="settings_qobuz_no_source_warning">Nenhuma origem sem perdas configurada — conecte sua própria conta do Qobuz abaixo</string>
+    <string name="settings_qobuz_no_source_warning">Nenhuma fonte Lossless configurada — conecte sua própria conta do Qobuz abaixo</string>
     <string name="settings_qobuz_account_title">Sua conta Qobuz</string>
     <string name="settings_connected_as">Conectado como %1$s</string>
     <string name="settings_qobuz_connected_token">Conectado (token)</string>
     <string name="settings_disconnect">Desconectar</string>
-    <string name="settings_qobuz_signin_desc">Entre com sua própria assinatura do Qobuz para garantir áudio sem perdas.</string>
+    <string name="settings_qobuz_signin_desc">Entre com sua própria assinatura do Qobuz para garantir áudio Lossless.</string>
     <string name="settings_qobuz_email_label">E-mail Qobuz</string>
     <string name="settings_password_label">Senha</string>
     <string name="settings_connecting">Conectando…</string>
     <string name="settings_connect">Conectar</string>
     <string name="settings_auto_flac_upgrade_title">Atualizar para FLAC após a sincronização</string>
-    <string name="settings_auto_flac_upgrade_subtitle">Encontra versões sem perdas de downloads antigos</string>
+    <string name="settings_auto_flac_upgrade_subtitle">Encontra versões Lossless de downloads antigos</string>
     <string name="settings_tidal_aac_fallback_title">Tidal AAC quando não há FLAC</string>
     <string name="settings_tidal_aac_fallback_subtitle">AAC de 320 kbps do Tidal quando não há FLAC</string>
-    <string name="settings_lossless_sources_title">Fontes sem perdas</string>
+    <string name="settings_lossless_sources_title">Fontes Lossless</string>
     <string name="settings_lossless_sources_needs_setup">Ainda não configurada</string>
     <string name="settings_output_section">Saída</string>
     <string name="settings_hires_output_title">Saída Hi-Res</string>
@@ -266,7 +266,7 @@
     <string name="settings_on_wifi">Em Wi-Fi</string>
     <string name="settings_on_cellular">Na rede móvel</string>
     <string name="settings_prefer_cloud_copies_title">Reproduzir primeiro minhas cópias na nuvem</string>
-    <string name="settings_prefer_cloud_copies_subtitle">Seus arquivos sem perdas no armazenamento em nuvem, antes do Qobuz ou do Tidal</string>
+    <string name="settings_prefer_cloud_copies_subtitle">Seus arquivos Lossless no armazenamento em nuvem, antes do Qobuz ou do Tidal</string>
     <string name="settings_prefer_tidal_aac_streaming_title">Preferir AAC do Tidal durante o streaming</string>
     <string name="settings_prefer_tidal_aac_streaming_subtitle">Streams menores quando o Tidal tem a música</string>
     <string name="settings_state_expanded">expandido</string>
@@ -274,13 +274,13 @@
     <string name="settings_lossy_fallback_title">Fallback com perdas</string>
     <string name="settings_state_on">ativado</string>
     <string name="settings_state_off">desativado</string>
-    <string name="settings_lossy_fallback_switch_label">JioSaavn, depois YouTube, quando não há equivalente sem perdas</string>
+    <string name="settings_lossy_fallback_switch_label">JioSaavn, depois YouTube, quando não há equivalente Lossless</string>
     <string name="settings_lossy_fallback_switch_label_aac">JioSaavn, depois YouTube, quando o Tidal não tem AAC</string>
     <string name="settings_advanced">Avançado</string>
     <string name="settings_url_placeholder">https://…</string>
     <string name="settings_equalizer_title">Equalizador</string>
     <!-- Settings > Audio & Quality > Lossless tiers -->
-    <string name="settings_lossless_tier_max">Máx. (24 bits/192 kHz)</string>
+    <string name="settings_lossless_tier_max">Máx. (24-bit/192 kHz)</string>
     <string name="settings_lossless_tier_max_hint">~140 MB / 4 min</string>
     <string name="settings_lossless_tier_hires">Hi-Res (24-bit/96 kHz)</string>
     <string name="settings_lossless_tier_hires_hint">~70 MB / 4 min</string>
@@ -293,13 +293,13 @@
     <string name="settings_hires_mode_standard">Padrão</string>
     <string name="settings_hires_mode_standard_desc">O mixer do Android, geralmente a 48 kHz. O que todo aplicativo recebe.</string>
     <string name="settings_hires_mode_match_rate">Ajustar o DAC USB a cada música</string>
-    <string name="settings_hires_mode_match_rate_desc">Seu DAC segue a taxa de amostragem de cada música, então nada é reamostrado.</string>
+    <string name="settings_hires_mode_match_rate_desc">Seu DAC muda para a taxa de amostragem de cada música quando oferece essa taxa. Se não, o Android reamostra a música e o Signal Path avisa.</string>
     <string name="settings_hires_needs_android_14">Requer o Android 14 ou uma versão mais recente.</string>
     <string name="settings_hires_mode_bit_perfect">USB bit-perfect</string>
-    <string name="settings_hires_mode_bit_perfect_desc">Áudio intocado. O EQ, a normalização e o crossfade se desativam; seu DAC controla o volume.</string>
+    <string name="settings_hires_mode_bit_perfect_desc">Áudio intocado quando seu telefone oferece bit-perfect na taxa da música para o seu DAC. O EQ, a normalização e o crossfade se desativam; o volume é definido pelo seu DAC.</string>
     <string name="settings_hires_footer_note">Para DACs USB e adaptadores USB-C. Bluetooth, o alto-falante e a entrada de fone sempre passam pelo mixer do Android.</string>
     <string name="settings_hires_bit_perfect_dialog_title">Diminua primeiro o volume do DAC</string>
-    <string name="settings_hires_bit_perfect_dialog_body">No modo bit-perfect, o Android não altera o volume: quem o controla é o DAC. Se o DAC não tiver controle de volume próprio, as teclas de volume do celular podem parar de funcionar e a música pode tocar no volume máximo.\n\nDiminua o volume antes de iniciar a reprodução. EQ, normalização e crossfade são ignorados enquanto o modo bit-perfect estiver ativo.</string>
+    <string name="settings_hires_bit_perfect_dialog_body">No modo bit-perfect, o Android não altera o volume: quem o controla é o DAC. Se o DAC não tiver controle de volume próprio, as teclas de volume do celular podem parar de funcionar e a música pode tocar no volume máximo.\n\nDiminua o volume antes de iniciar a reprodução. O EQ, normalização e Crossfade são ignorados enquanto o modo bit-perfect estiver ativo.</string>
     <string name="settings_hires_bit_perfect_confirm">Ativar modo bit-perfect</string>
     <!-- Settings > Audio & Quality > SupporterSection -->
     <string name="settings_supporter_remove_from_device">Remover deste dispositivo</string>
@@ -321,7 +321,7 @@
     <string name="settings_quality_tier_low">Baixo</string>
     <!-- Settings > Audio & Quality > LosslessRoutingStatus -->
     <string name="settings_lossless_routing_header">ROTEAMENTO</string>
-    <string name="settings_lossless_routing_footer">O áudio sem perdas vem das fontes acima. Se uma faixa não for encontrada, o aplicativo tenta o JioSaavn antes de recorrer ao YouTube; durante a reprodução, essa origem aparece como \"via YT\".</string>
+    <string name="settings_lossless_routing_footer">O áudio Lossless vem das fontes acima. Se uma faixa não for encontrada, o aplicativo tenta o JioSaavn antes de recorrer ao YouTube; durante a reprodução, essa fonte aparece como “via YT”.</string>
     <!-- Settings > Playback -->
     <string name="settings_stream_on_cellular_title">Transmitir usando dados móveis</string>
     <string name="settings_stream_on_cellular_desc">Usa dados móveis</string>
@@ -559,7 +559,7 @@
     </plurals>
     <string name="blocked_songs_unblock_button">Desbloquear</string>
     <!-- Settings > Library Health -->
-    <string name="settings_library_health_desc">Análise do formato e da taxa de bits de cada faixa baixada. Use isso para verificar o que sua sincronização está realmente baixando.</string>
+    <string name="settings_library_health_desc">Análise do formato e do Bitrate de cada faixa baixada. Use isso para verificar o que sua sincronização está realmente baixando.</string>
     <string name="settings_library_health_section_breakdown">Detalhamento da biblioteca</string>
     <string name="settings_library_health_empty_hint">Nenhuma faixa baixada ainda. Execute uma sincronização primeiro.</string>
     <string name="settings_library_health_total_downloaded">Total baixado</string>
@@ -568,9 +568,9 @@
     <string name="settings_library_health_format_unknown">Desconhecido</string>
     <string name="settings_library_health_section_backfill">Preencher metadados ausentes</string>
     <plurals name="settings_library_health_backfill_idle_desc">
-        <item quantity="one">%d faixa foi baixada antes da versão v0.8.1 e ainda aparece com formato desconhecido. Faça uma verificação única para ler o codec e a taxa de bits reais do arquivo.</item>
-        <item quantity="many">%d faixas foram baixadas antes da versão v0.8.1 e ainda aparecem com formato desconhecido. Faça uma verificação única para ler o codec e a taxa de bits reais dos arquivos.</item>
-        <item quantity="other">%d faixas foram baixadas antes da versão v0.8.1 e ainda aparecem com formato desconhecido. Faça uma verificação única para ler o codec e a taxa de bits reais dos arquivos.</item>
+        <item quantity="one">%d faixa foi baixada antes da versão v0.8.1 e ainda aparece com formato desconhecido. Faça uma verificação única para ler o codec e o Bitrate reais do arquivo.</item>
+        <item quantity="many">%d faixas foram baixadas antes da versão v0.8.1 e ainda aparecem com formato desconhecido. Faça uma verificação única para ler o codec e o Bitrate reais dos arquivos.</item>
+        <item quantity="other">%d faixas foram baixadas antes da versão v0.8.1 e ainda aparecem com formato desconhecido. Faça uma verificação única para ler o codec e o Bitrate reais dos arquivos.</item>
     </plurals>
     <string name="settings_library_health_scan_files">Verificar arquivos</string>
     <string name="settings_library_health_scanning_progress">Verificando… %1$d / %2$d</string>
@@ -636,7 +636,7 @@
     <string name="settings_library_health_refreshing_quality_info_toast">Atualizando informações de qualidade em segundo plano.</string>
     <string name="settings_library_health_refresh_button">Atualizar</string>
     <string name="settings_library_health_section_flac_upgrades">Atualizações FLAC</string>
-    <string name="settings_library_health_flac_upgrades_desc">Procure versões sem perdas das faixas baixadas que ainda não estão em FLAC. A busca continua em segundo plano. Para executá-la após cada sincronização, ative esta opção em “Áudio &amp; qualidade”.</string>
+    <string name="settings_library_health_flac_upgrades_desc">Procure versões Lossless das faixas baixadas que ainda não estão em FLAC. A busca continua em segundo plano. Para executá-la após cada sincronização, ative esta opção em “Áudio &amp; qualidade”.</string>
     <string name="settings_library_health_check_upgrades_button">Verificar atualizações</string>
     <string name="settings_library_health_section_lyrics">Letra da música</string>
     <string name="settings_library_health_fetch_lyrics_title">Buscar letras</string>
@@ -660,8 +660,8 @@
     <string name="settings_library_health_fetch_again_button">Buscar novamente</string>
     <!-- Settings > Equalizer -->
     <string name="settings_equalizer_loudness_first_run_message">A normalização de volume está ativada. As faixas terão um volume mais consistente à medida que sua biblioteca for analisada em segundo plano.</string>
-    <string name="settings_equalizer_bit_perfect_bypassed">Ignorado: a saída bit-perfect está ativada, então seu DAC recebe a música sem alterações. Mude a saída Hi-Res para “Ajustar o DAC” em “Áudio &amp; qualidade” para usar o EQ.</string>
-    <string name="settings_equalizer_section_5band_eq">Equalizador de 5 bandas</string>
+    <string name="settings_equalizer_bit_perfect_bypassed">Ignorado: a saída bit-perfect está ativada, então seu DAC recebe a música sem alterações. Mude a saída Hi-Res para “Ajustar o DAC USB” em “Áudio &amp; qualidade” para usar o EQ.</string>
+    <string name="settings_equalizer_section_5band_eq">EQ de 5 bandas</string>
     <string name="settings_equalizer_section_bass_boost">Aumento de graves</string>
     <string name="settings_equalizer_section_loudness">Normalização de volume</string>
     <string name="settings_equalizer_loudness_desc">Reproduz todas as faixas com volume consistente.</string>
@@ -856,7 +856,7 @@
     <string name="settings_full_art_pan_slow">Devagar</string>
     <string name="settings_addons_version">Versão %1$s</string>
     <plurals name="settings_mirror_playlist_songs">
-        <item quantity="one">%d música</item>
+        <item quantity="one">1 música</item>
         <item quantity="many">%d músicas</item>
         <item quantity="other">%d músicas</item>
     </plurals>
@@ -891,7 +891,7 @@
         <item quantity="other">%d músicas baixadas continuam neste celular.</item>
     </plurals>
     <string name="settings_web_link_rename_other_hint">Este nome permanece neste celular.</string>
-    <string name="settings_send_computer_usb_ready">Conectado a um computador, com «Transferência de arquivos» ligado.</string>
+    <string name="settings_send_computer_usb_ready">Conectado a um computador, com “Transferência de arquivos” ligado.</string>
     <string name="settings_send_computer_copying_desc">Copiando-as para onde o seu computador possa encontrá-las.</string>
     <string name="settings_listening_history_clear_failed">Não foi possível limpar seu histórico. Tente novamente.</string>
     <string name="settings_duplicates_dismissed">Não será mostrado de novo.</string>
@@ -936,9 +936,9 @@
     <string name="settings_headphone_resume_on_reconnect_desc">Se desconectar os fones pausou a música, ela retoma quando eles voltarem (em poucos minutos).</string>
     <string name="settings_discogs_art_title">Arte da Discogs</string>
     <plurals name="settings_send_computer_desc">
-        <item quantity="one">Coloca seu %1$d download (%2$s) no seu computador. Conecte este celular, escolha «Transferência de arquivos», abra o Stash no computador e toque em Enviar para o computador.</item>
-        <item quantity="many">Coloca seus %1$d downloads (%2$s) no seu computador. Conecte este celular, escolha «Transferência de arquivos», abra o Stash no computador e toque em Enviar para o computador.</item>
-        <item quantity="other">Coloca seus %1$d downloads (%2$s) no seu computador. Conecte este celular, escolha «Transferência de arquivos», abra o Stash no computador e toque em Enviar para o computador.</item>
+        <item quantity="one">Coloca seu %1$d download (%2$s) no seu computador. Conecte este celular, escolha “Transferência de arquivos”, abra o Stash no computador e toque em Enviar para o computador.</item>
+        <item quantity="many">Coloca seus %1$d downloads (%2$s) no seu computador. Conecte este celular, escolha “Transferência de arquivos”, abra o Stash no computador e toque em Enviar para o computador.</item>
+        <item quantity="other">Coloca seus %1$d downloads (%2$s) no seu computador. Conecte este celular, escolha “Transferência de arquivos”, abra o Stash no computador e toque em Enviar para o computador.</item>
     </plurals>
     <plurals name="settings_send_computer_waiting">
         <item quantity="one">%1$d música pronta. Esperando o seu computador…</item>
@@ -956,7 +956,7 @@
     <string name="settings_home_section_record_desc">Cada ano que você ouviu, prensado em um disco.</string>
     <string name="settings_send_computer_finished_desc">Você pode desconectar o celular. Seus downloads continuam nele.</string>
     <string name="settings_send_computer_partly">O seu computador pegou %1$d de %2$d músicas.</string>
-    <string name="settings_send_computer_partly_desc">Parou antes do fim. Conecte o celular de novo («Transferência de arquivos») para terminar, ou toque em Enviar para o computador outra vez.</string>
+    <string name="settings_send_computer_partly_desc">Parou antes do fim. Conecte o celular de novo (“Transferência de arquivos”) para terminar, ou toque em Enviar para o computador outra vez.</string>
     <plurals name="settings_listening_history_cleared_plays">
         <item quantity="one">%d reprodução removida</item>
         <item quantity="many">%d reproduções removidas</item>
@@ -964,15 +964,15 @@
     </plurals>
     <string name="settings_addons_tidal_use_stash_title">Usar o Tidal do Stash?</string>
     <string name="settings_duplicates_last_run">Arrumado em %1$s: %2$d combinados, %3$d músicas de mixes sem uso removidas.</string>
-    <string name="settings_duplicates_desc">Pares de linhas que podem ser a mesma música. Ao combinar, fica a que você marcar, com as playlists, as reproduções e as curtidas das duas linhas. “Não é duplicado» esconde o par para sempre.</string>
+    <string name="settings_duplicates_desc">Pares de linhas que podem ser a mesma música. Ao combinar, fica a que você marcar, com as playlists, as reproduções e as curtidas das duas linhas. “Não é duplicado” esconde o par para sempre.</string>
     <string name="settings_duplicates_kind_same_song">A mesma música</string>
     <string name="settings_duplicates_kind_two_uploads">Dois envios ou listagens da mesma música</string>
     <string name="settings_duplicates_kind_two_files">A mesma música, duas vezes no seu celular</string>
     <string name="settings_duplicates_kind_version_words">Mesmo título e duração, com outras palavras de versão</string>
-    <string name="settings_duplicates_merge">Combinar</string>
+    <string name="settings_duplicates_merge">Mesclar</string>
     <string name="settings_duplicates_confirm_title">Remover a cópia extra?</string>
     <string name="settings_duplicates_confirm_text">As duas estão no seu celular. Ao combinar, fica “%1$s” e o outro arquivo (%2$s) é apagado.</string>
-    <string name="settings_duplicates_confirm_yes">Combinar e remover</string>
+    <string name="settings_duplicates_confirm_yes">Mesclar e remover</string>
     <string name="settings_duplicates_cancel">Cancelar</string>
     <string name="settings_duplicates_merged">Combinado.</string>
     <string name="settings_web_link_remove_device_desc">Ele para de ver seu celular imediatamente. A biblioteca dele permanece como está.</string>
@@ -1080,11 +1080,11 @@
     <string name="web_library_import_intro_body">%1$s %2$s, %3$s e %4$s.</string>
     <string name="web_library_import_result_added">%1$s adicionados.</string>
     <string name="web_library_import_result_nothing_new">Nada de novo: você já tinha tudo.</string>
-    <string name="settings_flac_upgrade_lossless_disabled">Antes, defina a qualidade do download como Sem perdas em Áudio e qualidade.</string>
+    <string name="settings_flac_upgrade_lossless_disabled">Antes, defina a qualidade do download como Lossless em “Áudio &amp; qualidade”.</string>
     <string name="settings_flac_upgrade_nothing">Nada para atualizar. Todas as faixas baixadas já são FLAC ou foram verificadas nas últimas duas semanas.</string>
     <string name="settings_cloud_gdrive_save_here_title">Salvar e fazer backup nesta conta</string>
     <plurals name="settings_cloud_backup_existing_title">
-        <item quantity="one">Fazer backup de %d download existente</item>
+        <item quantity="one">Fazer backup de 1 download existente</item>
         <item quantity="many">Fazer backup de %d downloads existentes</item>
         <item quantity="other">Fazer backup de %d downloads existentes</item>
     </plurals>
@@ -1152,7 +1152,7 @@
         <item quantity="many">%1$d músicas já estão em %2$s.</item>
         <item quantity="other">%1$d músicas já estão em %2$s.</item>
     </plurals>
-    <string name="settings_flac_upgrade_detail_no_match">Ainda não há versão sem perdas de %1$s. Verificamos de novo em duas semanas.</string>
+    <string name="settings_flac_upgrade_detail_no_match">Ainda não há versão Lossless de %1$s. Verificamos de novo em duas semanas.</string>
     <string name="settings_flac_upgrade_detail_failed">Não foi possível verificar %1$s desta vez. Vamos tentar de novo na próxima execução.</string>
     <string name="settings_album_colours_title">Cores do álbum</string>
     <string name="settings_album_colours_subtitle">Botões, chaves e destaques recebem a cor da música que está tocando</string>
@@ -1200,7 +1200,7 @@
     <string name="settings_spotify_others_already_connected_body_unnamed">Essa é a conta do Spotify que o Stash já tem conectada. Para adicionar outra, entre com uma conta diferente. Se “Continuar com Google” entrou direto de novo, use o e-mail da outra conta.</string>
     <string name="settings_spotify_others_unidentified_title">Não foi possível saber qual conta é</string>
     <string name="settings_spotify_others_unidentified_body">O Spotify não disse qual conta é, então o Stash não consegue separá-la das suas outras. Tente de novo em instantes.</string>
-    <string name="settings_spotify_others_liked_title">Curtidas</string>
+    <string name="settings_spotify_others_liked_title">Músicas curtidas</string>
     <string name="settings_flac_upgrade_checking">Procurando atualizações…</string>
     <string name="settings_mirror_merge_use_theirs">Usar as de %s</string>
     <string name="settings_youtube_profile_brand_id_label">ID da conta de marca</string>
@@ -1260,9 +1260,9 @@
         <item quantity="many">%1$d melhorias</item>
         <item quantity="other">%1$d melhorias</item>
     </plurals>
-    <string name="settings_search_record_in_mixes">Use seu disco nos mixes</string>
+    <string name="settings_search_record_in_mixes">Usar seu disco nos mixes</string>
     <string name="settings_spotify_others_sync_now">Sincronizar agora</string>
-    <string name="settings_support_star_button">Favoritar</string>
+    <string name="settings_support_star_button">Dar uma estrela</string>
     <string name="settings_spotify_others_main_unchecked_title">Não foi possível verificar esta conta</string>
     <string name="settings_spotify_others_main_unchecked_body">O Stash não conseguiu comparar esta conta com %1$s, a conta do Spotify que está conectada, então nada foi salvo. Tente de novo em instantes ou reconecte %1$s primeiro.</string>
     <string name="settings_spotify_others_sync_later">Mais tarde</string>
@@ -1281,7 +1281,7 @@
     </plurals>
     <string name="settings_headphone_resume_on_reconnect_title">Retomar quando os fones forem reconectados</string>
     <string name="settings_spotify_others_main_unchecked_body_unnamed">O Stash não conseguiu comparar esta conta com a conta do Spotify que está conectada, então nada foi salvo. Tente de novo em instantes ou reconecte essa conta primeiro.</string>
-    <string name="settings_open_source_notices_detail">A afinação usa o Signalsmith Stretch e o Signalsmith Linear (licença MIT).</string>
+    <string name="settings_open_source_notices_detail">A afinação usa o Signalsmith Stretch e o Signalsmith Linear (licença MIT). Arquivos ALAC são reproduzidos pelo FFmpeg (GPL v3).</string>
     <string name="settings_album_colours_neutral">Neutro</string>
     <string name="settings_spotify_others_liked_subtitle">Mostrada junto com suas outras curtidas do Spotify</string>
     <string name="settings_spotify_others_albums_subtitle">Em Biblioteca › Álbuns</string>
@@ -1354,7 +1354,7 @@
     <string name="settings_addons_remove">Remover</string>
     <string name="settings_addons_remove_title">Remover %1$s?</string>
     <string name="settings_addons_remove_body">O Stash para de pedir músicas a ele e esquece o que encontrou ali. As músicas que você já baixou continuam.</string>
-    <string name="settings_addons_tidal_stash_desc">A origem Tidal do próprio Stash. Lossless e Hi-Res para todos, com uma cota diária.</string>
+    <string name="settings_addons_tidal_stash_desc">A fonte Tidal do próprio Stash. Lossless e Hi-Res para todos, com uma cota diária.</string>
     <string name="settings_addons_tidal_own_server">Servidor</string>
     <string name="settings_addons_tidal_use_stash">Usar o Tidal do Stash</string>
     <string name="settings_addons_tidal_use_stash_body">O Stash esquece seu servidor e o token dele, e o Tidal volta ao do Stash. Para usar seu servidor de novo, você precisaria adicioná-lo pelo link de complemento. Um servidor sem link de complemento não pode ser adicionado nesta versão.</string>
@@ -1384,7 +1384,7 @@
     <string name="settings_tuning_exact_range">Qualquer valor de %1$s a %2$s Hz</string>
     <string name="settings_tuning_exact_lowest">Define %1$s Hz, o mais baixo</string>
     <string name="settings_tuning_exact_highest">Define %1$s Hz, o mais alto</string>
-    <string name="settings_addons_qobuz_desc">Sua própria conta é consultada como qualquer outra origem. Entre ou saia em Fontes sem perdas.</string>
+    <string name="settings_addons_qobuz_desc">Sua própria conta é consultada como qualquer outra fonte. Entre ou saia em Fontes Lossless.</string>
     <string name="settings_addons_link_label">Link do complemento</string>
     <string name="settings_spotify_how_to_get_cookie">Como obter seu cookie sp_dc:</string>
     <string name="settings_open_source_notices">Avisos de código aberto</string>
@@ -1448,7 +1448,7 @@
     <string name="settings_addons_status_wants_more">Quer ver mais: revise</string>
     <string name="settings_addons_status_paused">Pausado por enquanto</string>
     <string name="settings_addons_paste">Colar</string>
-    <string name="settings_send_computer_usb_no_mtp">Conectado, mas «Transferência de arquivos» está desligado: toque na notificação de USB e escolha «Transferência de arquivos».</string>
+    <string name="settings_send_computer_usb_no_mtp">Conectado, mas “Transferência de arquivos” está desligado: toque na notificação de USB e escolha “Transferência de arquivos”.</string>
     <string name="settings_mirror_section_title">Espelhar entre seus dispositivos</string>
     <string name="settings_mirror_likes_title">Curtidas</string>
     <string name="settings_picker_likes">Curtidas</string>
@@ -1780,4 +1780,212 @@
     <string name="settings_mornye_verify_again">Verificar de novo</string>
     <string name="account_unreadable_body">Nada se perde. Tente de novo em um momento.</string>
     <string name="account_everywhere_unfinished_subtitle">Execute de novo para concluir</string>
+    <string name="settings_other_app_sound_keep">Continuar reproduzindo</string>
+    <string name="tidal_app_stop">Deixar de usar meu Tidal</string>
+    <string name="sound_dac_title">Usar o equalizador neste DAC?</string>
+    <string name="settings_stash_bot_subtitle_on">Cria playlists com IA a partir de um resumo do que você ouve, que ele envia quando você pede</string>
+    <string name="settings_radio_start_at_once_title">Iniciar a rádio imediatamente</string>
+    <string name="settings_other_apps_section">Outros apps</string>
+    <string name="settings_duplicates_why_backed_up_twice">As duas cópias estão salvas no Google Drive como arquivos separados, então não podem ser mescladas.</string>
+    <string name="tidal_app_row_off">As transmissões tocam no seu próprio plano do Tidal</string>
+    <string name="settings_listenbrainz_playlist">Lista do ListenBrainz</string>
+    <string name="settings_other_app_sound_lower">Reduzir o volume do Stash</string>
+    <string name="settings_other_app_sound_pause">Pausar o Stash</string>
+    <string name="settings_other_app_sound_pause_desc">A música pausa e volta quando o outro som termina.</string>
+    <string name="settings_duplicates_why_changed">Uma música mudou desde que a lista foi lida.</string>
+    <string name="sound_bass">Graves</string>
+    <string name="sound_rename_title">Renomear perfil</string>
+    <string name="sound_look_name">Nome</string>
+    <string name="sound_save">Salvar</string>
+    <string name="tidal_app_get">Obter o Tidal</string>
+    <string name="settings_radio_start_at_once_desc">Pula a tela de opções da rádio e usa o motor e o alcance salvos. A opção “Opções de rádio” em “Em reprodução” ainda abre a tela.</string>
+    <string name="tidal_app_step_control_line">O Android chama isso de acesso às notificações e avisa que pode ler suas notificações. O Stash só usa isso para reproduzir, pausar e pular músicas no Tidal.</string>
+    <string name="settings_listenbrainz_weekly_open">Abrir</string>
+    <string name="settings_listenbrainz_weekly_loading">Procurando suas listas semanais…</string>
+    <string name="settings_listenbrainz_weekly_none_yet">O ListenBrainz cria Weekly Jams e Weekly Exploration quando já tem cerca de uma semana das suas reproduções.</string>
+    <string name="settings_listenbrainz_weekly_unavailable">Não foi possível carregar suas listas semanais.</string>
+    <string name="settings_listenbrainz_weekly_retry">Tentar novamente</string>
+    <string name="settings_home_section_discover_desc">Toque e segure um dos cartões no Início para ordená-los como preferir.</string>
+    <string name="settings_hires_value_exclusive">Driver USB</string>
+    <string name="settings_listenbrainz_weekly_jams">Listas semanais</string>
+    <string name="settings_listenbrainz_weekly_exploration">Exploração semanal</string>
+    <string name="settings_listenbrainz_daily_jams">Listas diárias</string>
+    <string name="sound_compare">Segure para comparar</string>
+    <string name="settings_hires_exclusive_unavailable">Indisponível neste telefone.</string>
+    <string name="settings_hires_exclusive_confirm">Ativar</string>
+    <string name="settings_hires_mode_exclusive">Driver USB do Stash</string>
+    <string name="settings_hires_mode_exclusive_desc">O Stash envia o áudio ao seu DAC diretamente, com a taxa de amostragem própria de cada música, não importa o que o seu telefone ofereça. O EQ continua funcionando e as teclas de volume ajustam o volume do DAC. O Crossfade fica desativado e outros apps não podem usar o DAC enquanto isso.</string>
+    <string name="settings_hires_exclusive_dialog_title">Seu DAC vai começar baixo</string>
+    <string name="settings_hires_exclusive_dialog_body">A primeira música num DAC começa bem baixa. Aumente com as teclas de volume enquanto ela toca; o Stash lembra do nível de cada DAC.\n\nQuando você tocar uma música depois de conectar o DAC, o Android perguntará se o Stash pode usá-lo: toque em OK.\n\nMeio minuto depois de pausar, outros apps podem usar o DAC de novo.</string>
+    <string name="settings_sources_check_again">Verificar de novo</string>
+    <string name="settings_lossless_routing_change_order">Alterar ordem</string>
+    <string name="source_state_ready">Pronto</string>
+    <string name="source_state_off">Desligado</string>
+    <string name="source_state_not_answering">Não respondendo</string>
+    <string name="source_state_paused">Pausado</string>
+    <string name="source_state_limit_reached">Limite atingido</string>
+    <string name="settings_song_tap_radio_title">Iniciar a rádio da música ao tocar</string>
+    <string name="settings_song_tap_radio_desc">Toque em uma música em Todas as músicas, Início, Pesquisa ou nas faixas populares de um artista para iniciar a rádio. Álbuns, playlists e músicas curtidas mantêm suas filas habituais.</string>
+    <string name="settings_radio_engine_desc">Onde “Iniciar rádio” e a reprodução automática encontram suas músicas</string>
+    <string name="settings_radio_engine_stash_desc">Artistas próximos de onde você começou, além dos óbvios, e nada do que você ouviu recentemente. Funciona sem uma conta do YouTube Music.</string>
+    <string name="settings_radio_engine_classic">Stash Classic</string>
+    <string name="settings_radio_engine_classic_desc">A primeira rádio do Stash: as músicas mais conhecidas dos artistas mais próximos, com a música pela qual você começou uma a cada duas.</string>
+    <string name="settings_radio_reach_title">Alcance da rádio</string>
+    <string name="settings_radio_reach_desc">O quanto uma estação se afasta de onde começa</string>
+    <string name="settings_other_app_sound_title">Quando outro app reproduz som</string>
+    <string name="settings_other_app_sound_desc">Instruções de navegação e tons de mensagens. Chamadas sempre pausam a música.</string>
+    <string name="settings_other_app_sound_lower_desc">A música fica mais baixa até o outro som terminar.</string>
+    <string name="settings_other_app_sound_keep_desc">A música fica no volume total e o outro som toca por cima.</string>
+    <string name="settings_cache_stash_total">Stash: %1$s</string>
+    <string name="settings_cache_phone_free">%1$s livres</string>
+    <string name="settings_cache_legend_downloads">Downloads</string>
+    <string name="settings_cache_legend_song_cache">Cache de músicas</string>
+    <string name="settings_cache_legend_other">Outros apps</string>
+    <string name="settings_cache_limit_title">Limite do cache de músicas</string>
+    <string name="settings_cache_limit_desc">É o máximo que o Stash mantém de músicas que você ouviu em streaming. As recentes tocam sem usar dados.</string>
+    <string name="settings_cache_using">Usando %1$s de %2$s · espaço para cerca de %3$s músicas</string>
+    <string name="settings_cache_empty">Vazio · espaço para cerca de %1$s músicas</string>
+    <string name="settings_cache_clear_title">Limpar cache</string>
+    <string name="settings_cache_clear_frees">Libera %1$s. Os downloads ficam.</string>
+    <string name="settings_cache_clear_nothing">Nada para limpar</string>
+    <string name="settings_cache_clear_button">Limpar</string>
+    <string name="settings_cache_clear_dialog_title">Limpar cache?</string>
+    <string name="settings_cache_clear_dialog_body">As músicas que você tocou recentemente vão transmitir de novo na próxima vez. Os downloads e a sua biblioteca ficam como estão.</string>
+    <string name="settings_stash_bot_title">Stash Bot</string>
+    <string name="settings_stash_bot_subtitle_off">Desativado, e não envia nada. As playlists que ele criou continuam tocando</string>
+    <plurals name="settings_send_computer_desc_new">
+        <item quantity="one">Coloca no computador a música que ele ainda não tem (%1$d, %2$s). Conecte este celular, escolha “Transferência de arquivos”, abra o Stash no computador e toque em “Enviar para o computador”.</item>
+        <item quantity="many">Coloca no computador os %1$d downloads que ele ainda não tem (%2$s). Conecte este celular, escolha “Transferência de arquivos”, abra o Stash no computador e toque em “Enviar para o computador”.</item>
+        <item quantity="other">Coloca no computador os %1$d downloads que ele ainda não tem (%2$s). Conecte este celular, escolha “Transferência de arquivos”, abra o Stash no computador e toque em “Enviar para o computador”.</item>
+    </plurals>
+    <string name="settings_send_computer_preparing">Preparando as músicas…</string>
+    <string name="settings_send_computer_copying_keeps">Copiando para um local onde o seu computador alcance. Continua se você sair desta tela ou a tela apagar.</string>
+    <string name="settings_send_computer_cancelling">Cancelando…</string>
+    <string name="settings_send_computer_cancelling_desc">Removendo as cópias. Seus downloads continuam.</string>
+    <plurals name="settings_send_computer_full">
+        <item quantity="one">O celular ficou sem espaço. %1$d música está pronta para o seu computador. As outras precisam de mais %2$s mesmo depois disso: libere espaço e toque em “Enviar para o computador” de novo.</item>
+        <item quantity="many">O celular ficou sem espaço. %1$d músicas estão prontas para o seu computador. As outras precisam de mais %2$s mesmo depois disso: libere espaço e toque em “Enviar para o computador” de novo.</item>
+        <item quantity="other">O celular ficou sem espaço. %1$d músicas estão prontas para o seu computador. As outras precisam de mais %2$s mesmo depois disso: libere espaço e toque em “Enviar para o computador” de novo.</item>
+    </plurals>
+    <plurals name="settings_send_computer_full_room">
+        <item quantity="one">O celular ficou sem espaço. %1$d música está pronta para o seu computador: quando ele tiver, toque em “Enviar para o computador” de novo para as outras.</item>
+        <item quantity="many">O celular ficou sem espaço. %1$d músicas estão prontas para o seu computador: quando ele tiver, toque em “Enviar para o computador” de novo para as outras.</item>
+        <item quantity="other">O celular ficou sem espaço. %1$d músicas estão prontas para o seu computador: quando ele tiver, toque em “Enviar para o computador” de novo para as outras.</item>
+    </plurals>
+    <string name="settings_send_computer_library_in_the_way">Há um stash-library.json antigo de outra cópia do Stash em “Downloads › Transferência do Stash”. Exclua-o no app Arquivos (ou deixe seu computador receber esse envio) e toque em “Enviar para o computador” de novo.</string>
+    <string name="settings_send_computer_list_in_the_way">Há um stash-transfer.json antigo de outra cópia do Stash em “Downloads › Transferência do Stash”. Exclua-o no app Arquivos (ou deixe seu computador receber esse envio) e toque em “Enviar para o computador” de novo.</string>
+    <string name="settings_send_computer_no_answer">O armazenamento do seu celular não respondeu. Toque em “Enviar para o computador” de novo.</string>
+    <plurals name="settings_send_computer_finished_rest_full">
+        <item quantity="one">Não foi copiado mais %1$d porque o celular ficou sem espaço: toque em “Enviar para o computador” de novo para enviar.</item>
+        <item quantity="many">Não foram copiados mais %1$d porque o celular ficou sem espaço: toque em “Enviar para o computador” de novo para enviar.</item>
+        <item quantity="other">Não foram copiados mais %1$d porque o celular ficou sem espaço: toque em “Enviar para o computador” de novo para enviar.</item>
+    </plurals>
+    <plurals name="settings_send_computer_finished_rest_free">
+        <item quantity="one">Não foi copiado mais %1$d porque o celular ficou sem espaço: libere %2$s e toque em “Enviar para o computador” de novo.</item>
+        <item quantity="many">Não foram copiados mais %1$d porque o celular ficou sem espaço: libere %2$s e toque em “Enviar para o computador” de novo.</item>
+        <item quantity="other">Não foram copiados mais %1$d porque o celular ficou sem espaço: libere %2$s e toque em “Enviar para o computador” de novo.</item>
+    </plurals>
+    <string name="settings_duplicates_merge_all">Mesclar tudo (%1$d)</string>
+    <string name="settings_duplicates_merge_all_title">Mesclar todos os pares?</string>
+    <plurals name="settings_duplicates_merge_all_text">
+        <item quantity="one">Isso mescla %1$d par, mantendo a linha marcada nele. Não dá para desfazer.</item>
+        <item quantity="many">Isso mescla %1$d pares, mantendo a linha marcada em cada um. Não dá para desfazer.</item>
+        <item quantity="other">Isso mescla %1$d pares, mantendo a linha marcada em cada um. Não dá para desfazer.</item>
+    </plurals>
+    <plurals name="settings_duplicates_merge_all_files">
+        <item quantity="one">O arquivo extra é excluído do seu telefone em %1$d deles.</item>
+        <item quantity="many">O arquivo extra é excluído do seu telefone em %1$d deles.</item>
+        <item quantity="other">O arquivo extra é excluído do seu telefone em %1$d deles.</item>
+    </plurals>
+    <plurals name="settings_duplicates_merge_all_left_out">
+        <item quantity="one">%1$d par com palavras de versão diferentes fica de fora: só você sabe distinguir esses.</item>
+        <item quantity="many">%1$d pares com palavras de versão diferentes ficam de fora: só você sabe distinguir esses.</item>
+        <item quantity="other">%1$d pares com palavras de versão diferentes ficam de fora: só você sabe distinguir esses.</item>
+    </plurals>
+    <string name="settings_duplicates_merge_all_yes">Mesclar tudo</string>
+    <plurals name="settings_duplicates_merge_all_done">
+        <item quantity="one">Mesclou %1$d par.</item>
+        <item quantity="many">Mesclou %1$d pares.</item>
+        <item quantity="other">Mesclou %1$d pares.</item>
+    </plurals>
+    <string name="settings_duplicates_why_downloading">Há um download em andamento. Tente de novo quando terminar.</string>
+    <string name="settings_duplicates_why_error">Algo deu errado ao mesclar.</string>
+    <string name="sound_title">Som</string>
+    <string name="sound_looks">Perfis</string>
+    <string name="sound_look_flat">Plano</string>
+    <string name="sound_look_bass">Graves</string>
+    <string name="sound_look_warm">Quente</string>
+    <string name="sound_look_bright">Brilhante</string>
+    <string name="sound_off">Equalizador desligado. Você ouve a música como ela foi feita.</string>
+    <string name="sound_comparing">Sem o equalizador, no mesmo volume</string>
+    <string name="sound_compare_pill">EQ desligado · mesmo volume</string>
+    <string name="sound_comparing_state">Comparando</string>
+    <string name="sound_reset">Redefinir</string>
+    <string name="sound_save_look">Salvar como perfil</string>
+    <string name="sound_saved_as">Salvo como %1$s</string>
+    <string name="sound_treble">Agudos</string>
+    <string name="sound_db">%1$s dB</string>
+    <string name="sound_save_title">Salvar como perfil</string>
+    <string name="sound_rename">Renomear</string>
+    <string name="sound_delete">Excluir</string>
+    <string name="sound_cancel">Cancelar</string>
+    <string name="sound_looks_full">Você tem %1$d perfis salvos. Exclua um (segure nele) para salvar outro.</string>
+    <string name="settings_account_likes_external_title">Incluir curtidas do Spotify e do YouTube</string>
+    <string name="settings_account_likes_external_summary">As músicas que você curtiu lá contam como curtidas do Stash na sua conta. Desativado: só as músicas que você curtiu no Stash.</string>
+    <plurals name="settings_account_likes_external_held">
+        <item quantity="one">%1$d curtida do Spotify e do YouTube sairá da sua conta do Stash. Ela continua curtida no Spotify e no YouTube.</item>
+        <item quantity="many">%1$d curtidas do Spotify e do YouTube sairão da sua conta do Stash. Elas continuam curtidas no Spotify e no YouTube.</item>
+        <item quantity="other">%1$d curtidas do Spotify e do YouTube sairão da sua conta do Stash. Elas continuam curtidas no Spotify e no YouTube.</item>
+    </plurals>
+    <string name="settings_mornye_quality_note">O Stash escolhe a qualidade pelas suas configurações de “Áudio &amp; qualidade” e pelas opções Lossless, então a escolha de qualidade da própria extensão não é usada.</string>
+    <string name="settings_mornye_save">Salvar</string>
+    <string name="settings_qobuz_use_token">Use um token em vez disso</string>
+    <string name="settings_qobuz_token_label">Token de autenticação do usuário</string>
+    <string name="settings_qobuz_token_hint">De play.qobuz.com ou open.qobuz.com (user_auth_token)</string>
+    <string name="account_recovery_save">Salvar</string>
+    <string name="tidal_app_row">Reproduzir no seu app do Tidal</string>
+    <string name="tidal_app_row_on">Ativado</string>
+    <string name="tidal_app_title">Seu Tidal,\nreproduzido pelo Stash</string>
+    <string name="tidal_app_title_on">Tudo pronto</string>
+    <string name="tidal_app_lead">As músicas tocam no app do Tidal deste telefone, no seu próprio plano. O Stash mantém a fila.</string>
+    <string name="tidal_app_lead_on">As músicas que você reproduz em streaming agora tocam no seu app do Tidal. Downloads e músicas que o Tidal não tem tocam no Stash como antes.</string>
+    <string name="tidal_app_step_app">App do Tidal</string>
+    <string name="tidal_app_step_app_found">Encontrado neste telefone. Certifique-se de que fez login lá.</string>
+    <string name="tidal_app_step_app_missing">Ainda não está neste telefone. Você precisa de um plano pago do Tidal.</string>
+    <string name="tidal_app_step_control">Permitir que o Stash controle o Tidal</string>
+    <string name="tidal_app_step_control_done">Permitido</string>
+    <string name="tidal_app_allow">Permitir o controle</string>
+    <string name="tidal_app_start">Começar a ouvir</string>
+    <string name="tidal_app_done">Concluído</string>
+    <string name="tidal_app_blocked">O interruptor aparece esmaecido? Toque nele uma vez. Depois abra Informações do app, toque no menu ⋮ e toque em Permitir configurações restritas. Volte e toque novamente em Permitir o controle.</string>
+    <string name="tidal_app_open_info">Abrir Informações do app</string>
+    <string name="tidal_app_cd_done">Concluído</string>
+    <string name="tidal_app_cd_todo">Ainda não concluído</string>
+    <string name="settings_duplicates_merge_all_progress">Mesclando %1$d de %2$d</string>
+    <string name="settings_duplicates_merge_all_stop">Parar</string>
+    <string name="settings_duplicates_merge_all_done_some_failed">Mesclou %1$d. %2$d não puderam ser mesclados.</string>
+    <string name="settings_duplicates_merge_all_stopped">Parado. Mesclou %1$d.</string>
+    <string name="settings_duplicates_merge_all_stopped_some_failed">Parado. Mesclou %1$d. %2$d não puderam ser mesclados.</string>
+    <string name="sound_close">Fechar</string>
+    <string name="sound_look_quiet">Escuta tranquila</string>
+    <string name="sound_off_bit_perfect">Equalizador desligado. Bit-perfect para %1$s.</string>
+    <string name="sound_axis_db">dB</string>
+    <string name="sound_axis_hz">Hz</string>
+    <string name="sound_band_hz">%1$s Hz</string>
+    <string name="sound_cast_title">Transmitindo para %1$s</string>
+    <string name="sound_cast_body">O equalizador não pode mudar esta transmissão: o próprio dispositivo toca a música. Volta quando você parar a transmissão.</string>
+    <string name="sound_dac_line">%1$s (USB DAC)</string>
+    <string name="sound_not_bit_perfect">Não é bit-perfect</string>
+    <string name="sound_dac_body">%1$s pode tocar suas músicas em bit-perfect. Com o equalizador ligado, o Stash molda o som primeiro, então deixa de ser bit-perfect.</string>
+    <string name="sound_dac_note">O Stash pergunta uma vez por cada DAC. Você pode mudar depois em “Som”.</string>
+    <string name="sound_dac_use">Usar equalizador</string>
+    <string name="sound_dac_keep">Manter bit-perfect</string>
+    <string name="settings_loudness_title">Normalização de volume</string>
+    <string name="settings_web_link_unlink_everything_desc">Todos os navegadores e computadores vinculados são desvinculados de uma vez. Nada é apagado de nenhuma biblioteca.</string>
+    <string name="settings_web_link_section_link_browser">Vincular um navegador ou computador</string>
+    <string name="settings_web_link_not_linked_instructions">Abra play.stashfm.app, ou o Stash no seu computador, › Configurações › Seu celular</string>
+    <string name="settings_web_link_link_another_browser">Vincular outro navegador ou computador</string>
+    <string name="settings_web_link_confirm_body_after_code_computer">. Então este celular pode ser o controle: enquanto o Stash toca lá, você vê aqui e o que tocar toca lá.</string>
+    <string name="settings_web_link_linked_desc_computer">Vinculado. Abra o Stash lá e toque alguma coisa: este celular vira o controle. Tocar em › Computadores leva sua música para lá.</string>
+    <string name="account_try_again">Tentar novamente</string>
 </resources>
