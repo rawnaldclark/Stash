@@ -250,6 +250,8 @@ class StashPlaybackService : MediaLibraryService() {
         /**
          * Handoff (link-sync spec §8.3): sets the master player's shuffle order to [EXTRA_SHUFFLE_ORDER] (timeline indexes in
          * play order), so a queue continued from a browser plays in that browser's order and shuffle-off restores its own.
+         * It gets here before a queue edit sent ahead of it (custom commands don't wait for the service's async
+         * onAddMediaItems), so an order for more songs than the player holds waits for them ([ShuffleFromPlayingSong.order]).
          */
         const val COMMAND_SET_SHUFFLE_ORDER = "com.stash.SET_SHUFFLE_ORDER"
         const val EXTRA_SHUFFLE_ORDER = "com.stash.extra.SHUFFLE_ORDER"
@@ -3657,14 +3659,11 @@ class StashPlaybackService : MediaLibraryService() {
                     com.stash.core.media.listen.ListenTogetherController.Command.Leave,
                 )
                 COMMAND_SET_SHUFFLE_ORDER -> {
-                    // Only on the master ExoPlayer holding the queue (not Listen Together's), and only a permutation of its timeline.
+                    // Only on the master ExoPlayer holding the queue (not Listen Together's), and only a permutation of its
+                    // timeline, now or once the edit it was sent with has landed (ShuffleFromPlayingSong.order).
                     val order = args.getIntArray(EXTRA_SHUFFLE_ORDER)
                     val master = queuePlayer(session)
-                    if (order != null && master != null &&
-                        order.size == master.mediaItemCount && order.sorted() == order.indices.toList()
-                    ) {
-                        master.setShuffleOrder(androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(order, android.os.SystemClock.elapsedRealtime()))
-                    } else {
+                    if (order == null || master == null || !shuffleFromPlayingSong.order(master, order)) {
                         android.util.Log.w("StashPlayback", "shuffle order refused (${order?.size} for ${master?.mediaItemCount})")
                     }
                 }

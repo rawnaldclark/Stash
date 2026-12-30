@@ -2964,7 +2964,10 @@ class PlayerRepositoryImpl @Inject constructor(
      * ([QueueDisplay.walkWithAppended]) through the service's
      * COMMAND_SET_SHUFFLE_ORDER, which checks it against the player's timeline.
      * [walk] is from before the insert. ("Play next" goes through the service in
-     * one step instead, see [playNextThroughService].)
+     * one step instead, see [playNextThroughService].) The service puts songs added at
+     * the end there by itself too (ShuffleFromPlayingSong): this order gets to it before
+     * the songs do, and there is none to send while [walk] is the timeline's own order,
+     * a one-song queue's above all.
      */
     private fun placeAppendedInShuffleOrder(controller: MediaController, walk: List<Int>?, at: Int, count: Int) {
         walk ?: return
