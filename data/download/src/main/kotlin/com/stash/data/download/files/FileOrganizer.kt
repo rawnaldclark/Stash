@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.data.library.SongEdits
 import com.stash.core.data.prefs.LibraryLayout
 import com.stash.core.data.prefs.StoragePreference
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -48,6 +49,7 @@ class FileOrganizer @Inject constructor(
     @ApplicationContext private val context: Context,
     private val storagePreference: StoragePreference,
     private val trackDao: TrackDao,
+    private val songEdits: SongEdits? = null,
 ) {
     /** Root directory for all internally-stored downloaded music files. */
     private val musicDir: File get() = File(context.filesDir, "music").also { it.mkdirs() }
@@ -271,7 +273,10 @@ class FileOrganizer @Inject constructor(
                     album = album,
                     title = title,
                     playlistName = playlistName,
-                ) ?: return com.stash.core.data.library.FileExistenceResult(exists = false)
+                ) ?: songEdits?.of(trackId)?.let { first ->
+                    // The listener renamed the song: its file still has the name the first words gave it.
+                    resolveInIndex(snap.index, snap.layout, first.artist, first.album, first.title, playlistName)
+                } ?: return com.stash.core.data.library.FileExistenceResult(exists = false)
                 val freshUri = match.uri.toString()
                 return com.stash.core.data.library.FileExistenceResult(
                     exists = true,

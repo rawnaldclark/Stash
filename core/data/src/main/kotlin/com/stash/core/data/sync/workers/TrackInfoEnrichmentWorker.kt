@@ -51,6 +51,7 @@ class TrackInfoEnrichmentWorker @AssistedInject constructor(
     private val credentials: LastFmCredentials,
     private val sessionPreference: LastFmSessionPreference,
     private val backoff: LastFmEnrichmentBackoff,
+    private val songEdits: com.stash.core.data.library.SongEdits? = null,
 ) : CoroutineWorker(appContext, params) {
 
     companion object {
@@ -162,7 +163,12 @@ class TrackInfoEnrichmentWorker @AssistedInject constructor(
             val track = trackDao.getById(trackId) ?: continue
             if (track.artist.isBlank() || track.title.isBlank()) continue
 
-            val result = apiClient.getTrackInfo(track.artist, track.title, username = username)
+            // A song the listener renamed: by the names it came with, then by theirs when Last.fm doesn't know those.
+            val names = songEdits?.lookUpAs(track) ?: listOf(track)
+            var result = apiClient.getTrackInfo(names.first().artist, names.first().title, username = username)
+            if (names.size > 1 && result.isFailure && !result.isTransientLastFmFailure()) {
+                result = apiClient.getTrackInfo(track.artist, track.title, username = username)
+            }
             // isTransientLastFmFailure also rethrows a captured cancellation.
             if (result.isTransientLastFmFailure()) {
                 // Network drop, 5xx, 429 or every key throttled: write NOTHING.

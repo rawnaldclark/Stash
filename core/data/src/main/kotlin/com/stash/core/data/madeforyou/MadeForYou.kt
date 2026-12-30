@@ -5,6 +5,7 @@ import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.lastfm.LastFmApiClient
 import com.stash.core.data.lastfm.LastFmApiException
+import com.stash.core.data.library.RenamedSongs
 import com.stash.core.data.library.findSameSongByWords
 import com.stash.core.data.mapper.toDomain
 import com.stash.core.data.mix.LeftOut
@@ -140,9 +141,13 @@ class MadeForYou(
     private val load: suspend (List<Long>) -> List<Track> = { emptyList() },
     private val candidates: PickCandidates = PickCandidates { emptyList() },
 ) {
-    @Inject constructor(client: MadeForYouClient, trackDao: TrackDao, playlistDao: PlaylistDao, lastFm: LastFmApiClient, music: MusicRepository) : this(
+    @Inject constructor(client: MadeForYouClient, trackDao: TrackDao, playlistDao: PlaylistDao, lastFm: LastFmApiClient, music: MusicRepository, renamed: RenamedSongs? = null) : this(
         client = client,
-        library = PickLibrary { title, artist -> owned(trackDao.findSameSongByWords(title, artist, youtubeId = null, spotifyUri = null)) },
+        library = PickLibrary { title, artist ->
+            // The summary calls a song the listener renamed what they call it, and the answer does too; the library's rule goes by its first names.
+            val renamedTo = renamed?.all().orEmpty().filter { it.isCalled(title, artist) }.map { it.row }
+            owned(renamedTo.ifEmpty { trackDao.findSameSongByWords(title, artist, youtubeId = null, spotifyUri = null) })
+        },
         catalog = PickCatalog { title, artist ->
             val info = lastFm.getTrackInfo(artist, title)
             val error = info.exceptionOrNull()

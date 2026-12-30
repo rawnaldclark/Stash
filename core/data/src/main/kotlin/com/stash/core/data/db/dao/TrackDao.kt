@@ -2887,6 +2887,21 @@ interface TrackDao {
     @Query("UPDATE tracks SET album_art_path = :path WHERE id = :trackId")
     suspend fun setAlbumArtPath(trackId: Long, path: String): Int
 
+    /**
+     * The words and the cover the listener gave a song, or its first ones put back
+     * ([com.stash.core.data.library.SongEdits]). `canonical_title` and `canonical_artist` are left as they are: a sync still
+     * finds the song by them.
+     */
+    @Query(
+        "UPDATE tracks SET title = :title, artist = :artist, album = :album, album_artist = :albumArtist, " +
+            "album_art_path = :albumArtPath WHERE id = :trackId",
+    )
+    suspend fun setSongDetails(trackId: Long, title: String, artist: String, album: String, albumArtist: String, albumArtPath: String?): Int
+
+    /** Those of [ids] (at most 900) that are still songs of the library. */
+    @Query("SELECT id FROM tracks WHERE id IN (:ids)")
+    suspend fun idsAmong(ids: List<Long>): List<Long>
+
     @Query("UPDATE tracks SET youtube_id = :youtubeId WHERE id = :trackId")
     suspend fun updateYoutubeId(trackId: Long, youtubeId: String)
 
