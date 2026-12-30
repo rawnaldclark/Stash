@@ -206,7 +206,7 @@ class SignalPathExplainerTest {
             flac2496, matched(96_000, SampleFormat.INT24, miss).copy(mode = HiResOutputMode.BIT_PERFECT), false,
         )!!.stages.first { it.title == "Android" }.detail
         assertThat(detail(BitPerfectMiss.LISTEN_TOGETHER))
-            .isEqualTo("Matched to 96 kHz / 24-bit, not resampled (bit-perfect is off during Listen Together)")
+            .isEqualTo("Matched to 96 kHz / 24-bit, not resampled (bit-perfect is off during a session)")
         assertThat(detail(BitPerfectMiss.SPEED)).endsWith("(bit-perfect needs 1x speed)")
         assertThat(detail(BitPerfectMiss.EQUALIZER)).endsWith("(bit-perfect is off for the equalizer)")
         assertThat(detail(BitPerfectMiss.NOT_OFFERED)).endsWith("(bit-perfect not offered at this rate)")

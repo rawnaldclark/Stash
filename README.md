@@ -75,7 +75,7 @@ No Stash account, no analytics, your logins stay encrypted on your phone. Free a
     <td width="50%" valign="top">
 
 ####  Social
-- Listen Together, in sync with friends
+- Private sessions, in sync with friends
 - Last.fm and ListenBrainz scrobbling, and ListenBrainz's Weekly Jams and Weekly Exploration playlists
 - Discord status (what you're playing, with the art)
 
