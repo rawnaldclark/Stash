@@ -9,4 +9,5 @@
     <string name="listening_recent_stream_playlist_plain">Playlist</string>
     <string name="listening_recent_liked">Canzoni preferite</string>
     <string name="listening_recent_playing">In riproduzione</string>
+    <string name="recap_door_title_so_far">Il tuo %1$s finora</string>
 </resources>
