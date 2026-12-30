@@ -52,6 +52,22 @@ class PlaylistDaoSavedOnPhoneTest {
         assertThat(dao.getAllVisible(includeStreamable = true).first().map { it.id }).containsAtLeast(made, imported)
     }
 
+    /** On the Pixel 5 (Dec 30) Stash Bot's three playlists queued 75 songs at the first sync: only `custom_` rows were unpicked. */
+    @Test fun `Save to this phone leaves Stash Bot's playlists and saved albums unpicked too, and in Library`() = runTest {
+        val stashBot = playlist("opus_1", MusicSource.BOTH)
+        val album = playlist("album:youtube:MPREb_1", MusicSource.BOTH)
+        val keptBot = playlist("opus_2", MusicSource.BOTH, keepOffline = true)
+        val syncedAlbum = playlist("album:spotify:1", MusicSource.SPOTIFY)
+        listOf(stashBot, album).forEach { song(it, downloaded = false) }
+
+        dao.leaveOwnPlaylistsUnpicked()
+
+        assertThat(listOf(stashBot, album, keptBot, syncedAlbum).map { dao.getById(it)!!.syncEnabled })
+            .containsExactly(false, false, true, true).inOrder()
+        // Download mode lists a playlist by its downloads; these stay without any.
+        assertThat(dao.getAllVisible(includeStreamable = false).first().map { it.id }).containsAtLeast(stashBot, album)
+    }
+
     @Test fun `a saved playlist's songs, and how many are on the phone`() = runTest {
         val half = playlist("spotify:half", syncEnabled = false, keepOffline = true)
         val new = playlist("spotify:new", syncEnabled = true)

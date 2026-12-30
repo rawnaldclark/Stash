@@ -1362,8 +1362,10 @@ internal fun cascadeSummaryMessage(summary: com.stash.core.data.repository.Music
     val kept = summary.keptProtected + summary.keptElsewhere
     fun songs(n: Int) = if (n == 1) "1 song" else "$n songs"
     return when {
+        deleted > 0 && kept == 1 -> "Deleted ${songs(deleted)}. Kept 1 song that's in Liked Songs or another playlist."
         deleted > 0 && kept > 0 -> "Deleted ${songs(deleted)}. Kept ${songs(kept)} that are in Liked Songs or other playlists."
         deleted > 0 -> "Deleted ${songs(deleted)}."
+        kept == 1 -> "Playlist deleted. Its song stays: it's in Liked Songs or another playlist."
         kept > 0 -> "Playlist deleted. Its ${songs(kept)} stay: they're in Liked Songs or other playlists."
         else -> "Playlist deleted."
     }

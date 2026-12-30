@@ -450,9 +450,10 @@ interface PlaylistDao {
               OR p.pinned_to_home_at IS NOT NULL
               -- Followed shared mix (spec §6): the user chose it, so it shows even with Download off.
               OR p.source_id LIKE 'share:%'
-              -- A playlist the user made (createPlaylist, incl. a saved copy of a shared mix)
-              -- shows in Library with downloads off. Android Auto filters these back out.
-              OR p.source_id LIKE 'custom_%'
+              -- A list made in Stash (a playlist the user made or imported, incl. a saved copy of a
+              -- shared mix, one of Stash Bot's, a saved album) shows in Library with downloads off.
+              -- Android Auto filters these back out.
+              OR (p.source = 'BOTH' AND p.type = 'CUSTOM')
               OR EXISTS (
                   SELECT 1 FROM playlist_tracks pt
                   JOIN tracks t ON pt.track_id = t.id
@@ -1180,16 +1181,17 @@ interface PlaylistDao {
     suspend fun setSyncEnabled(playlistId: Long, enabled: Boolean)
 
     /**
-     * The first-sync sheet's "Save to this phone" says to pick what to save, so a playlist made in Stash starts unpicked
-     * like the account's own. Its row was made switched on (createPlaylist does), and in Download mode the
-     * first sync downloaded every song in it. One the listener already keeps (`keep_offline`) stays on, and so does a
-     * followed mix (`share:`), whose switch only the listener sets. It still shows in Library ([getAllVisible]'s
-     * `custom_` arm), and nothing downloaded is taken off.
+     * The first-sync sheet's "Save to this phone" says to pick what to save, so every list made in Stash starts unpicked
+     * like the account's own: the listener's playlists (`custom_`), Stash Bot's (`opus_`), a saved album (`album:`). Their
+     * rows are made switched on (createPlaylist and ensureCustomPlaylist do), and in Download mode the first sync
+     * downloaded every song in them. One the listener already keeps (`keep_offline`) stays on, and so does a followed mix
+     * (`share:`), whose switch only the listener sets. Each still shows in Library ([getAllVisible]'s arm for lists made in
+     * Stash), and nothing downloaded is taken off. Stash Mixes are another type and never download.
      */
     @Query(
         """
         UPDATE playlists SET sync_enabled = 0
-        WHERE source = 'BOTH' AND type = 'CUSTOM' AND source_id LIKE 'custom_%'
+        WHERE source = 'BOTH' AND type = 'CUSTOM' AND source_id NOT LIKE 'share:%'
           AND keep_offline = 0 AND sync_enabled = 1
         """
     )

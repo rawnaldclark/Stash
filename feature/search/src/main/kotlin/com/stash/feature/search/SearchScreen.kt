@@ -240,6 +240,8 @@ fun SearchScreen(
                 SearchStatus.Loading -> LoadingSkeletons()
                 is SearchStatus.Results -> SectionedResultsList(
                     sections = status.sections,
+                    songsMissing = status.songsMissing,
+                    onRetry = viewModel::retry,
                     downloadingIds = downloadingIds,
                     downloadedIds = downloadedIds,
                     waitingForLosslessIds = waitingForLosslessIds,
@@ -547,6 +549,8 @@ private fun RecentSearchThumb(entry: RecentSearch) {
 @Composable
 private fun SectionedResultsList(
     sections: List<SearchResultSection>,
+    songsMissing: Boolean,
+    onRetry: () -> Unit,
     downloadingIds: Set<String>,
     downloadedIds: Set<String>,
     waitingForLosslessIds: Set<String>,
@@ -594,6 +598,7 @@ private fun SectionedResultsList(
         contentPadding = PaddingValues(bottom = bottomChromePadding(96.dp)),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (songsMissing) item(key = "songs_missing") { SongsMissingNote(onRetry) }
         sections.forEach { section ->
             when (section) {
                 is SearchResultSection.Top -> item(key = "top") {
@@ -955,6 +960,25 @@ private fun ErrorMessage(message: String, onRetry: () -> Unit) {
                 Text("Retry")
             }
         }
+    }
+}
+
+/** Above the results when YouTube Music didn't answer: the albums under it are another catalog's. */
+@Composable
+private fun SongsMissingNote(onRetry: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.search_songs_missing),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onRetry) { Text(stringResource(R.string.mood_retry)) }
     }
 }
 
