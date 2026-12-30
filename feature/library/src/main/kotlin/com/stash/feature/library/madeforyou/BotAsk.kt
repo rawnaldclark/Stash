@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -172,7 +173,7 @@ private fun Settings(state: MadeForYouUiState, actions: BotActions, onLeaveOut: 
         Chip(state.balance.said, open = tray == Tray.Balance) { open(Tray.Balance) }
         val widest = 240.dp * textScale().coerceAtLeast(1f)
         Chip(aroundLabel(state.around), Modifier.widthIn(max = widest), onClick = actions::openPicker)
-        Chip(leaveOutLabel(state.leaveOut), Modifier.widthIn(max = widest), onClick = onLeaveOut)
+        Chip(leaveOutLabel(state.leaveOut, LocalResources.current), Modifier.widthIn(max = widest), onClick = onLeaveOut)
     }
     AnimatedVisibility(tray == Tray.Length) { Length(state.count, onFewer = actions::fewer, onMore = actions::more, modifier = Modifier.padding(top = 4.dp)) }
     AnimatedVisibility(tray == Tray.Balance) {

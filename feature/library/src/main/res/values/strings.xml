@@ -113,8 +113,6 @@
 
     <!-- Mix builder, question "Start from songs?": the hint in the search box above the song tabs. It searches the listener's own songs. -->
     <string name="mix_seeds_search_hint">Search your songs</string>
-    <!-- Screen reader: the X in that search box, which empties it (the song tabs come back). -->
-    <string name="mix_seeds_search_clear">Clear search</string>
     <!-- Where the search results go when none of the listener's songs match what was typed. -->
     <string name="mix_seeds_search_none">None of your songs match</string>
     <!-- Heading over the songs picked so far (shown as chips, each with a remove button). -->
@@ -391,36 +389,48 @@
     <string name="mix_builder_make_now">Make now</string>
     <string name="mix_builder_new_mix">New mix</string>
     <string name="mix_builder_cd_rename">Rename</string>
+    <!-- Screen reader: the line where an edited mix gets another name. -->
+    <string name="mix_builder_cd_name">The mix\'s name</string>
     <string name="mix_builder_say_placeholder">Say it: shoegaze from the 80s</string>
-    <string name="mix_builder_not_understood">Not understood: %s</string>
+    <!-- Screen reader: the line with the "Say it" hint above. -->
+    <string name="mix_builder_cd_say">Say what you want</string>
+    <!-- Offered under that line once it holds words New mix doesn't know; it opens Stash Bot with the whole line. -->
+    <string name="mix_builder_ask_instead">Ask Stash Bot instead</string>
+    <!-- One of the words it doesn't know, in the quotation marks of the language. -->
+    <string name="mix_builder_quoted">“%s”</string>
+    <!-- %s = up to three of those words, each in quotation marks: “sleepy”, “dogs” -->
+    <string name="mix_builder_cant_place">New mix can\'t place %s</string>
+    <!-- The same when there are more than three. -->
+    <string name="mix_builder_cant_place_more">New mix can\'t place %s and more</string>
     <string name="mix_builder_all_genres">All genres</string>
     <string name="mix_builder_all_genres_hint">Pick one or two. A third takes the place of the first.</string>
     <string name="mix_builder_done">Done</string>
-    <string name="mix_builder_pick_one_or_two">Pick one or two</string>
-    <string name="mix_builder_leans_this_way">The mix leans this way</string>
+    <!-- A decade on its tile and its chip. %d = the last two digits of its first year: 80 gives "80s", 0 gives "00s". -->
+    <string name="mix_builder_decade">%02ds</string>
+    <!-- From one year or decade to another: "1994 to 2003", "70s to 90s". -->
+    <string name="mix_builder_years_range">%1$s to %2$s</string>
     <string name="mix_builder_when_hint">A second decade stretches to it</string>
     <string name="mix_builder_exact_years">Exact years</string>
     <string name="mix_builder_any_time">Any time</string>
     <string name="mix_builder_classic_no_songs">A classic mix doesn\'t start from songs. Switch Classic off to pick some.</string>
-    <string name="mix_builder_yours_or_new">Yours or new</string>
     <string name="mix_builder_nothing_here_yet">Nothing here yet.</string>
     <string name="mix_builder_skip">Skip</string>
-    <string name="mix_builder_pick_anything">Pick anything on the way to make a mix</string>
-    <string name="mix_builder_fit_classic">Classic: new songs are found when you save</string>
-    <string name="mix_builder_fit_counting">Counting your songs…</string>
+    <string name="mix_builder_pick_anything">Pick anything to make a mix</string>
+    <string name="mix_builder_fit_classic">New songs are found when you save</string>
+    <string name="mix_builder_fit_counting">Counting your songs</string>
     <string name="mix_builder_fit_no_library">Its songs are found when you make it</string>
     <string name="mix_builder_fit_none">None of yours fit yet, so it finds new ones</string>
     <plurals name="mix_builder_fit_both">
-        <item quantity="one">%d of your songs are both</item>
-        <item quantity="other">%d of your songs are both</item>
+        <item quantity="one">%,d of your songs are both</item>
+        <item quantity="other">%,d of your songs are both</item>
     </plurals>
     <plurals name="mix_builder_fit_turns">
-        <item quantity="one">%d of yours fit, taking turns</item>
-        <item quantity="other">%d of yours fit, taking turns</item>
+        <item quantity="one">%,d of yours fit, taking turns</item>
+        <item quantity="other">%,d of yours fit, taking turns</item>
     </plurals>
     <plurals name="mix_builder_fit_plain">
-        <item quantity="one">%d of your songs fits</item>
-        <item quantity="other">%d of your songs fit</item>
+        <item quantity="one">%,d of your songs fits</item>
+        <item quantity="other">%,d of your songs fit</item>
     </plurals>
     <string name="mix_builder_next_step">Next: %s</string>
     <string name="mix_builder_save_mix">Save the mix</string>
@@ -429,10 +439,74 @@
     <string name="mix_builder_classic_desc">Picks songs the way it always has</string>
     <string name="mix_builder_tile_none">None of yours</string>
     <plurals name="mix_builder_tile_yours">
-        <item quantity="one">%d of yours</item>
-        <item quantity="other">%d of yours</item>
+        <item quantity="one">%,d of yours</item>
+        <item quantity="other">%,d of yours</item>
     </plurals>
     <string name="mix_builder_ask_stash_bot">Ask Stash Bot</string>
+
+    <!-- The mix just made, under its name while its songs come in and once it is whole. Parts are joined with a dot: "15 songs · 9 new to you · refreshes on its own". -->
+    <string name="mix_made_nothing_fits">Nothing fits all of that yet. Try fewer picks, or other years.</string>
+    <string name="mix_made_offline">You\'re offline. Its songs come once you\'re back online.</string>
+    <string name="mix_made_finding_first">Finding its first songs</string>
+    <plurals name="mix_made_from_library">
+        <item quantity="one">%d song from your library</item>
+        <item quantity="other">%d songs from your library</item>
+    </plurals>
+    <plurals name="mix_made_new_to_you">
+        <item quantity="one">%d new to you</item>
+        <item quantity="other">%d new to you</item>
+    </plurals>
+    <!-- After how many songs it has while the phone is offline: the mix isn't as long as asked yet. -->
+    <string name="mix_made_rest_online">the rest once you\'re online</string>
+    <!-- The same when it is as long as asked, all from the library. -->
+    <string name="mix_made_new_online">new ones once you\'re online</string>
+    <!-- %s = the title of the song that plays. -->
+    <string name="mix_made_playing">Playing %s</string>
+    <!-- %1$d = songs in the mix so far, %2$d = how many it will have (picks one or other). -->
+    <plurals name="mix_made_songs_in">
+        <item quantity="one">%1$d of %2$d songs in</item>
+        <item quantity="other">%1$d of %2$d songs in</item>
+    </plurals>
+    <!-- No more songs fit. %1$d = songs in the mix (picks one or other), %2$d = how many were asked for. -->
+    <plurals name="mix_made_all_that_fit">
+        <item quantity="one">All %1$d that fit, of %2$d</item>
+        <item quantity="other">All %1$d that fit, of %2$d</item>
+    </plurals>
+    <string name="mix_made_refreshes">refreshes on its own</string>
+    <string name="mix_made_change_picks">Change the picks</string>
+    <string name="mix_made_change_it">Change it</string>
+    <string name="mix_made_open">Open the mix</string>
+
+    <!-- Shared by New mix and Stash Bot -->
+    <string name="record_shuffle">Shuffle</string>
+    <string name="record_share">Share</string>
+    <!-- Screen reader: the round button while the music plays. -->
+    <string name="record_cd_pause">Pause</string>
+    <!-- How long the mix or playlist will be: a − and a + with the number of songs between them. -->
+    <string name="record_length">Length</string>
+    <string name="record_cd_fewer">Fewer songs</string>
+    <string name="record_cd_more">More songs</string>
+    <!-- A small tag on a song that isn't one of the listener's. -->
+    <string name="record_new">New</string>
+    <!-- Screen reader: what that tag means. -->
+    <string name="record_cd_new">New to you</string>
+    <!-- Artists whose songs stay out of a mix or a playlist: a chip, and the sheet it opens. -->
+    <string name="record_leave_out">Leave out</string>
+    <!-- The chip while nobody is left out. -->
+    <string name="record_leave_out_add">Leave out +</string>
+    <string name="record_without">Without %s</string>
+    <!-- %1$s = the first artist left out, %2$d = how many more. -->
+    <string name="record_without_more">Without %1$s +%2$d</string>
+    <string name="record_leave_out_mix">Their songs never come into this mix.</string>
+    <string name="record_leave_out_playlist">Their songs never come into this playlist.</string>
+    <!-- The hint in the sheet's search box. -->
+    <string name="record_leave_out_hint">Any artist</string>
+    <!-- Under an artist's name that was typed and isn't in the library. -->
+    <string name="record_not_in_stash">Not in your Stash</string>
+    <plurals name="record_leave_out_done">
+        <item quantity="one">Done, %d left out</item>
+        <item quantity="other">Done, %d left out</item>
+    </plurals>
 
     <!-- Made For You (Stash Bot) -->
     <string name="madeforyou_title">Made for you</string>

@@ -1,5 +1,6 @@
 package com.stash.feature.library.mixbuilder
 
+import android.content.res.Resources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +51,7 @@ import com.stash.core.ui.components.record.grooveBands
 import com.stash.core.ui.components.record.rememberCoverTones
 import com.stash.core.ui.components.record.rememberSongTones
 import com.stash.core.ui.components.record.shade
+import com.stash.feature.library.R
 import com.stash.feature.library.record.Chip
 import com.stash.feature.library.record.Cta
 import com.stash.feature.library.record.Ink
@@ -93,20 +97,26 @@ internal fun rememberMadeGrooves(made: MadeMix?): List<Color?>? {
 }
 
 /** What is said under the mix's name while it fills, and once it is whole. */
-internal fun madeWords(made: MadeMix): String = when {
-    made.songs.isEmpty() && made.done -> "Nothing fits all of that yet. Try fewer picks, or other years."
-    made.songs.isEmpty() && made.waits -> "You're offline. Its songs come once you're back online."
-    made.songs.isEmpty() -> "Finding its first songs"
-    made.waits -> listOfNotNull(
-        (if (made.songs.size == 1) "1 song" else "${made.songs.size} songs") + if (made.fresh == 0) " from your library" else "",
-        "${made.fresh} new to you".takeIf { made.fresh > 0 }, (if (made.songs.size < made.length) "the rest" else "new ones") + " once you're online",
-    ).joinToString(" · ")
-    !made.ready -> (made.now?.let { "Playing $it · " }.orEmpty()) + "${made.songs.size} of ${made.size} songs in"
-    else -> listOfNotNull(
-        // Neither their library nor the search had more that fits: it says so, and the next refresh looks again.
-        if (made.size < made.length) "All ${made.size} that fit, of ${made.length}" else if (made.size == 1) "1 song" else "${made.size} songs",
-        "${made.fresh} new to you".takeIf { made.fresh > 0 }, "refreshes on its own",
-    ).joinToString(" · ")
+internal fun madeWords(made: MadeMix, resources: Resources): String {
+    val fresh = resources.getQuantityString(R.plurals.mix_made_new_to_you, made.fresh, made.fresh).takeIf { made.fresh > 0 }
+    fun count(n: Int) = resources.getQuantityString(R.plurals.library_songs_count, n, n)
+    return when {
+        made.songs.isEmpty() && made.done -> resources.getString(R.string.mix_made_nothing_fits)
+        made.songs.isEmpty() && made.waits -> resources.getString(R.string.mix_made_offline)
+        made.songs.isEmpty() -> resources.getString(R.string.mix_made_finding_first)
+        made.waits -> listOfNotNull(
+            if (made.fresh == 0) resources.getQuantityString(R.plurals.mix_made_from_library, made.songs.size, made.songs.size) else count(made.songs.size),
+            fresh, resources.getString(if (made.songs.size < made.length) R.string.mix_made_rest_online else R.string.mix_made_new_online),
+        ).joinToString(" · ")
+        !made.ready -> listOfNotNull(
+            made.now?.let { resources.getString(R.string.mix_made_playing, it) }, resources.getQuantityString(R.plurals.mix_made_songs_in, made.size, made.songs.size, made.size),
+        ).joinToString(" · ")
+        else -> listOfNotNull(
+            // Neither their library nor the search had more that fits: it says so, and the next refresh looks again.
+            if (made.size < made.length) resources.getQuantityString(R.plurals.mix_made_all_that_fit, made.size, made.size, made.length) else count(made.size),
+            fresh, resources.getString(R.string.mix_made_refreshes),
+        ).joinToString(" · ")
+    }
 }
 
 /** The mix just made, under its record: it plays already, unless something else does ([MixMaking]), and the songs found for it land on top of the list as they come. */
@@ -119,16 +129,16 @@ internal fun MadeMixPage(made: MadeMix, words: Dp, list: LazyListState, actions:
                 Spacer(Modifier.height(words))
                 Text(made.name, style = question(32), color = Paper, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
                 Text(
-                    madeWords(made), style = small(), color = Soft, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                    madeWords(made, LocalResources.current), style = small(), color = Soft, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 6.dp).heightIn(min = 20.dp).semantics { if (made.songs.isEmpty() || made.ready || made.waits) liveRegion = LiveRegionMode.Polite },
                 )
                 if (made.songs.isEmpty()) {
-                    if (made.done || made.waits) Box(Modifier.padding(top = 22.dp).width(260.dp)) { Cta("Change the picks", onClick = actions::changeMade) }
+                    if (made.done || made.waits) Box(Modifier.padding(top = 22.dp).width(260.dp)) { Cta(stringResource(R.string.mix_made_change_picks), onClick = actions::changeMade) }
                 } else {
                     Row(Modifier.padding(top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(pillGap())) {
-                        Pill("Shuffle", onClick = actions::shuffleMade)
+                        Pill(stringResource(R.string.record_shuffle), onClick = actions::shuffleMade)
                         PlayButton(playing = made.playing, onClick = actions::playOrPause)
-                        Pill("Share", enabled = id != null) { id?.let(onShare) }
+                        Pill(stringResource(R.string.record_share), enabled = id != null) { id?.let(onShare) }
                     }
                 }
             }
@@ -138,7 +148,7 @@ internal fun MadeMixPage(made: MadeMix, words: Dp, list: LazyListState, actions:
         }
         item(key = "foot") {
             Column(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (id != null && made.songs.isNotEmpty()) Chip("Open the mix", onClick = { onOpen(id) })
+                if (id != null && made.songs.isNotEmpty()) Chip(stringResource(R.string.mix_made_open), onClick = { onOpen(id) })
                 Spacer(Modifier.navigationBarsPadding().height(24.dp))
             }
         }
@@ -163,8 +173,9 @@ internal fun Pill(label: String, enabled: Boolean = true, onClick: () -> Unit) {
 /** The one big white circle: play, or pause while it plays. */
 @Composable
 internal fun PlayButton(playing: Boolean, onClick: () -> Unit) {
+    val label = stringResource(if (playing) R.string.record_cd_pause else R.string.library_play)
     Box(
-        Modifier.size(68.dp).clip(CircleShape).background(Paper).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = if (playing) "Pause" else "Play" },
+        Modifier.size(68.dp).clip(CircleShape).background(Paper).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = Ink, modifier = Modifier.size(34.dp)) }
 }

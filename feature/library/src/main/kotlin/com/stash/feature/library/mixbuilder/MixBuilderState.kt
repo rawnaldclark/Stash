@@ -1,17 +1,21 @@
 package com.stash.feature.library.mixbuilder
 
+import androidx.annotation.StringRes
 import com.stash.core.data.mix.GenreCatalog
 import com.stash.core.data.mix.MixRecipeForm
 import com.stash.core.data.mix.MixSlots
 import com.stash.core.data.mix.MoodTagMap
 import com.stash.core.data.mix.v2.Seed
 import com.stash.core.data.recs.SongKey
+import com.stash.feature.library.R
 
 /** A genre the library has songs of: its picture tile. [covers] are art paths or URLs of a few of those songs. */
 data class GenreTile(val tag: String, val songs: Int, val covers: List<String>)
 
 /** Where the songs offered under "Sounds like these songs" come from. */
-enum class SeedTab(val label: String) { MostPlayed("Most played"), Recent("Recent"), Liked("Liked") }
+enum class SeedTab(@param:StringRes val labelRes: Int) {
+    MostPlayed(R.string.mix_builder_tab_most_played), Recent(R.string.mix_builder_tab_recent), Liked(R.string.mix_builder_tab_liked)
+}
 
 /** One of the listener's songs offered as a "sounds like" pick. */
 data class SeedSong(val artist: String, val title: String, val cover: String?) {
@@ -31,7 +35,9 @@ enum class FitMode { Plain, Both, Turns }
 data class LibraryFit(val count: Int, val covers: List<String>, val mode: FitMode = FitMode.Plain)
 
 /** The four questions, in the order they are asked. */
-enum class MixStep(val label: String) { Genre("Genre"), Feel("Feel"), When("When"), Songs("Songs") }
+enum class MixStep(@param:StringRes val labelRes: Int) {
+    Genre(R.string.mix_builder_step_genre), Feel(R.string.mix_builder_step_feel), When(R.string.mix_builder_step_when), Songs(R.string.mix_builder_step_songs)
+}
 
 /** One of the listener's artists, in the list to leave some out of a mix. */
 data class LibraryArtist(val name: String, val image: String?)

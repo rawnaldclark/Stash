@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -77,6 +78,7 @@ import com.stash.core.ui.icons.BotMood
 import com.stash.core.ui.icons.StashBotFace
 import com.stash.core.ui.theme.StashMotion
 import com.stash.core.ui.theme.StashTheme
+import com.stash.feature.library.R
 import com.stash.feature.library.record.ArtistRow
 import com.stash.feature.library.record.Chip
 import com.stash.feature.library.record.Dusk
@@ -234,7 +236,7 @@ internal fun BotPage(state: MadeForYouUiState, actions: BotActions, pacer: Pacer
         }
     }
     if (leavingOut) {
-        LeaveOutSheet(state.artists.map { ArtistRow(it.name, it.image) }, state.leaveOut, "this playlist", onToggle = actions::toggleLeaveOut) { leavingOut = false }
+        LeaveOutSheet(state.artists.map { ArtistRow(it.name, it.image) }, state.leaveOut, stringResource(R.string.record_leave_out_playlist), onToggle = actions::toggleLeaveOut) { leavingOut = false }
     }
 }
 
