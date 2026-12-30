@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 
 /**
  * The single writer of [LoudnessState]. UI emits user-driven changes here
- * (enable toggle); the per-track gain follows the Player.Listener path and
+ * (enable toggle, streamed songs, volume boost); the per-track gain follows the Player.Listener path and
  * lands via [setCurrentTrackGain]. The output stage's DSP chain reads [state] on every
  * buffer.
  *
@@ -57,6 +57,12 @@ class LoudnessController @Inject constructor(
   }
 
   fun setEnabled(enabled: Boolean) = update { it.copy(enabled = enabled) }
+
+  /** Whether streamed songs are evened out too ([LoudnessState.streams]). */
+  fun setStreams(streams: Boolean) = update { it.copy(streams = streams) }
+
+  /** The volume boost to [db] (whole dB, 0 to [LoudnessState.BOOST_MAX_DB]); 0 is off. */
+  fun setBoost(db: Float) = update { it.copy(boostDb = LoudnessState.boostWithin(db)) }
 
   /**
    * Push the per-track gain calculated for the now-playing item. Updates both

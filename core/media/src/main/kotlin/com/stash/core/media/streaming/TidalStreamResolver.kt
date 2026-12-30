@@ -93,6 +93,7 @@ class TidalStreamResolver @Inject constructor(
             catalog = s.catalog,
             origin = ORIGIN,
             isDash = s.isDash,
+            level = s.level,
         )
     }
 
@@ -156,6 +157,7 @@ class TidalStreamResolver @Inject constructor(
             catalog = s.catalog,
             origin = ORIGIN,
             isDash = s.isDash,
+            level = s.level,
         )
     }
 

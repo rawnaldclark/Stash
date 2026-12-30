@@ -5,10 +5,12 @@ import androidx.work.ListenableWorker
 import androidx.work.WorkerParameters
 import com.stash.core.data.audio.LoudnessMeasurer
 import com.stash.core.data.audio.LoudnessProgressStore
+import com.stash.core.data.audio.PickedFolderFiles
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -35,6 +37,14 @@ class LoudnessBackfillWorkerTest {
     private val measurer: LoudnessMeasurer = mockk()
     private val progressStore: LoudnessProgressStore = mockk(relaxed = true)
 
+    /** What a picked folder holds, by path: the copy ffmpeg is given. */
+    private val picked = HashMap<String, File>()
+    private val pickedFolder: PickedFolderFiles = mockk {
+        coEvery { withCopy(any(), any<suspend (File) -> Boolean>()) } coAnswers {
+            picked[firstArg<String>()]?.let { secondArg<suspend (File) -> Boolean>().invoke(it) }
+        }
+    }
+
     // Track-scoped temp files so each test gets a real on-disk path the
     // worker's File.exists() check will accept. Cleaned up in @After.
     private val tempFiles = mutableListOf<File>()
@@ -60,7 +70,7 @@ class LoudnessBackfillWorkerTest {
     private fun newWorker(stoppedAfter: Int = Int.MAX_VALUE) =
         TestableLoudnessBackfillWorker(
             appContext, workerParams,
-            trackDao, measurer, progressStore,
+            trackDao, measurer, progressStore, pickedFolder,
             stoppedAfter,
         )
 
@@ -146,8 +156,32 @@ class LoudnessBackfillWorkerTest {
         }
     }
 
+    @Test fun `a song in a picked folder is measured from its copy, like any other`() = runTest {
+        val song = stubTrack(1L, "content://tree/doc/1")
+        val copy = tempAudioFile().also { picked["content://tree/doc/1"] = it }
+        coEvery { trackDao.tracksNeedingLoudness(any(), any()) } returns listOf(song)
+        coEvery { measurer.measure(copy) } returns LoudnessMeasurer.Result.Success(lufs = -9f, truePeakDbfs = 0.2f)
+
+        newWorker().doWork()
+
+        coVerify(exactly = 1) { trackDao.updateLoudness(id = 1L, lufs = -9f, peak = 0.2f, now = any()) }
+        coVerify(exactly = 1) { progressStore.recordBatchComplete(completed = 1, at = any()) }
+    }
+
+    @Test fun `songs in a picked folder that failed before get their new try before the queue is read`() = runTest {
+        coEvery { progressStore.oncePickedFolder(any()) } coAnswers { firstArg<suspend () -> Unit>().invoke() }
+        coEvery { trackDao.tracksNeedingLoudness(any(), any()) } returns emptyList()
+
+        newWorker().doWork()
+
+        coVerifyOrder {
+            trackDao.forgetFailedPickedFolderLoudness()
+            trackDao.tracksNeedingLoudness(any(), any())
+        }
+    }
+
     /**
-     * Unmeasurable rows (missing file, SAF `content://` path) stay unstamped
+     * Unmeasurable rows (a missing file, a picked folder Stash may not read) stay unstamped
      * so a re-download still gets measured. With a plain LIMIT they were the
      * same first page every run, and 250 of them meant nothing was ever
      * measured. The worker now pages past them by id.
@@ -184,8 +218,9 @@ class LoudnessBackfillWorkerTest {
         trackDao: TrackDao,
         measurer: LoudnessMeasurer,
         progressStore: LoudnessProgressStore,
+        pickedFolder: PickedFolderFiles,
         private val stoppedAfter: Int,
-    ) : LoudnessBackfillWorker(ctx, params, trackDao, measurer, progressStore) {
+    ) : LoudnessBackfillWorker(ctx, params, trackDao, measurer, progressStore, pickedFolder) {
         private var measurementsObserved = 0
 
         // Counter is bumped from the worker via this hook so the subclass

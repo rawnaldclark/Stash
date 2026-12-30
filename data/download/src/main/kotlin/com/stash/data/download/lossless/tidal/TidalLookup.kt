@@ -26,6 +26,8 @@ data class TidalStream(
      * album). Null when the match has no title (a row cached before titles were kept).
      */
     val catalog: com.stash.core.model.CatalogDetails? = null,
+    /** How loud Tidal says the track is, which loudness normalization plays the stream by; null when the server doesn't say. */
+    val level: com.stash.core.model.StatedLevel? = null,
 )
 
 /** What [TidalClient.lookup] found, sorted by what the caller should do about it. */

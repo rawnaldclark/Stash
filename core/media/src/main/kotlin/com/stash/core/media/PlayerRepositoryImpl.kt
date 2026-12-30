@@ -4187,6 +4187,7 @@ class PlayerRepositoryImpl @Inject constructor(
                             if (stream.isDash) putBoolean(EXTRA_STREAM_DASH, true)
                             stream.songMs?.let { putLong(EXTRA_STREAM_SONG_MS, it) }
                             if (stream.origin == "soundcloud") putBoolean(EXTRA_SOUNDCLOUD_PREVIEW, stream.isPreview)
+                            com.stash.core.media.streaming.StreamStamp.levelOnto(this, stream)
                             PlayingAs.stampOnto(this, stream)
                         })
                         .build()

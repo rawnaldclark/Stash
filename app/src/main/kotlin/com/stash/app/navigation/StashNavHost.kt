@@ -161,6 +161,7 @@ private fun StashNavGraph(
     val goLive = com.stash.feature.nowplaying.session.LocalGoLive.current
     // The Sound sheet (the equalizer), over whatever is showing: Settings' Equalizer rows open it in place.
     val openSound = com.stash.core.ui.components.LocalOpenSound.current
+    val openVolumeBoost = com.stash.core.ui.components.LocalOpenVolumeBoost.current
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -495,6 +496,7 @@ private fun StashNavGraph(
             com.stash.feature.settings.SettingsAudioQualityScreen(
                 onBack = { navController.popBackStack() },
                 onNavigateToEqualizer = { openSound?.invoke() ?: navController.navigate(EqualizerRoute) },
+                onNavigateToVolumeBoost = { openVolumeBoost?.invoke() ?: navController.navigate(EqualizerRoute) },
                 onNavigateToLosslessSources = { navController.navigate(SettingsLosslessSourcesRoute) },
                 onNavigateToTidalApp = { navController.navigate(SettingsTidalAppRoute) },
                 viewModel = viewModel,

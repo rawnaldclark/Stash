@@ -1,5 +1,6 @@
 package com.stash.core.media.service
 
+import com.stash.core.media.equalizer.dsp.LookAheadLimiter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,5 +32,19 @@ class CrossfadeFadeTest {
         assertFalse(shouldArm(base.copy(hasResolvedNext = false)))
         assertFalse("remaining > duration", shouldArm(base.copy(remainingMs = 7000)))
         assertFalse("track too short", shouldArm(base.copy(trackDurationMs = 10_000)))
+    }
+
+    @Test fun `with the volume boost up, two peaks at the ceiling never add up past full scale - and the balance stays`() {
+        for (step in 0..100) {
+            val t = step / 100f
+            val (o, i) = boostedFadeVolumes(t)
+            val (plainOut, plainIn) = equalPowerVolumes(t)
+            assertTrue("t=$t", (o + i) * LookAheadLimiter.CEILING <= 1.0001f)
+            assertEquals("balance at t=$t", plainOut * i, plainIn * o, 1e-4f)
+            assertTrue("at most 2 dB down at t=$t", o * o + i * i > 0.62f)
+        }
+        // The ends are the songs alone, at full volume.
+        assertEquals(1f, boostedFadeVolumes(0f).first, 0.001f)
+        assertEquals(1f, boostedFadeVolumes(1f).second, 0.001f)
     }
 }

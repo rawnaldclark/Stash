@@ -10,9 +10,9 @@ import kotlin.math.sin
  * **The settings decide, never the song.** The limiter sees a peak coming because the audio is held back
  * [LookAheadLimiter.delayFrames] (about 5 ms), so having it in the path moves the audio. It is in while something the
  * listener turned on can push a peak up ([FloatDspChain] says what: a curve that shapes the sound, loudness
- * normalization switched on, since any song may be lifted), and that does not change from one song to the next: at a
- * gapless join the delay stays where it is, whatever the next song's loudness gain. Whether the limiter limits
- * (`limit`) does follow the song (a lift, a curve), and costs nothing to change: the delay is the same either way.
+ * normalization switched on, since any song may be lifted, the volume boost), and that does not change from one song to
+ * the next: at a gapless join the delay stays where it is, whatever the next song's loudness gain. Whether the limiter
+ * limits (`limit`) does follow the song (a lift, a curve), and costs nothing to change: the delay is the same either way.
  *
  * **At a stream's first frame** (its start, after a seek: [reset]) it takes its place at once, empty, as Tuning's
  * stage does: the output stage counts its delay in the position and plays its tail out at the end of the stream.

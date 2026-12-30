@@ -1,6 +1,7 @@
 package com.stash.data.download.lossless.bitchord
 
 import android.util.Log
+import com.stash.core.model.StatedLevel
 import com.stash.data.download.lossless.quota.LosslessQuota
 import com.stash.data.download.lossless.relay.RelaySigner
 import com.stash.data.download.lossless.relay.TidalRelay
@@ -17,6 +18,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -61,7 +64,18 @@ internal data class BitchordStreamResponse(
      * the relay doesn't say (older relays, DASH, whose MPD URL carries a signed `exp` instead).
      */
     val expiresAt: Long? = null,
-)
+    /**
+     * How loud Tidal says the track is ([level]): the dB that would bring it to ReplayGain's reference, and its highest
+     * sample as a share of full scale. Kept as they came, so one that is no number never costs the stream. Null from a
+     * server that doesn't pass them on.
+     */
+    val replayGain: JsonElement? = null,
+    val peakAmplitude: JsonElement? = null,
+) {
+    val level: StatedLevel? get() = StatedLevel.ofReplayGain(number(replayGain), number(peakAmplitude))
+
+    private fun number(v: JsonElement?): Float? = (v as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toFloatOrNull()
+}
 
 /** A non-2xx body from the relay: `{error:"<code>"}`. */
 @Serializable
@@ -76,7 +90,7 @@ internal data class BitchordErrorResponse(val error: String = "")
  *  - `GET {base}/search?q=` → `{tracks:[{id:"td:<n>"|"dz:<n>", title, artist, album, duration(s),
  *    artwork, audioQuality, isrc, explicit}]}`.
  *  - `GET {base}/stream/td:<n>?client=media3` → `{url, codec, container, manifest:"dash"|"none",
- *    bitDepth, sampleRate, bitrate, expiresAt}`, or 404 when the track has no FLAC:
+ *    bitDepth, sampleRate, bitrate, expiresAt, replayGain, peakAmplitude}`, or 404 when the track has no FLAC:
  *    `{error:"lossless_unavailable"}` is definitive, `{error:"not_available"}` may be transient.
  *    `client=media3` pins the server's DASH-vs-progressive sniffing to "native DASH client".
  *    `aac=1` allows Tidal's AAC 320 when there is no FLAC; `aac=only&hires=0` asks for AAC whatever
@@ -168,6 +182,7 @@ class LegacyRelayWire @Inject constructor(
                             sampleRate = s.sampleRate,
                             bitrateKbps = s.bitrate,
                             expiresAtSec = s.expiresAt,
+                            level = s.level,
                         ),
                     )
                 }

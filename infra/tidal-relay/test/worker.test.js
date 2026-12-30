@@ -1193,6 +1193,79 @@ test("v2 answers ?aac=1 with FLAC when it has it; ?web=1 gets the signed edge DA
   assert.equal(g.dbWrites.filter(({ sql }) => sql.includes("tidal_dash_manifests")).length, 0);
 });
 
+// ---- how loud Tidal says a track is: replayGain and peakAmplitude ----
+
+/** [response]'s JSON with [extra] beside its own fields: a v1 playbackinfo that states the track's loudness. */
+const withLevel = async (response, extra) => new Response(JSON.stringify({ ...(await response.json()), ...extra }), { status: 200 });
+const level = (b) => ({ replayGain: b.replayGain, peakAmplitude: b.peakAmplitude });
+
+test("Tidal's loudness numbers are passed on: v2's trackAudioNormalizationData and v1's trackReplayGain, FLAC and AAC, no extra call", async () => {
+  const v1Level = { trackReplayGain: -8.91, trackPeakAmplitude: 0.970377, albumReplayGain: -7.5, albumPeakAmplitude: 1 };
+  const v2Level = { trackAudioNormalizationData: { replayGain: -10.1, peakAmplitude: 0.901468 }, albumAudioNormalizationData: { replayGain: -10.81, peakAmplitude: 0.901572 } };
+  const cases = [
+    ["v2 DASH FLAC", "/stream/td:1", () => v2Answer({ attributes: v2Level }), undefined, { replayGain: -10.1, peakAmplitude: 0.901468 }],
+    ["v2 DASH FLAC under ?aac=1", "/stream/td:2?aac=1", () => v2Answer({ attributes: v2Level }), undefined, { replayGain: -10.1, peakAmplitude: 0.901468 }],
+    ["v1 DASH", "/stream/td:3", () => v2Answer({ formats: ["HEAACV1"] }), () => withLevel(playbackInfo("HI_RES_LOSSLESS", "application/dash+xml", MPD), v1Level), { replayGain: -8.91, peakAmplitude: 0.970377 }],
+    ["v1 progressive FLAC", "/stream/td:4", () => v2Answer({ formats: ["HEAACV1"] }), () => withLevel(playbackInfo("LOSSLESS", "application/vnd.tidal.bts", FLAC_BTS), v1Level), { replayGain: -8.91, peakAmplitude: 0.970377 }],
+    ["v1 AAC", "/stream/td:5?aac=1", () => v2Answer({ formats: ["HEAACV1"] }), () => withLevel(playbackInfo("HIGH", "application/vnd.tidal.bts", AAC_BTS), v1Level), { replayGain: -8.91, peakAmplitude: 0.970377 }],
+    ["AAC only", "/stream/td:6?aac=only&hires=0", undefined, () => withLevel(playbackInfo("HIGH", "application/vnd.tidal.bts", AAC_BTS), v1Level), { replayGain: -8.91, peakAmplitude: 0.970377 }],
+  ];
+  for (const [name, path, v2, v1, want] of cases) {
+    const f = v2Fixture({ tidalResponse: tidalV2(v2, v1) });
+    await withFetch(null, f.fetchTidal, async () => {
+      const first = await (await worker.fetch(authorizedRequest(path), f.env)).json();
+      assert.deepEqual(level(first), want, name);
+      const calls = f.calls.length;
+      assert.equal(calls, (v2 ? 1 : 0) + (v1 ? 1 : 0), `${name}: the calls it always made`);
+      if (!name.includes("DASH")) return; // these links' expiry is unreadable here, so they aren't kept
+      const kept = await (await worker.fetch(authorizedRequest(path), f.env)).json();
+      assert.deepEqual(level(kept), want, `${name}: from the cache too`);
+      assert.equal(f.calls.length, calls, `${name}: a kept answer costs nothing`);
+    });
+  }
+});
+
+test("numbers no recording has, or none at all, leave the answer exactly as it was", async () => {
+  const plain = async (attributes) => {
+    const f = v2Fixture({ tidalResponse: tidalV2(() => v2Answer({ attributes })) });
+    return withFetch(null, f.fetchTidal, async () => (await worker.fetch(authorizedRequest("/stream/td:9"), f.env)).json());
+  };
+  const keys = ["bitDepth", "bitrate", "codec", "container", "manifest", "sampleRate", "url"];
+  const track = (replayGain, peakAmplitude) => ({ trackAudioNormalizationData: { replayGain, peakAmplitude } });
+  for (const attributes of [{}, { trackAudioNormalizationData: null }, { trackAudioNormalizationData: "x" }, track(undefined, 1), track("-9", 1), track(null, null), track(900, 1), track(0, 0), track(0, undefined)]) {
+    assert.deepEqual(Object.keys(await plain(attributes)).sort(), keys, JSON.stringify(attributes));
+  }
+  // A gain without a peak that can be right is still a gain; a track that needs none (0 with a peak) says so.
+  for (const peak of [undefined, 0, -1, "1", 40]) assert.deepEqual(level(await plain(track(-9.5, peak))), { replayGain: -9.5, peakAmplitude: undefined }, String(peak));
+  assert.deepEqual(level(await plain(track(0, 0.5))), { replayGain: 0, peakAmplitude: 0.5 });
+  assert.deepEqual(level(await plain(track(-9.5, 1.12))), { replayGain: -9.5, peakAmplitude: 1.12 }, "a lossy copy can go over full scale");
+});
+
+test("the web player's lanes stay as they were: no loudness on ?web=1 or ?web=mse", async () => {
+  const attributes = { trackAudioNormalizationData: { replayGain: -10.1, peakAmplitude: 0.9 } };
+  const g = v2Fixture({ tidalResponse: tidalV2(() => v2Answer({ attributes })) });
+  Object.assign(g.env, EDGE);
+  await withFetch(null, g.fetchTidal, async () => {
+    const b = await (await worker.fetch(authorizedRequest("/stream/td:2?web=1"), g.env)).json();
+    assert.equal(b.edge, true);
+    assert.deepEqual(level(b), level({}));
+  });
+});
+
+test("the tidal_stream log line names the gain when Tidal gives one", async () => {
+  const lines = [];
+  const original = console.log;
+  console.log = (s) => lines.push(String(s));
+  try {
+    for (const attributes of [{ trackAudioNormalizationData: { replayGain: -10.1, peakAmplitude: 0.9 } }, {}]) {
+      const f = v2Fixture({ tidalResponse: tidalV2(() => v2Answer({ attributes })) });
+      await withFetch(null, f.fetchTidal, async () => { await worker.fetch(authorizedRequest("/stream/td:11"), f.env); });
+    }
+  } finally { console.log = original; }
+  const said = lines.filter((l) => l.startsWith("tidal_stream ")).map((l) => JSON.parse(l.slice("tidal_stream ".length)));
+  assert.deepEqual(said.map((l) => l.gain), [-10.1, undefined]);
+});
+
 test("v2 refusals fall back to v1 on the same seat: two calls, bumpSeat counts the second; v1's answer per mode", async () => {
   const t = Math.floor(Date.now() / 1000);
   const cases = [
