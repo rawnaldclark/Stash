@@ -30,7 +30,7 @@ import java.io.IOException
 @RunWith(RobolectricTestRunner::class)
 class LazyResolvingDataSourceTest {
 
-    private val resolver: StreamSourceRegistry = mockk()
+    private val resolver: StreamSourceRegistry = mockk { every { searchRefusedFor(any()) } returns false }
     /** Every link may be played unless a test says its add-on left ([StreamUrlCache.isServable]). */
     private val urlCache: StreamUrlCache = mockk(relaxUnitFun = true) { every { isServable(any()) } returns true }
     private val trackDao: TrackDao = mockk()
@@ -200,6 +200,46 @@ class LazyResolvingDataSourceTest {
         coEvery { resolver.resolve(any(), any(), any()) } coAnswers { delay(60_000); null }
 
         assertThrows(IOException::class.java) { source(deadlineMs = 200L).open(placeholderSpec(42L)) }
+    }
+
+    @Test
+    fun `a song nothing has while YouTube refuses searches is final, any other miss is tried again`() {
+        fun retried(e: IOException) = androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy().getRetryDelayMsFor(
+            androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo(
+                androidx.media3.exoplayer.source.LoadEventInfo(1, placeholderSpec(42L), 0),
+                androidx.media3.exoplayer.source.MediaLoadData(androidx.media3.common.C.DATA_TYPE_MEDIA),
+                e, 1,
+            ),
+        ) != androidx.media3.common.C.TIME_UNSET
+        every { urlCache.get(42L) } returns null
+        coEvery { trackDao.getById(42L) } returns TrackEntity(id = 42L, title = "t", artist = "a")
+        coEvery { resolver.resolve(any(), any(), any()) } returns null
+
+        val miss = assertThrows(IOException::class.java) { source().open(placeholderSpec(42L)) }
+        assertThat(YouTubeSearchRefusedException.isIn(miss)).isFalse()
+        assertThat(retried(miss)).isTrue()
+
+        every { resolver.searchRefusedFor(42L) } returns true
+        val refused = assertThrows(YouTubeSearchRefusedException::class.java) { source().open(placeholderSpec(42L)) }
+        assertThat(retried(refused)).isFalse()
+        assertThat(YouTubeSearchRefusedException.isIn(androidx.media3.common.PlaybackException("Source error", refused, 2000))).isTrue()
+        assertThat(YouTubeSearchRefusedException.isIn(IOException(refused.message))).isTrue()
+        assertThat(YouTubeSearchRefusedException.isIn(null)).isFalse()
+    }
+
+    @Test
+    fun `an extension's kept song that can't be opened ends the same way when nothing else has it`() {
+        every { urlCache.get(5L) } returns stream(keptLink, "addon:mornye.amazon")
+        coEvery { trackDao.getById(5L) } returns TrackEntity(id = 5L, title = "t", artist = "a")
+        coEvery { resolver.resolve(any(), any(), any()) } returns null
+        every { resolver.searchRefusedFor(5L) } returns true
+        val lost = MornyeSongLostException(com.stash.core.mornye.MornyeTrouble.Failed("Verification required"))
+
+        assertThrows(YouTubeSearchRefusedException::class.java) {
+            LazyResolvingDataSource(
+                resolver, urlCache, trackDao, { httpSource }, { jioSaavnSource }, addonDelegate = { lostSongs(lost) },
+            ).open(placeholderSpec(5L))
+        }
     }
 
     @Test
