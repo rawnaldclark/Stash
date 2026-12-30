@@ -1986,4 +1986,6 @@
     <string name="settings_addons_page_extension_settings">Ajustes de la extensión</string>
     <string name="settings_addons_page_extension_ran">Se ejecuta en este dispositivo y se comunica con los sitios que indique. Stash no registra ni guarda lo que envía.</string>
     <string name="settings_mornye_title">Extensiones de Mornye</string>
+    <string name="account_password_good">Listo</string>
+    <string name="account_problem_has_account">Los de este dispositivo ya pertenecen a una cuenta de Stash. Inicia sesión en ella.</string>
 </resources>
