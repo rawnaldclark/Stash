@@ -32,6 +32,18 @@ class SongStreamsTest {
         assertThat(streams.current.serial).isEqualTo(2)
     }
 
+    @Test fun `each song keeps its number, also where the recording played for it goes by another name`() {
+        streams.onStreamRead(1_000, "1", fresh = true, songId = 1)
+        streams.onStreamRead(181_000, "pin:yt:abc", fresh = false, songId = 2)
+        streams.onOutputStream(1_000)
+        assertThat(streams.current.songId).isEqualTo(1)
+        streams.onOutputStream(181_000)
+        assertThat(streams.current.songId).isEqualTo(2)
+        streams.onStreamRead(362_000, null, fresh = false) // the player couldn't say
+        streams.onOutputStream(362_000)
+        assertThat(streams.current.songId).isNull()
+    }
+
     @Test fun `a skip is not a join - the sink was emptied`() {
         streams.onStreamRead(1_000, "1", fresh = true)
         streams.onOutputStream(1_000)

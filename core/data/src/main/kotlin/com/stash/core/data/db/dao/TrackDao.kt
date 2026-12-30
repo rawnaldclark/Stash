@@ -1051,6 +1051,14 @@ interface TrackDao {
         return aliases.mapNotNull { alias -> rows[alias.trackId]?.let { alias.value.toLong() to it } }.toMap()
     }
 
+    /** The merged-away ids of [kind] that now stand for one of [trackIds]: [aliasRowsRaw] the other way round. */
+    @Query("SELECT * FROM track_aliases WHERE kind = :kind AND track_id IN (:trackIds)")
+    suspend fun aliasRowsOf(kind: String, trackIds: List<Long>): List<TrackAliasEntity>
+
+    /** How many rows merges have taken away, said again after each merge: for what is kept outside the database by row id. */
+    @Query("SELECT COUNT(*) FROM track_aliases WHERE kind = 'track_id'")
+    fun mergedAwayCount(): Flow<Int>
+
     @Query("SELECT * FROM tracks WHERE soundcloud_id = :soundCloudId LIMIT 1")
     suspend fun findBySoundCloudId(soundCloudId: String): TrackEntity?
 

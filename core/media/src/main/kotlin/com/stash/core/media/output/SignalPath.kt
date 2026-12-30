@@ -142,6 +142,7 @@ object SignalPathExplainer {
      * @param tuningHz the reference playback is retuned to, or null at standard (440 Hz).
      * @param untouched on Stash's own USB driver: it changes no sample either, the DAC does the volume.
      * @param boosted the volume boost is up.
+     * @param songVolume the song plays at a volume of its own.
      */
     fun explain(
         source: SourceFormat?,
@@ -150,6 +151,7 @@ object SignalPathExplainer {
         tuningHz: Float? = null,
         untouched: Boolean = false,
         boosted: Boolean = false,
+        songVolume: Boolean = false,
     ): SignalVerdict? {
         if (output == null) return null
         val stages = ArrayList<SignalStage>(5)
@@ -170,7 +172,8 @@ object SignalPathExplainer {
         val eqInPath = dspActive && !bitPerfect
         val retuned = tuningHz != null && TuningMath.isRetuned(tuningHz) && !bitPerfect
         val boostInPath = boosted && !bitPerfect
-        val dspInPath = eqInPath || retuned || boostInPath
+        val ownVolume = songVolume && !bitPerfect
+        val dspInPath = eqInPath || retuned || boostInPath || ownVolume
         val float = SampleFormat.FLOAT.label
         stages += SignalStage(
             title = "Stash",
@@ -179,6 +182,7 @@ object SignalPathExplainer {
                 dspInPath -> listOfNotNull(
                     if (retuned) retunedTo(tuningHz!!) else null,
                     if (eqInPath) "EQ / normalization" else null,
+                    if (ownVolume) "Volume for this song" else null,
                     if (boostInPath) "Volume boost" else null,
                 ).joinToString(" · ") + " in $float (no truncation)"
                 else -> "Untouched · decoded to ${output.decodedFormat.label}"
@@ -248,11 +252,12 @@ object SignalPathExplainer {
             SignalQuality.BIT_PERFECT -> "Bit-perfect"
             SignalQuality.LOSSLESS -> if (hiRes) "Hi-Res, not resampled" else "Lossless, not resampled"
             SignalQuality.ENHANCED -> when {
-                retuned && !eqInPath && !boostInPath -> "Lossless + retuned to A = ${TuningMath.number(tuningHz!!)} Hz"
+                retuned && !eqInPath && !boostInPath && !ownVolume -> "Lossless + retuned to A = ${TuningMath.number(tuningHz!!)} Hz"
                 else -> listOfNotNull(
                     "Lossless",
                     if (retuned) "retuned" else null,
                     if (eqInPath) "your EQ" else null,
+                    if (ownVolume) "song volume" else null,
                     if (boostInPath) "volume boost" else null,
                 ).joinToString(" + ")
             }

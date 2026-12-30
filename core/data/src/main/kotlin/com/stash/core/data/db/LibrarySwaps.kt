@@ -14,7 +14,7 @@ import java.util.WeakHashMap
  *  - It keeps the count it was written under, and trusts nothing written under another: `:data:download`'s Send to computer
  *    memory of the songs the computer has, the Stash account's record of which playlist here is which of the account's, and the
  *    preferences files behind a [LibraryBoundStore] (the likes on their way to Spotify, YouTube Music and Last.fm, what was
- *    playing last, and when the covers were last looked for).
+ *    playing last, when the covers were last looked for, and the volumes given to single songs).
  *  - Each library has its own, under a name of its own ([nameFor]): the pages of the playlists made for the listener, the
  *    playlist deletes under way, the playlists left out of Send to browser, the playlists the record's mixes were saved to, and
  *    the tuning notes.

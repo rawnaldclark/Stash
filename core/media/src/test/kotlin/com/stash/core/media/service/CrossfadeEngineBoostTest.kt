@@ -55,6 +55,15 @@ class CrossfadeEngineBoostTest {
         return outgoing to incoming
     }
 
+    @Test fun `it says which two songs a fade plays`() = runTest {
+        val playing = MediaItem.Builder().setMediaId("playing").build()
+        every { master.currentMediaItem } returns playing
+        val engine = CrossfadeEngine(context, ArrayDeque(listOf(master, spare))::removeFirst, backgroundScope)
+        assertThat(engine.fadingItems()).isEmpty()
+        engine.initialize()
+        assertThat(engine.fadingItems()).containsExactly(playing, nextItem)
+    }
+
     @Test fun `without a boost the fade is equal power`() {
         val (out, inc) = halfWay(boosted = false)
         assertThat(out * out + inc * inc).isWithin(1e-3f).of(1f)

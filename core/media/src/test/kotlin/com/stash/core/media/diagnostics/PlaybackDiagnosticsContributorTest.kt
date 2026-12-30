@@ -18,10 +18,12 @@ import com.stash.core.media.equalizer.EqStore
 import com.stash.core.media.equalizer.LoudnessState
 import com.stash.core.media.equalizer.LoudnessStore
 import com.stash.core.media.equalizer.Look
+import com.stash.core.media.equalizer.SongVolumes
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import java.io.IOException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -54,12 +56,14 @@ class PlaybackDiagnosticsContributorTest {
     private val eqStore: EqStore = mockk { coEvery { read() } returns EqState(on = true, look = "bass") }
     private val loudnessStore: LoudnessStore = mockk { coEvery { read() } returns LoudnessState(enabled = false, boostDb = 6f) }
 
+    private val songVolumes: SongVolumes = mockk { every { playing } returns MutableStateFlow(-3f) }
+
     private val hiRes: com.stash.core.media.output.HiResOutputController = mockk {
         every { diagnostics() } returns "Hi-Res output:          Standard"
     }
 
     private fun contributor() =
-        PlaybackDiagnosticsContributor(context, crossfade, autoplayOn, eqStore, loudnessStore, log) { hiRes }
+        PlaybackDiagnosticsContributor(context, crossfade, autoplayOn, eqStore, loudnessStore, log, songVolumes) { hiRes }
 
     @Test fun `reports the audio settings in plain words, and says when nothing has been played yet`() = runTest {
         val s = contributor().section()
@@ -67,6 +71,7 @@ class PlaybackDiagnosticsContributorTest {
         assertThat(s).contains("Equalizer:              on · Bass")
         assertThat(s).contains("Loudness normalization: off")
         assertThat(s).contains("Volume boost:           +6 dB")
+        assertThat(s).contains("This song's volume:     -3 dB")
         assertThat(s).contains("Autoplay radio:         on")
         assertThat(s).contains("Hi-Res output:          Standard")
         assertThat(s).contains("Recent resolves: none this app run")
