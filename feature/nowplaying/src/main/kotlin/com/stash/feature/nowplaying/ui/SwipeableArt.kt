@@ -1,7 +1,6 @@
 package com.stash.feature.nowplaying.ui
 
 import android.os.SystemClock
-import androidx.compose.ui.res.stringResource
 import com.stash.feature.nowplaying.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition

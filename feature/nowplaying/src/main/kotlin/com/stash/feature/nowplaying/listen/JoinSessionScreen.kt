@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -50,17 +51,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.ui.components.personColor
+import com.stash.feature.nowplaying.R
 
 /** Where an invite link lands: who's hosting, what's playing, your name, and one big Join (spec §5–§6). */
 @Composable
@@ -99,6 +101,10 @@ fun JoinSessionScreen(onBack: () -> Unit, onJoined: () -> Unit, viewModel: JoinS
                     action = stringResource(R.string.room_close),
                     onAction = onBack,
                 )
+                JoinSessionViewModel.UiState.NoSuchCode -> Problem(
+                    Icons.Default.SearchOff, stringResource(R.string.join_no_such_code), stringResource(R.string.join_no_such_code_body),
+                    action = stringResource(R.string.room_close), onAction = onBack,
+                )
                 JoinSessionViewModel.UiState.RateLimited -> Problem(
                     Icons.Default.HourglassTop,
                     stringResource(R.string.listen_session_rate_limited_title),
@@ -135,7 +141,14 @@ private fun Ready(
             Modifier.size(84.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).border(3.dp, HOST_RING, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Text(initials(s.hostName), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 32.sp)
+            Text(
+                initials(s.hostName),
+                color = MaterialTheme.colorScheme.onPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 32.dp.asLetters(),
+                lineHeight = 38.dp.asLetters(),
+                maxLines = 1,
+            )
         }
         Spacer(Modifier.height(20.dp))
         Text(

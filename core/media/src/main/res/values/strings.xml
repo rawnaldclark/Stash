@@ -24,7 +24,7 @@
     <string name="radio_failed_no_station">Couldn\'t find similar songs for this.</string>
     <string name="radio_failed_download_mode">Radio streams. Switch to Online to start one.</string>
 
-    <!-- Listen Together (spec 2026-11-04, guests add songs): toasts after a Play next or Add to queue in a session. -->
+    <!-- A private session (spec 2026-11-04, guests add songs): toasts after a Play next or Add to queue in a session. -->
     <string name="lt_added_next">Playing next in the session</string>
     <string name="lt_added_queue">Added to the session queue</string>
     <!-- A guest's adds go to the host for approval. %1$s: the host's name. -->
@@ -60,8 +60,8 @@
     <!-- The host removed this phone from the session (ended "booted", or closes 4403 on a try to come back). -->
     <string name="session_removed">You were removed from this session</string>
 
-    <!-- Go live, tapped in a private Listen Together room. -->
-    <string name="session_end_private_first">End Listen Together first</string>
+    <!-- Go live, tapped in a private session. -->
+    <string name="session_end_private_first">End your private session first</string>
     <!-- Go live, tapped while listening in someone's session. -->
     <string name="session_leave_first">Leave this session first</string>
     <!-- Go live didn't open the session: the server has Sessions switched off. -->

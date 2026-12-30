@@ -22,7 +22,7 @@ On your phone, encrypted. Each one is only ever sent back to the service it belo
 
 ## Can you see what I listen to?
 
-Not by default. Some parts of Stash need a server of ours for a moment, such as shared links, Listen Together, your mixes and finding some of the songs. Those see what they need to do the job, and the privacy page says how long it's kept. With a [Stash account](/wiki/stash-account), your library is encrypted before it leaves your device, and you decide whether to share your plays.
+Not by default. Some parts of Stash need a server of ours for a moment, such as shared links, private sessions, your mixes and finding some of the songs. Those see what they need to do the job, and the privacy page says how long it's kept. With a [Stash account](/wiki/stash-account), your library is encrypted before it leaves your device, and you decide whether to share your plays.
 
 ## Is the app safe to install?
 

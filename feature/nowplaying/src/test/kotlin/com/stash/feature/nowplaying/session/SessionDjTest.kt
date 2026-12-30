@@ -12,6 +12,7 @@ import com.stash.core.media.listen.SessionRole
 import com.stash.core.model.Track
 import com.stash.core.model.listen.RoomMember
 import com.stash.core.model.listen.RoomRequest
+import com.stash.core.model.listen.RoomSuggestion
 import com.stash.core.model.listen.SessionInfo
 import com.stash.core.model.share.SharedTrack
 import io.mockk.coEvery
@@ -116,6 +117,53 @@ class SessionDjTest {
         val full = room(SessionRole.HOST, session = SessionInfo("s", cohosts = listOf("c1", "c2", "c3")))
         assertThat(memberActions(full, "b")).isEqualTo(MemberActions(canCohost = false, isCohost = false, canBoot = true))
         assertThat(memberActions(full, "c2")).isEqualTo(MemberActions(canCohost = true, isCohost = true, canBoot = true))
+    }
+
+    // ── a private session's: suggestions, songs that go straight in, handing over ──
+
+    private fun friends(host: Boolean, guestsAdd: Boolean = false, queue: List<SharedTrack> = emptyList(), suggestions: List<RoomSuggestion> = emptyList()) =
+        room(queue = queue, names = mapOf("gone" to "Sam")).copy(
+            session = null, role = null, isHost = host, hostId = if (host) "me" else "h", suggestions = suggestions, guestsAdd = guestsAdd,
+        )
+
+    @Test fun `a guest's suggestions wait for the host and can't be taken back, unlike their songs in Up next`() {
+        val r = friends(
+            host = false,
+            queue = listOf(nights.copy(addedBy = "me"), xtal.copy(addedBy = "h")),
+            suggestions = listOf(RoomSuggestion("s1", "me", ivy), RoomSuggestion("s2", "b", xtal)),
+        )
+        assertThat(myRequests(r)).containsExactly(
+            MyRequest(nights.copy(addedBy = "me"), accepted = true, queueIndex = 0),
+            MyRequest(ivy, accepted = false, id = "s1", canTakeBack = false),
+        ).inOrder()
+        assertThat(myWaiting(r)).isEqualTo(1)
+    }
+
+    @Test fun `asking stops at three waiting, or at twenty songs in Up next when they go straight in`() {
+        val three = (1..3).map { RoomSuggestion("s$it", "me", ivy) }
+        assertThat(askFull(friends(host = false, suggestions = three.take(2)))).isFalse()
+        assertThat(askFull(friends(host = false, suggestions = three))).isTrue()
+        val mine = List(MAX_ADDED) { ivy.copy(addedBy = "me") }
+        assertThat(askFull(friends(host = false, guestsAdd = true, queue = mine))).isTrue()
+        assertThat(askFull(friends(host = false, guestsAdd = true, queue = mine.drop(1)))).isFalse()
+        // A public session's rule is the three waiting, however many are in Up next.
+        assertThat(askFull(room(queue = mine))).isFalse()
+        assertThat(askFull(room(requests = (1..3).map { RoomRequest("r$it", "me", ivy) }))).isTrue()
+    }
+
+    @Test fun `the host alone answers suggestions, each with who it's from`() {
+        val r = friends(host = true, suggestions = listOf(RoomSuggestion("s1", "b", nights), RoomSuggestion("s2", "gone", ivy), RoomSuggestion("s3", "x", xtal)))
+        assertThat(waitingRequests(r)).containsExactly(
+            WaitingRequest("s1", nights, "Ben"), WaitingRequest("s2", ivy, "Sam"), WaitingRequest("s3", xtal, null),
+        ).inOrder()
+        assertThat(answersRequests(r)).isTrue()
+        assertThat(answersRequests(friends(host = false))).isFalse()
+    }
+
+    @Test fun `a private session's host can hand it to someone, and has neither co-hosts nor Boot`() {
+        assertThat(memberActions(friends(host = true), "b")).isEqualTo(MemberActions(canCohost = false, isCohost = false, canBoot = false, canHost = true))
+        assertThat(memberActions(friends(host = true), "me")).isNull()
+        assertThat(memberActions(friends(host = false), "b")).isNull()
     }
 
     // ── the view model ──────────────────────────────────────────────────
