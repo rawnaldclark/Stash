@@ -22,7 +22,7 @@ import com.stash.core.data.link.MusicLinks
 import com.stash.feature.library.R
 
 /**
- * "Add from a link": a field for a Spotify or YouTube link, filled in already when the clipboard holds one. [onOpen] gets the
+ * "Add from a link": a field for a music link ([MusicLinks]), filled in already when the clipboard holds one. [onOpen] gets the
  * link found in what was typed or pasted.
  */
 @Composable

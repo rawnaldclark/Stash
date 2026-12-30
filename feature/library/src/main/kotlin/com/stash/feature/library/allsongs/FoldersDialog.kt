@@ -3,7 +3,10 @@ package com.stash.feature.library.allsongs
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
@@ -11,12 +14,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stash.core.data.db.entity.ScanFolderEntity
@@ -30,6 +35,8 @@ internal fun FoldersDialog(
     onAddFolder: () -> Unit,
     onRemoveFolder: (ScanFolderEntity) -> Unit,
     onRescan: () -> Unit,
+    playFirst: Boolean,
+    onPlayFirstChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -56,6 +63,24 @@ internal fun FoldersDialog(
                 }
                 if (folders.isNotEmpty()) {
                     TextButton(onClick = onRescan, enabled = !scanning) { Text(stringResource(R.string.allsongs_rescan_now)) }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(value = playFirst, role = Role.Switch, onValueChange = onPlayFirstChange)
+                            .padding(vertical = 8.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.allsongs_play_first), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                stringResource(R.string.allsongs_play_first_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = playFirst, onCheckedChange = null)
+                    }
                 }
             }
         },

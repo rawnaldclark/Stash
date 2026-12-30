@@ -141,7 +141,7 @@
 
     <!-- Paste Link Dialog -->
     <string name="paste_link_title">Add from a link</string>
-    <string name="paste_link_body">A Spotify, YouTube, SoundCloud or ListenBrainz link.</string>
+    <string name="paste_link_body">A Spotify, YouTube, Deezer, SoundCloud or ListenBrainz link.</string>
     <string name="paste_link_placeholder">Paste a link</string>
     <string name="paste_link_invalid">That isn\'t a supported music link</string>
 
@@ -292,6 +292,9 @@
     <string name="allsongs_folders_dialog_empty">No folders yet. Songs in the folders you add (and their subfolders) show up here.</string>
     <string name="allsongs_cd_remove_folder">Remove %s</string>
     <string name="allsongs_rescan_now">Rescan now</string>
+    <!-- A switch under the folders: a playlist's song plays from the listener's own file when there is one. -->
+    <string name="allsongs_play_first">Play these first</string>
+    <string name="allsongs_play_first_body">A playlist\'s song plays from your file when you have it, so it isn\'t streamed or downloaded.</string>
     <string name="allsongs_add_folder">Add folder</string>
     <string name="allsongs_done">Done</string>
     <string name="allsongs_action_play_next">Play next</string>
