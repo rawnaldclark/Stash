@@ -103,3 +103,17 @@ internal fun groupTracksByGenre(tracks: List<Track>, index: ArtistGenreIndex): L
             .thenBy { it.key },
     )
 }
+
+/**
+ * The artists of [tracks] (by key) that nobody has asked Last.fm about yet, as far as [index] knows: the
+ * ones songs show and, where the listener typed another, the ones they came with.
+ */
+internal fun artistsNotAskedAbout(tracks: List<Track>, index: ArtistGenreIndex): Set<String> {
+    val credits = HashSet<String>()
+    for (track in tracks) {
+        credits += track.artist
+        credits += FirstNames.asItCame(track).artist
+    }
+    return credits.filter { index.genresFor(it) == null && !index.isUntaggable(it) }
+        .mapNotNullTo(HashSet<String>()) { credit -> ArtistGenreKey.of(credit).lowercase().ifEmpty { null } }
+}
