@@ -5,4 +5,5 @@
     <string name="mood_load_failed">Impossibile avviare la diretta. Verifica la connessione e riprova.</string>
     <string name="mood_retry">Prova di nuovo</string>
     <string name="search_section_songs">Brano</string>
+    <string name="search_section_artists">Artista</string>
 </resources>
