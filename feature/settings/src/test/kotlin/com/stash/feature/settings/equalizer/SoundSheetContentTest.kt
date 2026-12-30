@@ -295,6 +295,8 @@ class SoundSheetContentTest {
             "casting" to bass.copy(castingTo = "Living room TV"),
             "a boost up" to SoundUiState(boostDb = 10f),
             "a browser plays" to SoundUiState(boostDb = 10f, boostOut = BoostOut.Elsewhere("Chrome on Windows")),
+            "a song turned down" to SoundUiState(boostDb = 10f, song = lanterns.copy(db = -10f)),
+            "a song while a browser plays" to SoundUiState(song = lanterns.copy(db = 10f), boostOut = BoostOut.Elsewhere("Chrome on Windows")),
         )
         showSized()
         for (w in listOf(320, 360, 411)) for (size in listOf(1.15f, 1.3f, 1.5f, 1.8f, 2f)) for ((name, state) in states) {
