@@ -1,5 +1,6 @@
 package com.stash.feature.library.record
 
+import android.content.res.Resources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +44,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -60,25 +63,26 @@ import coil3.compose.AsyncImage
 import com.stash.core.data.recs.ArtistKey
 import com.stash.core.ui.components.StashModalBottomSheet
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.feature.library.R
 
 /** An artist as these screens list them: the name, and a picture when there is one. */
 internal data class ArtistRow(val name: String, val image: String?)
 
 /**
  * "Leave out": the listener's artists with a tick each, and any other name as it is typed. A tick counts at once; there is nothing
- * to confirm.
+ * to confirm. [says]: what leaving someone out does here.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LeaveOutSheet(artists: List<ArtistRow>, out: List<String>, what: String, onToggle: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun LeaveOutSheet(artists: List<ArtistRow>, out: List<String>, says: String, onToggle: (String) -> Unit, onDismiss: () -> Unit) {
     StashModalBottomSheet(
         onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Sheet, properties = sheetBarsFollow(Sheet),
-    ) { LeaveOutList(artists, out, what, onToggle, onDismiss) }
+    ) { LeaveOutList(artists, out, says, onToggle, onDismiss) }
 }
 
 @Composable
-internal fun LeaveOutList(artists: List<ArtistRow>, out: List<String>, what: String, onToggle: (String) -> Unit, onDone: () -> Unit) {
+internal fun LeaveOutList(artists: List<ArtistRow>, out: List<String>, says: String, onToggle: (String) -> Unit, onDone: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val keys = remember(out) { out.mapTo(HashSet()) { ArtistKey.of(it) } }
     // The ones left out lead, as they stood when the sheet opened, so a tick never moves a row away from the finger.
@@ -87,17 +91,17 @@ internal fun LeaveOutList(artists: List<ArtistRow>, out: List<String>, what: Str
     val typed = query.trim()
     val rows = if (typed.isEmpty()) all else all.filter { it.name.contains(typed, ignoreCase = true) }
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).imePadding().navigationBarsPadding()) {
-        Text("Leave out", style = question(26), color = Paper, modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() })
-        Text("Their songs never come into $what.", style = small(), color = Soft, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp))
-        SearchBox(query, { query = it.take(80) }, "Any artist", Modifier.padding(horizontal = 16.dp))
+        Text(stringResource(R.string.record_leave_out), style = question(26), color = Paper, modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() })
+        Text(says, style = small(), color = Soft, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp))
+        SearchBox(query, { query = it.take(80) }, stringResource(R.string.record_any_artist), Modifier.padding(horizontal = 16.dp))
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
             if (typed.length >= 2 && all.none { ArtistKey.of(it.name) == ArtistKey.of(typed) }) {
-                item(key = "typed") { TickRow(typed, "Not in your Stash", null, on = ArtistKey.of(typed) in keys) { onToggle(typed) } }
+                item(key = "typed") { TickRow(typed, stringResource(R.string.record_not_in_stash), null, on = ArtistKey.of(typed) in keys) { onToggle(typed) } }
             }
             items(rows.take(200), key = { ArtistKey.of(it.name) }) { a -> TickRow(a.name, "", a.image, on = ArtistKey.of(a.name) in keys) { onToggle(a.name) } }
         }
         Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp)) {
-            Cta(if (out.isEmpty()) "Done" else if (out.size == 1) "Done, 1 left out" else "Done, ${out.size} left out", onClick = onDone)
+            Cta(if (out.isEmpty()) stringResource(R.string.mix_builder_done) else pluralStringResource(R.plurals.record_leave_out_done, out.size, out.size), onClick = onDone)
         }
     }
 }
@@ -153,8 +157,8 @@ internal fun Portrait(name: String, image: String?, size: Dp, modifier: Modifier
 }
 
 /** What a "leave out" chip says: whose songs stay out, or that there is a way to. */
-internal fun leaveOutLabel(out: List<String>): String = when (out.size) {
-    0 -> "Leave out +"
-    1 -> "Without ${out[0]}"
-    else -> "Without ${out[0]} +${out.size - 1}"
+internal fun leaveOutLabel(out: List<String>, resources: Resources): String = when (out.size) {
+    0 -> resources.getString(R.string.record_leave_out_add)
+    1 -> resources.getString(R.string.record_without, out[0])
+    else -> resources.getString(R.string.record_without_more, out[0], out.size - 1)
 }

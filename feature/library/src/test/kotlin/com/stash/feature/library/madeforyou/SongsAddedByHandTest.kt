@@ -43,6 +43,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
@@ -51,7 +52,7 @@ import org.robolectric.annotation.Config
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [33])
+@Config(sdk = [33])
 class SongsAddedByHandTest {
 
     @get:Rule val tmp = TemporaryFolder()
@@ -106,6 +107,7 @@ class SongsAddedByHandTest {
             }
         }
         BotSession(
+            context = RuntimeEnvironment.getApplication(),
             made = MadeForYou(client, library.trackDao(), library.playlistDao(), mockk(relaxed = true), music),
             // Enough listening to ask for a change; the summary itself is not looked at here.
             summary = ListeningSummary(library.listeningSummaryDao()),

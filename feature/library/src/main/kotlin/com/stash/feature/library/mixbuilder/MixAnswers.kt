@@ -60,6 +60,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -105,13 +107,8 @@ import kotlin.math.roundToInt
 private const val FIRST_YEAR = 1950
 private const val LAST_YEAR = 2029
 
-/** The decade tiles: label and first year. */
-private data class Decade(val label: String, val start: Int)
-
-private val DECADES: List<Decade> = listOf(
-    Decade("60s", 1960), Decade("70s", 1970), Decade("80s", 1980), Decade("90s", 1990),
-    Decade("00s", 2000), Decade("10s", 2010), Decade("20s", 2020),
-)
+/** The decade tiles: the first year of each. */
+private val DECADES: List<Int> = (1960..2020 step 10).toList()
 
 /** Genre: six from the listener's own library, the rest under "All genres". */
 @Composable
@@ -135,7 +132,7 @@ internal fun GenrePane(state: MixBuilderUiState, actions: MixBuilderActions, onA
                     Column {
                         Text(genreLabel(tag), style = answer().copy(lineHeight = 17.sp), color = Paper, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
-                            when (val n = tile?.songs ?: 0) { 0 -> "None of yours"; 1 -> "1 of yours"; else -> "${"%,d".format(n)} of yours" },
+                            tile?.songs?.takeIf { it > 0 }?.let { pluralStringResource(R.plurals.mix_builder_tile_yours, it, it) } ?: stringResource(R.string.mix_builder_tile_none),
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp), color = Soft, maxLines = 2,
                         )
                     }
@@ -147,7 +144,7 @@ internal fun GenrePane(state: MixBuilderUiState, actions: MixBuilderActions, onA
         Modifier.padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onAll).heightIn(min = 48.dp).padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("All genres", style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, letterSpacing = 0.sp), color = Paper)
+        Text(stringResource(R.string.mix_builder_all_genres), style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, letterSpacing = 0.sp), color = Paper)
         Icon(Icons.Filled.ChevronRight, null, tint = Paper, modifier = Modifier.size(20.dp))
     }
 }
@@ -179,15 +176,16 @@ internal fun WhenPane(form: MixRecipeForm, actions: MixBuilderActions, onHold: (
     val lo = (from ?: FIRST_YEAR).coerceIn(FIRST_YEAR, LAST_YEAR)
     val hi = (form.eraEndYear ?: from ?: LAST_YEAR).coerceIn(lo, LAST_YEAR)
     val years = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 24.sp)
-    val word = widestWord(DECADES.map { it.label }, years)
+    val resources = LocalResources.current
+    val word = widestWord(DECADES.map { decade(it, resources) }, years)
     BoxWithConstraints {
         val columns = if (word <= cellWidth(maxWidth, 4) - 18.dp) 4 else 2
-        Grid(columns, items = listOf<Decade?>(null) + DECADES) { decade, modifier ->
-            val on = if (decade == null) from == null else from != null && lo <= decade.start && hi >= decade.start + 9
-            Answer(on = on, onClick = { if (decade == null) actions.setEra(null, null) else actions.tapDecade(decade.start) }, modifier = modifier.heightIn(min = 84.dp)) {
+        Grid(columns, items = listOf<Int?>(null) + DECADES) { start, modifier ->
+            val on = if (start == null) from == null else from != null && lo <= start && hi >= start + 9
+            Answer(on = on, onClick = { if (start == null) actions.setEra(null, null) else actions.tapDecade(start) }, modifier = modifier.heightIn(min = 84.dp)) {
                 Text(
-                    decade?.label ?: "Any time", color = Paper, modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
-                    style = if (decade == null) answer() else years,
+                    start?.let { decade(it, resources) } ?: stringResource(R.string.mix_builder_any_time), color = Paper, modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
+                    style = if (start == null) answer() else years,
                 )
             }
         }
@@ -195,13 +193,13 @@ internal fun WhenPane(form: MixRecipeForm, actions: MixBuilderActions, onHold: (
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             when {
-                from == null -> "A second decade stretches to it"
+                from == null -> stringResource(R.string.mix_builder_when_hint)
                 lo == hi -> "$lo"
-                else -> "$lo to $hi"
+                else -> stringResource(R.string.mix_builder_years_range, "$lo", "$hi")
             },
             style = small(), color = Soft, modifier = Modifier.weight(1f),
         )
-        Chip(if (exact) "Done" else "Exact years", height = 36.dp) { exact = !exact }
+        Chip(stringResource(if (exact) R.string.mix_builder_done else R.string.mix_builder_exact_years), height = 36.dp) { exact = !exact }
     }
     AnimatedVisibility(exact) {
         Column {
@@ -243,7 +241,7 @@ internal fun WhenPane(form: MixRecipeForm, actions: MixBuilderActions, onHold: (
 internal fun SongsPane(state: MixBuilderUiState, actions: MixBuilderActions, onLeaveOut: () -> Unit) {
     val form = state.form
     if (form.classic) {
-        Text("A classic mix doesn't start from songs. Switch Classic off to pick some.", style = small(), color = Soft, modifier = Modifier.padding(vertical = 12.dp))
+        Text(stringResource(R.string.mix_builder_classic_no_songs), style = small(), color = Soft, modifier = Modifier.padding(vertical = 12.dp))
     } else {
         // Picked by the same loose key picking compares, so a song spelled a little differently on another tab or in the results
         // still shows as picked.
@@ -257,7 +255,7 @@ internal fun SongsPane(state: MixBuilderUiState, actions: MixBuilderActions, onL
         when {
             offered == null -> Spacer(Modifier.height(152.dp))
             offered.isEmpty() -> Text(
-                if (searching) stringResource(R.string.mix_seeds_search_none) else "Nothing here yet.",
+                stringResource(if (searching) R.string.mix_seeds_search_none else R.string.mix_builder_nothing_here_yet),
                 style = small(), color = Soft, modifier = Modifier.padding(vertical = 12.dp),
             )
             else -> SeedSongRow(offered, picked, state.seedsFull, onToggle)
@@ -265,13 +263,13 @@ internal fun SongsPane(state: MixBuilderUiState, actions: MixBuilderActions, onL
         PickedSongs(form.seeds, onRemove = actions::removeSeed)
     }
     Segments(
-        labels = SHARES.map { it.first }, picked = SHARES.indices.minBy { abs(SHARES[it].second - form.discoveryRatio) },
+        labels = SHARES.map { stringResource(it.first) }, picked = SHARES.indices.minBy { abs(SHARES[it].second - form.discoveryRatio) },
         onPick = { actions.setDiscoveryRatio(SHARES[it].second) }, modifier = Modifier.padding(top = 16.dp),
     )
     var length by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Chip("${form.targetLength} songs", open = length) { length = !length }
-        Chip(leaveOutLabel(form.leaveOut), Modifier.widthIn(max = 260.dp * textScale().coerceAtLeast(1f)), onClick = onLeaveOut)
+        Chip(pluralStringResource(R.plurals.library_songs_count, form.targetLength, form.targetLength), open = length) { length = !length }
+        Chip(leaveOutLabel(form.leaveOut, LocalResources.current), Modifier.widthIn(max = 260.dp * textScale().coerceAtLeast(1f)), onClick = onLeaveOut)
     }
     AnimatedVisibility(length) { Length(form.targetLength, onFewer = actions::fewer, onMore = actions::more, modifier = Modifier.padding(top = 4.dp)) }
 }
@@ -289,7 +287,7 @@ private fun SeedTabs(open: SeedTab, onTab: (SeedTab) -> Unit) {
                 Modifier.heightIn(min = 48.dp).semantics { selected = on }.clickable(interactionSource = null, indication = null, role = Role.Tab) { onTab(tab) },
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text(tab.label, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = 0.sp), color = if (on) Paper else paper(.55f))
+                Text(stringResource(tab.labelRes), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = 0.sp), color = if (on) Paper else paper(.55f))
                 Box(Modifier.padding(top = 5.dp).width(24.dp).height(2.dp).background(if (on) Paper else Color.Transparent))
             }
         }
@@ -365,8 +363,8 @@ internal fun AllGenresSheet(families: List<GenreCatalog.Family>, picked: Set<Str
     ) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                Text("All genres", style = question(26), color = Paper, modifier = Modifier.semantics { heading() })
-                Text("Pick one or two. A third takes the place of the first.", style = small(), color = Soft, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                Text(stringResource(R.string.mix_builder_all_genres), style = question(26), color = Paper, modifier = Modifier.semantics { heading() })
+                Text(stringResource(R.string.mix_builder_all_genres_hint), style = small(), color = Soft, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
                 families.forEach { family ->
                     Text(family.name, style = small().copy(fontWeight = FontWeight.SemiBold), color = Soft, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -375,7 +373,7 @@ internal fun AllGenresSheet(families: List<GenreCatalog.Family>, picked: Set<Str
                 }
             }
             // Pinned under the list, so it is always on screen.
-            Box(Modifier.padding(top = 12.dp)) { Cta("Done", onClick = onDismiss) }
+            Box(Modifier.padding(top = 12.dp)) { Cta(stringResource(R.string.mix_builder_done), onClick = onDismiss) }
         }
     }
 }

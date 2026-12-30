@@ -41,6 +41,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -54,6 +56,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.stash.feature.library.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -166,19 +169,19 @@ private fun Segment(labels: List<String>, picked: Int, onPick: (Int) -> Unit, mo
 /** How many songs: a round − and + with the number between them. */
 @Composable
 internal fun Length(songs: Int, onFewer: () -> Unit, onMore: () -> Unit, modifier: Modifier = Modifier) {
-    @Composable fun Name(at: Modifier) = Text("Length", style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), color = Soft, modifier = at)
+    @Composable fun Name(at: Modifier) = Text(stringResource(R.string.record_length), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp), color = Soft, modifier = at)
     val large = textScale() >= LARGE_TEXT
     Column(modifier.fillMaxWidth()) {
         if (large) Name(Modifier)
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!large) Name(Modifier.weight(1f))
-            Stepper(Icons.Filled.Remove, "Fewer songs", onStep = onFewer)
+            Stepper(Icons.Filled.Remove, stringResource(R.string.record_cd_fewer), onStep = onFewer)
             // As wide for 9 songs as for 100, so the buttons stay where they are.
             Text(
-                "$songs songs", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp), color = Paper,
+                pluralStringResource(R.plurals.library_songs_count, songs, songs), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp), color = Paper,
                 textAlign = TextAlign.Center, maxLines = 1, modifier = if (large) Modifier.weight(1f) else Modifier.width(104.dp * textScale()),
             )
-            Stepper(Icons.Filled.Add, "More songs", onStep = onMore)
+            Stepper(Icons.Filled.Add, stringResource(R.string.record_cd_more), onStep = onMore)
         }
     }
 }
@@ -229,9 +232,10 @@ internal fun SongLine(
             if (why.isNotBlank()) Text(why, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = 0.sp), color = paper(.62f))
         }
         if (isNew) {
+            val newToYou = stringResource(R.string.record_cd_new)
             Text(
-                "New", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.sp), color = Paper,
-                modifier = Modifier.border(1.dp, paper(.5f), RoundedCornerShape(9.dp)).padding(horizontal = 8.dp, vertical = 1.dp).semantics { stateDescription = "New to you" },
+                stringResource(R.string.record_new), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.sp), color = Paper,
+                modifier = Modifier.border(1.dp, paper(.5f), RoundedCornerShape(9.dp)).padding(horizontal = 8.dp, vertical = 1.dp).semantics { stateDescription = newToYou },
             )
         }
         actions()

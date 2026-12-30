@@ -1,5 +1,7 @@
 package com.stash.feature.library.madeforyou
 
+import android.content.res.Resources
+import androidx.annotation.StringRes
 import com.stash.core.data.madeforyou.Allowance
 import com.stash.core.data.madeforyou.Brief
 import com.stash.core.data.madeforyou.ListeningSummary
@@ -8,6 +10,7 @@ import com.stash.core.data.madeforyou.Opening
 import com.stash.core.data.madeforyou.Pick
 import com.stash.core.data.madeforyou.Version
 import com.stash.core.model.Track
+import com.stash.feature.library.R
 
 /** Which part of the screen is showing. [TurnOn] asks whether Stash Bot may be on, with what it sends. */
 enum class Stage { Loading, Offer, TurnOn, Ask, Building, Result }
@@ -16,7 +19,9 @@ enum class Stage { Loading, Offer, TurnOn, Ask, Building, Result }
 enum class OfferWhy { Gate, Limit }
 
 /** Whose songs the playlist is made of: the listener's own, both, or only ones new to them. */
-enum class Balance(val label: String, val wire: String) { Mine("Mine", "mine"), Blend("Blend", "blend"), New("New", "new") }
+enum class Balance(@param:StringRes val labelRes: Int, val wire: String) {
+    Mine(R.string.madeforyou_balance_mine, "mine"), Blend(R.string.madeforyou_balance_blend, "blend"), New(R.string.madeforyou_balance_new, "new")
+}
 
 /** Something to build the playlist around: an artist, or one of the listener's playlists ([playlistId] set). */
 data class Source(val name: String, val image: String?, val sub: String = "", val playlistId: Long? = null) {
@@ -54,15 +59,15 @@ data class Making(
     /** The songs chosen so far, in order. */
     val landed: List<Pick> = done.mapNotNull { (it as? Feed.Song)?.pick }
 
-    fun after(event: Live): Making = when (event) {
+    fun after(event: Live, resources: Resources): Making = when (event) {
         is Live.Thought -> thought(event.text)
         is Live.Landed -> closed().let { m ->
             val aside = event.aside.trim()
             val song = Feed.Song(event.pick)
             m.add(if (aside.isEmpty() || Thinking.isMeta(aside)) listOf(song) else listOf(song, Feed.Para(aside, ref = "${event.pick.title} \u00B7 ${event.pick.artist}")))
         }
-        is Live.Looking -> closed().add(listOf(Feed.Note(looking(event.artists))))
-        Live.Refill -> closed().add(listOf(Feed.Note("A few of those didn't hold up. Finding others."))).copy(refilling = true)
+        is Live.Looking -> closed().add(listOf(Feed.Note(looking(event.artists, resources), Feed.Note.About.Looking)))
+        Live.Refill -> closed().add(listOf(Feed.Note(resources.getString(R.string.madeforyou_refill_note), Feed.Note.About.Refill))).copy(refilling = true)
     }
 
     /** The answer is whole: the paragraph still arriving is finished, and [count] is what it came to. */
@@ -72,10 +77,10 @@ data class Making(
      * How far the list is with [got] songs on it: "7 of 25". What a change comes to is not known before it is whole ("Longer"),
      * so until then it says only what is there.
      */
-    fun tally(got: Int): String = when {
-        !change || ready -> "$got of ${count.coerceAtLeast(got)}"
+    fun tally(got: Int, resources: Resources): String = when {
+        !change || ready -> resources.getString(R.string.madeforyou_tally_of, got, count.coerceAtLeast(got))
         got == 0 -> ""
-        else -> BotSession.songs(got)
+        else -> BotSession.songs(got, resources)
     }
 
     private fun add(entries: List<Feed>) = copy(done = done + entries, chars = chars + entries.sumOf { it.units })
@@ -96,9 +101,10 @@ data class Making(
         return copy(raw = next).add(entries)
     }
 
-    private fun looking(artists: List<String>): String {
+    private fun looking(artists: List<String>, resources: Resources): String {
         val named = artists.take(3).joinToString(", ")
-        return if (artists.size > 3) "Looking up songs by $named and ${artists.size - 3} more." else "Looking up songs by $named."
+        return if (artists.size > 3) resources.getString(R.string.madeforyou_looking_artists_more, named, artists.size - 3)
+        else resources.getString(R.string.madeforyou_looking_artists, named)
     }
 
     private companion object {
@@ -192,7 +198,7 @@ data class MadeForYouUiState(
 
     /** An artist typed that the library does not have: offered as it was typed. */
     val typed: Source?
-        get() = query.trim().takeIf { tab == 0 && it.length >= 2 && artists.none { a -> a.name.equals(it, ignoreCase = true) } }?.let { Source(it, null, "Not in your Stash yet") }
+        get() = query.trim().takeIf { tab == 0 && it.length >= 2 && artists.none { a -> a.name.equals(it, ignoreCase = true) } }?.let { Source(it, null) }
 
     val canMake: Boolean get() = read?.thin == false
 

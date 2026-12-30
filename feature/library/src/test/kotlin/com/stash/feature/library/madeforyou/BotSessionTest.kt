@@ -38,12 +38,13 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /** What the page does with a playlist besides asking for one: swapping a song, leaving artists out, its length, the openings. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [33])
+@Config(sdk = [33])
 class BotSessionTest {
 
     private val none = ListeningSummary.Tile(0, emptyList())
@@ -79,6 +80,7 @@ class BotSessionTest {
     @After fun tearDown() = Dispatchers.resetMain()
 
     private suspend fun page(): BotSession = BotSession(
+        context = RuntimeEnvironment.getApplication(),
         made = made,
         summary = mockk { coEvery { read(any()) } returns listening },
         supporter = mockk<SupporterRepository> { coEvery { opusPass(any(), any()) } returns OpusPass.None },
@@ -115,7 +117,7 @@ class BotSessionTest {
         page.until { it.at == 1 && it.saved }
         assertThat(page.shown()).containsExactly("Halah", "Words").inOrder()
         assertThat(page.state.value.version!!.marks).containsExactly(spareOne.key)
-        assertThat(markedWords(page.state.value.version!!)).isEqualTo("1 song came in, marked below")
+        assertThat(markedWords(page.state.value.version!!, RuntimeEnvironment.getApplication().resources)).isEqualTo("1 song came in, marked below")
         assertThat(page.state.value.version!!.did).isEqualTo("Words took the place of Lullaby.")
         // The one that went out doesn't come back by itself.
         page.swap(spareOne)
@@ -126,7 +128,7 @@ class BotSessionTest {
         page.undo()
         page.until { it.saved }
         assertThat(page.shown()).containsExactly("Halah", "Lullaby").inOrder()
-        assertThat(markedWords(page.state.value.version!!)).isNull()
+        assertThat(markedWords(page.state.value.version!!, RuntimeEnvironment.getApplication().resources)).isNull()
         coVerify(exactly = 1) { made.make(any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { made.change(any(), any(), any(), any(), any(), any()) }
         coVerify(exactly = 1) { made.spares(any(), any(), any()) }

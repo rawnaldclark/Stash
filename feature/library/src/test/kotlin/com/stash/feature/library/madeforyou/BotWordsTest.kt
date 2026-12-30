@@ -8,27 +8,35 @@ import com.stash.core.data.madeforyou.Opening
 import com.stash.core.data.madeforyou.Pick
 import com.stash.core.data.madeforyou.Version
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /** The small words of Stash Bot's page. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class BotWordsTest {
 
+    private val resources by lazy { RuntimeEnvironment.getApplication().resources }
+
     @Test fun `about how long that many songs run`() {
-        assertThat(span(10)).isEqualTo("37 min")
-        assertThat(span(25)).isEqualTo("1 h 32")
-        assertThat(span(50)).isEqualTo("3 h 05")
+        assertThat(span(10, resources)).isEqualTo("37 min")
+        assertThat(span(25, resources)).isEqualTo("1 h 32")
+        assertThat(span(50, resources)).isEqualTo("3 h 05")
     }
 
     @Test fun `what is left says who it is for`() {
-        assertThat(leftWords(Allowance(left = 3, of = 5, resetsAt = 0, free = true))).isEqualTo("3 of 5 free this week")
-        assertThat(leftWords(Allowance(left = 31, of = 40))).isEqualTo("31 left this month")
+        assertThat(leftWords(Allowance(left = 3, of = 5, resetsAt = 0, free = true), resources)).isEqualTo("3 of 5 free this week")
+        assertThat(leftWords(Allowance(left = 31, of = 40), resources)).isEqualTo("31 left this month")
     }
 
     @Test fun `only songs that are still in the playlist are counted as new in it`() {
         fun pick(title: String) = Pick(title, "Low", "", isNew = true)
         val v = Version("Low Lamps", "", listOf(pick("Words"), pick("Lullaby")), null, marks = setOf(pick("Words").key, pick("Lullaby").key, pick("Gone").key))
-        assertThat(markedWords(v)).isEqualTo("2 songs came in, marked below")
-        assertThat(markedWords(v.copy(picks = listOf(pick("Words"))))).isEqualTo("1 song came in, marked below")
-        assertThat(markedWords(v.copy(marks = emptySet()))).isNull()
+        assertThat(markedWords(v, resources)).isEqualTo("2 songs came in, marked below")
+        assertThat(markedWords(v.copy(picks = listOf(pick("Words"))), resources)).isEqualTo("1 song came in, marked below")
+        assertThat(markedWords(v.copy(marks = emptySet()), resources)).isNull()
     }
 
     @Test fun `the openings make room for themselves, and step aside once something is typed`() {

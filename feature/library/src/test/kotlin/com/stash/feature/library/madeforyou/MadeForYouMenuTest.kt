@@ -34,12 +34,13 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /** On a playlist's own page: deleting it, and the menu a press and hold on one of its songs opens. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [33])
+@Config(sdk = [33])
 class MadeForYouMenuTest {
 
     private val none = ListeningSummary.Tile(0, emptyList())
@@ -68,6 +69,7 @@ class MadeForYouMenuTest {
 
     /** The page, as Home opens it for a saved playlist ([opened]), or for a new one. */
     private fun page(opened: Boolean) = BotSession(
+        context = RuntimeEnvironment.getApplication(),
         made = made,
         summary = mockk<ListeningSummary> { coEvery { read(any()) } returns listening },
         supporter = mockk<SupporterRepository> { coEvery { opusPass(any(), any()) } returns OpusPass.None },

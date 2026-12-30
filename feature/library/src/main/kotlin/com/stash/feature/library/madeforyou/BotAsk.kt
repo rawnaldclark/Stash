@@ -1,5 +1,7 @@
 package com.stash.feature.library.madeforyou
 
+import android.content.res.Resources
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -50,6 +52,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -66,6 +71,7 @@ import com.stash.core.data.madeforyou.Allowance
 import com.stash.core.data.madeforyou.Opening
 import com.stash.core.ui.components.StashModalBottomSheet
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.feature.library.R
 import com.stash.feature.library.record.Chip
 import com.stash.feature.library.record.Cta
 import com.stash.feature.library.record.Ink
@@ -104,13 +110,12 @@ internal fun AskPane(state: MadeForYouUiState, actions: BotActions, words: Dp, s
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(words))
             // A free playlist is not Opus's, so nothing on a free listener's screens says it is.
-            Kick(if (state.free) "Stash Bot" else "Stash Bot · Claude Opus 5.5")
-            Text("What do you want to hear?", style = question(), color = Paper, modifier = Modifier.padding(top = 2.dp).semantics { heading() })
+            Kick(stringResource(if (state.free) R.string.madeforyou_bot_kick_free else R.string.madeforyou_bot_kick_opus))
+            Text(stringResource(R.string.madeforyou_ask_title), style = question(), color = Paper, modifier = Modifier.padding(top = 2.dp).semantics { heading() })
             Line(state.ask, actions::setAsk)
             openingsShown(state).forEach { o -> OpeningRow(o) { actions.setAsk(o.words) } }
             if (state.read?.thin == true) {
-                val more = "Play and like a little more first: there isn't enough listening yet to make one from." +
-                    if (state.read.hasCloudSongs) " Songs from your cloud storage don't count, because Stash Bot never sees them." else ""
+                val more = stringResource(R.string.madeforyou_thin_listening) + if (state.read.hasCloudSongs) stringResource(R.string.madeforyou_thin_cloud_note) else ""
                 Text(more, style = small(), color = paper(0.9f), modifier = Modifier.padding(vertical = 8.dp))
             }
             Settings(state, actions, onLeaveOut)
@@ -120,7 +125,9 @@ internal fun AskPane(state: MadeForYouUiState, actions: BotActions, words: Dp, s
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, .42f to Ink.copy(alpha = .94f), 1f to Ink))
                 .navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 30.dp, bottom = 14.dp),
         ) {
-            Cta(if (state.surprise) "Surprise me" else "Make it", enabled = state.canMake, sub = listOfNotNull("About ${span(state.count)}", state.allowance?.let(::leftWords)).joinToString(" · ")) { actions.make() }
+            val resources = LocalResources.current
+            val sub = listOfNotNull(stringResource(R.string.madeforyou_about_free, span(state.count, resources)), state.allowance?.let { leftWords(it, resources) })
+            Cta(stringResource(if (state.surprise) R.string.madeforyou_surprise_title else R.string.madeforyou_make_it), enabled = state.canMake, sub = sub.joinToString(" · ")) { actions.make() }
         }
     }
 }
@@ -129,22 +136,24 @@ internal fun AskPane(state: MadeForYouUiState, actions: BotActions, words: Dp, s
 @Composable
 private fun Line(value: String, onChange: (String) -> Unit) {
     val focus = LocalFocusManager.current
+    val label = stringResource(R.string.madeforyou_ask_cd)
+    val clear = stringResource(R.string.madeforyou_cd_clear_line)
     val style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         BasicTextField(
             value = value, onValueChange = onChange, textStyle = style.copy(color = Paper), cursorBrush = SolidColor(Paper), maxLines = 5,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-            modifier = Modifier.weight(1f).semantics { contentDescription = "Say what you want to hear" },
+            modifier = Modifier.weight(1f).semantics { contentDescription = label },
             decorationBox = { inner ->
                 Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) Text("Say it in your own words", style = style, color = paper(0.55f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (value.isEmpty()) Text(stringResource(R.string.madeforyou_ask_hint), style = style, color = paper(0.55f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     inner()
                 }
             },
         )
         if (value.isNotEmpty()) {
-            Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { onChange("") }.semantics { contentDescription = "Clear the line" }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { onChange("") }.semantics { contentDescription = clear }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.Close, null, tint = Soft, modifier = Modifier.size(20.dp))
             }
         }
@@ -168,26 +177,32 @@ private fun Settings(state: MadeForYouUiState, actions: BotActions, onLeaveOut: 
     var tray by rememberSaveable { mutableStateOf<Tray?>(null) }
     fun open(t: Tray) { tray = if (tray == t) null else t }
     Row(Modifier.padding(top = 4.dp).bleed(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Chip("${state.count} songs", open = tray == Tray.Length) { open(Tray.Length) }
-        Chip(state.balance.said, open = tray == Tray.Balance) { open(Tray.Balance) }
+        Chip(pluralStringResource(R.plurals.madeforyou_songs_count, state.count, state.count), open = tray == Tray.Length) { open(Tray.Length) }
+        Chip(stringResource(state.balance.said), open = tray == Tray.Balance) { open(Tray.Balance) }
         val widest = 240.dp * textScale().coerceAtLeast(1f)
-        Chip(aroundLabel(state.around), Modifier.widthIn(max = widest), onClick = actions::openPicker)
-        Chip(leaveOutLabel(state.leaveOut), Modifier.widthIn(max = widest), onClick = onLeaveOut)
+        Chip(aroundLabel(state.around, LocalResources.current), Modifier.widthIn(max = widest), onClick = actions::openPicker)
+        Chip(leaveOutLabel(state.leaveOut, LocalResources.current), Modifier.widthIn(max = widest), onClick = onLeaveOut)
     }
     AnimatedVisibility(tray == Tray.Length) { Length(state.count, onFewer = actions::fewer, onMore = actions::more, modifier = Modifier.padding(top = 4.dp)) }
     AnimatedVisibility(tray == Tray.Balance) {
-        Segments(Balance.entries.map { it.label }, picked = state.balance.ordinal, onPick = { actions.setBalance(Balance.entries[it]) }, modifier = Modifier.padding(top = 8.dp))
+        Segments(Balance.entries.map { stringResource(it.labelRes) }, picked = state.balance.ordinal, onPick = { actions.setBalance(Balance.entries[it]) }, modifier = Modifier.padding(top = 8.dp))
     }
 }
 
 /** The balance as its chip says it. */
-private val Balance.said: String get() = when (this) { Balance.Mine -> "Only mine"; Balance.Blend -> "Mine and new"; Balance.New -> "Only new" }
+@get:StringRes
+private val Balance.said: Int
+    get() = when (this) {
+        Balance.Mine -> R.string.madeforyou_balance_only_mine
+        Balance.Blend -> R.string.madeforyou_balance_mine_and_new
+        Balance.New -> R.string.madeforyou_balance_only_new
+    }
 
 /** What the "build around" chip says. */
-private fun aroundLabel(around: List<Source>): String = when (around.size) {
-    0 -> "Build around +"
-    1 -> "Around ${around[0].name}"
-    else -> "Around ${around[0].name} +${around.size - 1}"
+private fun aroundLabel(around: List<Source>, resources: Resources): String = when (around.size) {
+    0 -> resources.getString(R.string.madeforyou_around_add)
+    1 -> resources.getString(R.string.madeforyou_around, around[0].name)
+    else -> resources.getString(R.string.madeforyou_around_more, around[0].name, around.size - 1)
 }
 
 // ── Artists and playlists to build around ───────────────────────────────────────────────────────
@@ -204,29 +219,29 @@ internal fun PickerSheet(state: MadeForYouUiState, actions: BotActions) {
 @Composable
 internal fun PickerList(state: MadeForYouUiState, actions: BotActions) {
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).imePadding().navigationBarsPadding()) {
-        Text("Build it around", style = question(26), color = Paper, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp).semantics { heading() })
-        SearchBox(state.query, actions::setQuery, if (state.tab == 0) "Any artist" else "One of your playlists", Modifier.padding(horizontal = 16.dp))
+        Text(stringResource(R.string.madeforyou_tray_around), style = question(26), color = Paper, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp).semantics { heading() })
+        SearchBox(state.query, actions::setQuery, stringResource(if (state.tab == 0) R.string.record_any_artist else R.string.madeforyou_picker_hint_playlist), Modifier.padding(horizontal = 16.dp))
         Row(Modifier.padding(start = 20.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-            listOf("Artists", "Your playlists").forEachIndexed { i, name ->
+            listOf(R.string.madeforyou_picker_tab_artists, R.string.madeforyou_picker_tab_playlists).forEachIndexed { i, name ->
                 val on = state.tab == i
                 Column(
                     Modifier.clickable(interactionSource = null, indication = null, role = Role.Tab) { actions.setTab(i) }.semantics { selected = on }.heightIn(min = 48.dp),
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = 0.sp), color = if (on) Paper else paper(0.55f))
+                    Text(stringResource(name), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = 0.sp), color = if (on) Paper else paper(0.55f))
                     Box(Modifier.padding(top = 5.dp).width(24.dp).height(2.dp).background(if (on) Paper else Color.Transparent))
                 }
             }
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
-            state.typed?.let { t -> item(key = "typed") { PickRow(t, on = state.around.any { it.key == t.key }) { actions.toggle(t) } } }
+            state.typed?.let { t -> item(key = "typed") { PickRow(t.copy(sub = stringResource(R.string.madeforyou_picker_not_in_stash)), on = state.around.any { it.key == t.key }) { actions.toggle(t) } } }
             items(state.offered, key = { it.key }) { s -> PickRow(s, on = state.around.any { it.key == s.key }) { actions.toggle(s) } }
             if (state.offered.isEmpty() && state.typed == null) {
-                item { Text(if (state.tab == 0) "No artists here yet." else "No playlists by that name.", style = small(), color = Soft, modifier = Modifier.padding(16.dp)) }
+                item { Text(stringResource(if (state.tab == 0) R.string.madeforyou_picker_empty_artists else R.string.madeforyou_picker_empty_playlists), style = small(), color = Soft, modifier = Modifier.padding(16.dp)) }
             }
         }
         Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp)) {
-            Cta(if (state.around.isEmpty()) "Done" else "Done, ${state.around.size} picked", onClick = actions::closePicker)
+            Cta(if (state.around.isEmpty()) stringResource(R.string.mix_builder_done) else pluralStringResource(R.plurals.madeforyou_around_done, state.around.size, state.around.size), onClick = actions::closePicker)
         }
     }
 }
@@ -235,10 +250,11 @@ internal fun PickerList(state: MadeForYouUiState, actions: BotActions) {
 private fun PickRow(source: Source, on: Boolean, onClick: () -> Unit) = TickRow(source.name, source.sub, source.image, on, square = source.playlistId != null, onClick = onClick)
 
 /** What is left of the listener's playlists: a week's free ones, or a supporter's month. */
-internal fun leftWords(a: Allowance): String = if (a.free) "${a.left} of ${a.of} free this week" else "${a.left} left this month"
+internal fun leftWords(a: Allowance, resources: Resources): String =
+    if (a.free) resources.getString(R.string.madeforyou_allowance_free_week, a.left, a.of) else resources.getString(R.string.madeforyou_allowance_month_left, a.left)
 
 /** About how long [songs] songs run, at a little under four minutes each. */
-internal fun span(songs: Int): String {
+internal fun span(songs: Int, resources: Resources): String {
     val m = (songs * 3.7f).toInt()
-    return if (m >= 60) "${m / 60} h ${"%02d".format(m % 60)}" else "$m min"
+    return if (m >= 60) resources.getString(R.string.madeforyou_span_hours, m / 60, m % 60) else resources.getString(R.string.madeforyou_span_mins, m)
 }

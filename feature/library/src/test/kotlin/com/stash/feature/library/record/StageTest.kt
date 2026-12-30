@@ -3,8 +3,14 @@ package com.stash.feature.library.record
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /** The record gets what the words and buttons leave, on any screen. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class StageTest {
 
     @Test fun `it takes the room there is, no more than it needs and never less than it can be read in`() {
@@ -27,8 +33,9 @@ class StageTest {
     }
 
     @Test fun `who is left out is told in one chip`() {
-        assertThat(leaveOutLabel(emptyList())).isEqualTo("Leave out +")
-        assertThat(leaveOutLabel(listOf("Drake"))).isEqualTo("Without Drake")
-        assertThat(leaveOutLabel(listOf("Drake", "Low", "Bicep"))).isEqualTo("Without Drake +2")
+        val resources = RuntimeEnvironment.getApplication().resources
+        assertThat(leaveOutLabel(emptyList(), resources)).isEqualTo("Leave out +")
+        assertThat(leaveOutLabel(listOf("Drake"), resources)).isEqualTo("Without Drake")
+        assertThat(leaveOutLabel(listOf("Drake", "Low", "Bicep"), resources)).isEqualTo("Without Drake +2")
     }
 }

@@ -1,16 +1,25 @@
 package com.stash.feature.library.madeforyou
 
+import android.content.res.Resources
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.madeforyou.Live
 import com.stash.core.data.madeforyou.Pick
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /** How the model's thinking, the app's notes and the songs become the one feed the making screen paces. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class MakingFeedTest {
+
+    private val resources: Resources by lazy { RuntimeEnvironment.getApplication().resources }
 
     private fun pick(title: String = "Halah", artist: String = "Mazzy Star") = Pick(title, artist, "why", isNew = false)
 
-    private fun making(vararg pieces: String): Making = pieces.fold(Making()) { m, p -> m.after(Live.Thought(p)) }
+    private fun making(vararg pieces: String): Making = pieces.fold(Making()) { m, p -> m.after(Live.Thought(p), resources) }
 
     private fun texts(m: Making) = m.feed.map {
         when (it) {
@@ -49,7 +58,7 @@ class MakingFeedTest {
         var m = making("Their late plays lean on Mazzy Star. Radiohead is")
         assertThat(texts(m)).containsExactly("para:Their late plays lean on Mazzy Star.")
         val before = (m.feed.single() as Feed.Para).text
-        m = m.after(Live.Thought(" their most played overall. That is the"))
+        m = m.after(Live.Thought(" their most played overall. That is the"), resources)
         val now = m.feed.single() as Feed.Para
         assertThat(now.text).startsWith(before)
         assertThat(now.open).isTrue()
@@ -66,23 +75,31 @@ class MakingFeedTest {
     }
 
     @Test fun each_song_adds_an_entry_and_its_aside_names_it() {
-        val m = Making().after(Live.Landed(pick(), "")).after(Live.Landed(pick("Them", "Nils Frahm"), "Liked in March and never played again."))
+        val m = Making().after(Live.Landed(pick(), ""), resources).after(Live.Landed(pick("Them", "Nils Frahm"), "Liked in March and never played again."), resources)
         assertThat(texts(m)).containsExactly("song:Halah", "song:Them", "aside(Them · Nils Frahm):Liked in March and never played again.").inOrder()
         assertThat(m.landed.map { it.title }).containsExactly("Halah", "Them").inOrder()
     }
 
     @Test fun looking_and_refill_add_notes_and_end_the_thought_before_them() {
-        val m = making("Bonobo is next to Khruangbin.").after(Live.Looking(listOf("Bonobo", "Mount Kimbie", "Anenon", "A", "B"))).after(Live.Refill)
+        val m = making("Bonobo is next to Khruangbin.").after(Live.Looking(listOf("Bonobo", "Mount Kimbie", "Anenon", "A", "B")), resources).after(Live.Refill, resources)
         assertThat(texts(m)).containsExactly(
             "para:Bonobo is next to Khruangbin.", "note:Looking up songs by Bonobo, Mount Kimbie, Anenon and 2 more.", "note:A few of those didn't hold up. Finding others.",
         ).inOrder()
         assertThat(m.refilling).isTrue()
     }
 
+    /** The header follows the notes as they show ("Looking up songs"), in any language, so each note says what it is about. */
+    @Test fun `a note says what it is about, and only two kinds change the header`() {
+        val m = Making(done = listOf(Feed.Note("Reading 2,318 likes and 14,906 plays.")))
+            .after(Live.Looking(listOf("Bonobo")), resources).after(Live.Refill, resources)
+        assertThat(m.feed.filterIsInstance<Feed.Note>().map { it.about })
+            .containsExactly(Feed.Note.About.Other, Feed.Note.About.Looking, Feed.Note.About.Refill).inOrder()
+    }
+
     @Test fun what_arrived_is_never_capped_at_six_thousand_characters() {
         val line = "A thought about the songs, one after another, and where each of them sits. "
         var m = Making()
-        repeat(200) { m = m.after(Live.Thought(line.repeat(3) + "\n\n")) }
+        repeat(200) { m = m.after(Live.Thought(line.repeat(3) + "\n\n"), resources) }
         val chars = m.feed.sumOf { it.units }
         assertThat(chars).isGreaterThan(6_000 * 5)
         assertThat(m.feed.first()).isEqualTo(Feed.Para(line.repeat(3).trim()))
@@ -90,7 +107,7 @@ class MakingFeedTest {
 
     @Test fun a_safety_bound_stops_a_runaway_answer() {
         var m = Making()
-        repeat(2_000) { m = m.after(Live.Thought("x".repeat(500) + ". \n\n")) }
+        repeat(2_000) { m = m.after(Live.Thought("x".repeat(500) + ". \n\n"), resources) }
         assertThat(m.feed.sumOf { it.units }).isLessThan(200_000 + 1_000)
     }
 
@@ -180,16 +197,16 @@ class MakingFeedTest {
     // ── How far the list is ─────────────────────────────────────────────────────────────────
 
     @Test fun a_first_playlist_counts_up_to_what_was_asked_for() {
-        assertThat(Making(count = 25).tally(0)).isEqualTo("0 of 25")
-        assertThat(Making(count = 25).tally(7)).isEqualTo("7 of 25")
-        assertThat(Making(count = 25).tally(27)).isEqualTo("27 of 27")
+        assertThat(Making(count = 25).tally(0, resources)).isEqualTo("0 of 25")
+        assertThat(Making(count = 25).tally(7, resources)).isEqualTo("7 of 25")
+        assertThat(Making(count = 25).tally(27, resources)).isEqualTo("27 of 27")
     }
 
     @Test fun a_change_does_not_say_how_long_it_will_be_until_it_is_whole() {
         val longer = Making(count = 25, change = true)
-        assertThat(longer.tally(0)).isEmpty()
-        assertThat(longer.tally(1)).isEqualTo("1 song")
-        assertThat(longer.tally(12)).isEqualTo("12 songs")
-        assertThat(longer.finished(33).tally(30)).isEqualTo("30 of 33")
+        assertThat(longer.tally(0, resources)).isEmpty()
+        assertThat(longer.tally(1, resources)).isEqualTo("1 song")
+        assertThat(longer.tally(12, resources)).isEqualTo("12 songs")
+        assertThat(longer.finished(33).tally(30, resources)).isEqualTo("30 of 33")
     }
 }

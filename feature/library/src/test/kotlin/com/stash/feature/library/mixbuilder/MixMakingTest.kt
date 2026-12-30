@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
@@ -29,11 +30,17 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verifyBlocking
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /** A mix just made: it plays with its first songs, and what is found joins the queue while the mix is what plays. */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class MixMakingTest {
 
+    private val resources by lazy { RuntimeEnvironment.getApplication().resources }
     private val dispatcher = StandardTestDispatcher()
     private val recipes = MutableStateFlow(listOf(StashMixRecipeEntity(id = 1, name = "Jazz Mix")))
     private val songs = MutableStateFlow(listOf(song(1), song(2)))
@@ -108,9 +115,9 @@ class MixMakingTest {
 
     @Test fun `a whole mix says how long it is, and one that found too few says so`() {
         val three = listOf(1L, 2L, 3L).map { MadeSong(it, "t$it", "a$it", null, isNew = it == 3L) }
-        assertThat(madeWords(mix.copy(songs = three, done = true, length = 3))).isEqualTo("3 songs · 1 new to you · refreshes on its own")
-        assertThat(madeWords(mix.copy(songs = three, done = true, length = 15))).isEqualTo("All 3 that fit, of 15 · 1 new to you · refreshes on its own")
-        assertThat(madeWords(mix.copy(songs = three, length = 15))).isEqualTo("3 of 15 songs in")
+        assertThat(madeWords(mix.copy(songs = three, done = true, length = 3), resources)).isEqualTo("3 songs · 1 new to you · refreshes on its own")
+        assertThat(madeWords(mix.copy(songs = three, done = true, length = 15), resources)).isEqualTo("All 3 that fit, of 15 · 1 new to you · refreshes on its own")
+        assertThat(madeWords(mix.copy(songs = three, length = 15), resources)).isEqualTo("3 of 15 songs in")
     }
 
     @Test fun `a mix as long as it was asked to be says so at once, although the search goes on for minutes`() = runTest {
@@ -118,19 +125,19 @@ class MixMakingTest {
         val making = making()
         making.follow(mix)
         advanceUntilIdle()
-        assertThat(madeWords(making.made.value!!)).isEqualTo("2 of 4 songs in")
+        assertThat(madeWords(making.made.value!!, resources)).isEqualTo("2 of 4 songs in")
 
         songs.value = listOf(song(3), song(4), song(1), song(2))
         advanceUntilIdle()
         val made = making.made.value!!
         assertThat(made.done).isFalse() // its search still runs
-        assertThat(madeWords(made)).isEqualTo("4 songs · 2 new to you · refreshes on its own")
+        assertThat(madeWords(made, resources)).isEqualTo("4 songs · 2 new to you · refreshes on its own")
         // While it plays, too: no count beside the song's name.
-        assertThat(madeWords(made.copy(current = true, playing = true, now = "t1"))).isEqualTo("4 songs · 2 new to you · refreshes on its own")
+        assertThat(madeWords(made.copy(current = true, playing = true, now = "t1"), resources)).isEqualTo("4 songs · 2 new to you · refreshes on its own")
 
         filling.value = Filling.Over
         advanceUntilIdle()
-        assertThat(madeWords(making.made.value!!)).isEqualTo("4 songs · 2 new to you · refreshes on its own")
+        assertThat(madeWords(making.made.value!!, resources)).isEqualTo("4 songs · 2 new to you · refreshes on its own")
     }
 
     // ── When it starts by itself ──────────────────────────────────────────
@@ -327,7 +334,7 @@ class MixMakingTest {
         val made = making.made.value!!
         assertThat(made.waits).isTrue()
         assertThat(made.done).isFalse()
-        assertThat(madeWords(made)).isEqualTo("4 songs from your library · new ones once you're online")
+        assertThat(madeWords(made, resources)).isEqualTo("4 songs from your library · new ones once you're online")
         verifyBlocking(player) { setQueue(songs.value, 0, ofTheMix) }
     }
 
@@ -342,7 +349,7 @@ class MixMakingTest {
 
         filling.value = Filling.Looking
         advanceUntilIdle()
-        assertThat(madeWords(making.made.value!!)).isEqualTo("4 songs · refreshes on its own") // it is as long as it gets
+        assertThat(madeWords(making.made.value!!, resources)).isEqualTo("4 songs · refreshes on its own") // it is as long as it gets
         songs.value = listOf(song(3), song(4), song(1), song(2))
         advanceUntilIdle()
         filling.value = Filling.Over
@@ -350,7 +357,7 @@ class MixMakingTest {
         val made = making.made.value!!
         assertThat(made.songs.map { it.id }).containsExactly(1L, 2L, 3L, 4L).inOrder()
         assertThat(made.waits).isFalse()
-        assertThat(madeWords(made)).isEqualTo("4 songs · 2 new to you · refreshes on its own")
+        assertThat(madeWords(made, resources)).isEqualTo("4 songs · 2 new to you · refreshes on its own")
         verifyBlocking(player, never()) { addToQueue(any<List<Track>>()) }
     }
 
@@ -360,7 +367,7 @@ class MixMakingTest {
         making.follow(mix)
         filling.value = Filling.Waiting
         advanceUntilIdle()
-        assertThat(madeWords(making.made.value!!)).isEqualTo("2 songs from your library · the rest once you're online")
+        assertThat(madeWords(making.made.value!!, resources)).isEqualTo("2 songs from your library · the rest once you're online")
         playing.value = PlayerState(currentTrack = song(1), playWhenReady = true, source = ofTheMix)
 
         filling.value = Filling.Looking
@@ -370,7 +377,7 @@ class MixMakingTest {
     }
 
     @Test fun `with nothing of theirs that fits, it says what it waits for`() {
-        assertThat(madeWords(mix.copy(waits = true))).isEqualTo("You're offline. Its songs come once you're back online.")
+        assertThat(madeWords(mix.copy(waits = true), resources)).isEqualTo("You're offline. Its songs come once you're back online.")
     }
 
     @Test fun `it waits only for a connection, and is over when every work is`() {

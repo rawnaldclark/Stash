@@ -29,6 +29,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
@@ -37,7 +38,7 @@ import org.robolectric.annotation.Config
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [33])
+@Config(sdk = [33])
 class MadeForYouNoLimitTest {
 
     private val none = ListeningSummary.Tile(0, emptyList())
@@ -58,6 +59,7 @@ class MadeForYouNoLimitTest {
     @After fun tearDown() = Dispatchers.resetMain()
 
     private fun page(pass: OpusPass) = BotSession(
+        context = RuntimeEnvironment.getApplication(),
         made = made,
         summary = mockk<ListeningSummary> { coEvery { read(any()) } returns listening },
         supporter = mockk<SupporterRepository> { coEvery { opusPass(any(), any()) } returns pass },

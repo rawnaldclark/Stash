@@ -1,5 +1,6 @@
 package com.stash.feature.library.madeforyou
 
+import android.content.res.Resources
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,6 +52,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -67,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stash.core.data.madeforyou.Pick
 import com.stash.core.data.madeforyou.Version
+import com.stash.feature.library.R
 import com.stash.feature.library.mixbuilder.Pill
 import com.stash.feature.library.mixbuilder.PlayButton
 import com.stash.feature.library.mixbuilder.pillGap
@@ -86,7 +90,7 @@ import com.stash.feature.library.record.rememberTalkBack
 import com.stash.feature.library.record.small
 import com.stash.feature.library.record.textScale
 
-private val CHANGES = listOf("Longer", "More new songs", "Only songs I have", "Slower at the end")
+private val CHANGES = listOf(R.string.madeforyou_change_longer, R.string.madeforyou_change_more_new, R.string.madeforyou_change_only_mine, R.string.madeforyou_change_slower_end)
 
 /** The sleeve on a playlist's page, for a screen this wide. */
 private fun sleeveSize(width: Dp): Dp = (width * .5f).coerceIn(150.dp, 220.dp)
@@ -127,28 +131,32 @@ private fun Head(state: MadeForYouUiState, version: Version, actions: BotActions
             Sleeve(version.picks.firstNotNullOfOrNull { it.art }, sleeve, Modifier.offset(x = -sleeve * .3f, y = sleeveMiddle(sleeve) - sleeve / 2))
         }
         Text(version.name, style = question(32), color = Paper, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
+        val resources = LocalResources.current
         val fresh = version.picks.count { it.isNew }
         Text(
-            listOfNotNull(BotSession.songs(version.picks.size), span(version.picks.size), "$fresh new to you".takeIf { fresh > 0 }).joinToString(" · "),
+            listOfNotNull(
+                BotSession.songs(version.picks.size, resources), span(version.picks.size, resources),
+                resources.getQuantityString(R.plurals.record_new_to_you, fresh, fresh).takeIf { fresh > 0 },
+            ).joinToString(" · "),
             style = small(), color = Soft, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp),
         )
         Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(pillGap())) {
-            Pill(if (state.saving) "Saving" else if (state.saved) "Saved" else "Save", enabled = !state.saving && !state.saved, onClick = actions::keep)
+            Pill(stringResource(if (state.saving) R.string.madeforyou_saving else if (state.saved) R.string.madeforyou_saved else R.string.madeforyou_save), enabled = !state.saving && !state.saved, onClick = actions::keep)
             PlayButton(playing = false) { actions.play() }
-            Pill("Shuffle") { actions.play(shuffled = true) }
+            Pill(stringResource(R.string.record_shuffle)) { actions.play(shuffled = true) }
         }
         FlowRow(Modifier.heightIn(min = 44.dp), horizontalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
             if (state.saved) {
-                Text("On Home and in your Library. ", style = small().copy(fontSize = 13.sp), color = Soft)
+                Text(stringResource(R.string.madeforyou_saved_hint), style = small().copy(fontSize = 13.sp), color = Soft)
                 Text(
-                    "Show me", style = small().copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = Paper,
+                    stringResource(R.string.madeforyou_show_me), style = small().copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = Paper,
                     modifier = Modifier.clickable(role = Role.Button, onClick = onOpenHome).padding(vertical = 12.dp),
                 )
             }
         }
         if (version.note.isNotBlank()) {
             Text(version.note, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.sp), color = paper(0.9f), modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-            if (!version.free) Kick("Claude Opus 5.5", Modifier.fillMaxWidth().padding(top = 6.dp))
+            if (!version.free) Kick(stringResource(R.string.madeforyou_opus_kick), Modifier.fillMaxWidth().padding(top = 6.dp))
         }
         if (version.did.isNotBlank()) WhatChanged(version, canUndo = state.at > 0, onUndo = actions::undo)
         Spacer(Modifier.height(12.dp))
@@ -163,39 +171,39 @@ private fun WhatChanged(version: Version, canUndo: Boolean, onUndo: () -> Unit) 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
-            markedWords(version)?.let { Text(it, style = small().copy(fontWeight = FontWeight.SemiBold), color = Paper) }
+            markedWords(version, LocalResources.current)?.let { Text(it, style = small().copy(fontWeight = FontWeight.SemiBold), color = Paper) }
             Text(version.did, style = small().copy(fontSize = 13.sp, lineHeight = 18.sp), color = paper(0.8f))
         }
         if (canUndo) {
             Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClick = onUndo).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                Text("Undo", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper)
+                Text(stringResource(R.string.madeforyou_undo), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper)
             }
         }
     }
 }
 
 /** "4 songs came in, marked below", or null when the change put in none. */
-internal fun markedWords(version: Version): String? {
+internal fun markedWords(version: Version, resources: Resources): String? {
     val n = version.picks.count { it.key in version.marks }
-    return when (n) { 0 -> null; 1 -> "1 song came in, marked below"; else -> "$n songs came in, marked below" }
+    return if (n == 0) null else resources.getQuantityString(R.plurals.madeforyou_came_in, n, n)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SongRow(pick: Pick, state: MadeForYouUiState, version: Version, actions: BotActions, talkBack: () -> Boolean, modifier: Modifier) {
     SongLine(
-        title = pick.title, artist = if (pick.isNew) "${pick.artist} · new to you" else pick.artist, art = pick.art, why = pick.why, marked = pick.key in version.marks,
-        modifier = modifier.combinedClickable(onClick = { actions.play(from = pick) }, onLongClickLabel = "More for ${pick.title}", onLongClick = { actions.openMenu(pick) }),
+        title = pick.title, artist = if (pick.isNew) stringResource(R.string.madeforyou_artist_new, pick.artist) else pick.artist, art = pick.art, why = pick.why, marked = pick.key in version.marks,
+        modifier = modifier.combinedClickable(onClick = { actions.play(from = pick) }, onLongClickLabel = stringResource(R.string.madeforyou_cd_more_for, pick.title), onLongClick = { actions.openMenu(pick) }),
     ) {
         Row {
             // One button through the whole swap: TalkBack stays on it, and hears what came once its name says so.
             val swapping = state.swapping == pick.key
             RowIcon(
-                Icons.Filled.Loop, if (swapping) "Finding another song for ${pick.title}" else "Swap ${pick.title} for another song",
+                Icons.Filled.Loop, stringResource(if (swapping) R.string.madeforyou_cd_swapping else R.string.madeforyou_cd_swap, pick.title),
                 enabled = state.swapping == null, busy = swapping, said = swapping || pick.key in version.marks,
             ) { actions.swap(pick) }
             // The same when the song goes: the next one comes to this button, and TalkBack hears which.
-            RowIcon(Icons.Filled.Close, "Take out ${pick.title}", said = state.movedUp == pick.key) { actions.drop(pick, stay = talkBack()) }
+            RowIcon(Icons.Filled.Close, stringResource(R.string.madeforyou_cd_take_out, pick.title), said = state.movedUp == pick.key) { actions.drop(pick, stay = talkBack()) }
         }
     }
 }
@@ -235,39 +243,41 @@ private fun ChangeBar(state: MadeForYouUiState, actions: BotActions, modifier: M
                 maxItemsInEachRow = if (textScale() < LARGE_TEXT) 2 else 1,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Want it longer, or slower?", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp), color = Paper)
-                    Text("Turn on Stash Bot to ask for changes.", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = Soft)
+                    Text(stringResource(R.string.madeforyou_off_title), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp), color = Paper)
+                    Text(stringResource(R.string.madeforyou_off_body), style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = Soft)
                 }
                 Box(
                     Modifier.heightIn(min = 44.dp).clip(CircleShape).background(Paper).clickable(role = Role.Button, onClick = actions::askToTurnOn).padding(horizontal = 20.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text("Turn on", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp), color = Ink) }
+                ) { Text(stringResource(R.string.madeforyou_turn_on_cta), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp), color = Ink) }
             }
             return@Column
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CHANGES.forEach { c -> Chip(c) { if (!state.changing) actions.change(c) } }
+            CHANGES.map { stringResource(it) }.forEach { c -> Chip(c) { if (!state.changing) actions.change(c) } }
         }
         Row(
             Modifier.padding(horizontal = 16.dp).fillMaxWidth().heightIn(min = 58.dp).clip(RoundedCornerShape(29.dp)).background(Bar).padding(start = 20.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val style = MaterialTheme.typography.bodyLarge
+            val hint = stringResource(R.string.madeforyou_ask_change_hint)
+            val send = stringResource(R.string.madeforyou_cd_send)
             BasicTextField(
                 value = state.draft, onValueChange = actions::setDraft, maxLines = 4, enabled = !state.changing, textStyle = style.copy(color = Paper), cursorBrush = SolidColor(Paper),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { actions.change(state.draft) }),
-                modifier = Modifier.weight(1f).semantics { contentDescription = "Ask Stash Bot for a change" },
+                modifier = Modifier.weight(1f).semantics { contentDescription = hint },
                 decorationBox = { inner ->
                     Box {
-                        if (state.draft.isEmpty()) Text(if (state.changing) "Changing it…" else "Ask Stash Bot for a change", style = style, color = paper(0.62f))
+                        if (state.draft.isEmpty()) Text(if (state.changing) stringResource(R.string.madeforyou_changing_it) else hint, style = style, color = paper(0.62f))
                         inner()
                     }
                 },
             )
             Box(
                 Modifier.size(44.dp).clip(CircleShape).background(if (state.draft.isBlank()) paper(.3f) else Paper)
-                    .clickable(enabled = !state.changing && state.draft.isNotBlank(), role = Role.Button) { actions.change(state.draft) }.semantics { contentDescription = "Send" },
+                    .clickable(enabled = !state.changing && state.draft.isNotBlank(), role = Role.Button) { actions.change(state.draft) }.semantics { contentDescription = send },
                 contentAlignment = Alignment.Center,
             ) {
                 if (state.changing) CircularProgressIndicator(Modifier.size(18.dp), color = Ink, strokeWidth = 2.dp)

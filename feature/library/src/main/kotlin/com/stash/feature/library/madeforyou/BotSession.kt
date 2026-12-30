@@ -1,5 +1,7 @@
 package com.stash.feature.library.madeforyou
 
+import android.content.Context
+import android.content.res.Resources
 import com.stash.core.data.db.dao.ArtistImageDao
 import com.stash.core.data.madeforyou.Allowance
 import com.stash.core.data.madeforyou.Answer
@@ -32,6 +34,7 @@ import com.stash.core.model.PlaybackSource
 import com.stash.core.model.Playlist
 import com.stash.core.model.Track
 import com.stash.core.model.isCloudSong
+import com.stash.feature.library.R
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -80,6 +83,8 @@ interface BotWatch {
  * its own [scope], so it goes on when the page is left ([BotMaking] keeps it then).
  */
 class BotSession(
+    /** The app: only its words are read from it. */
+    private val context: Context,
     private val made: MadeForYou,
     private val summary: ListeningSummary,
     private val supporter: SupporterRepository,
@@ -138,7 +143,7 @@ class BotSession(
         unseenWhy?.let { why -> _state.update { it.copy(message = why) } }
         unseenWhy = null
         if (ask.isNotBlank() && working) {
-            _state.update { it.copy(ask = ask.take(MAX_ASK), message = "Stash Bot is still on this one. Your words wait on its line.") }
+            _state.update { it.copy(ask = ask.take(MAX_ASK), message = context.getString(R.string.madeforyou_still_on_this)) }
         }
     }
 
@@ -153,7 +158,7 @@ class BotSession(
     /** Whether something may start now; says why not. */
     private fun free(): Boolean {
         val other = watch?.busy(this) ?: return true
-        _state.update { it.copy(message = "Stash Bot is still ${if (other.change) "changing" else "making"} “${other.title}”. One at a time.") }
+        _state.update { it.copy(message = context.getString(if (other.change) R.string.madeforyou_still_changing else R.string.madeforyou_still_making, other.title)) }
         return false
     }
 
@@ -167,7 +172,7 @@ class BotSession(
     }
 
     private fun heard(event: Live) {
-        _state.update { it.copy(making = it.making.after(event)) }
+        _state.update { it.copy(making = it.making.after(event, context.resources)) }
         if (event is Live.Landed) watch?.moved(this, now())
     }
 
@@ -212,7 +217,7 @@ class BotSession(
             val images = artistImages.observeAll().first().associate { it.artistName.lowercase() to it.imageUrl }
             val lists = attempt { music.getAllPlaylists().first() }.orEmpty()
                 .filter { it.isActive && it.trackCount > 0 && it.sourceId != DOWNLOADS_MIX && !it.sourceId.startsWith(MadeForYou.SOURCE_PREFIX) && it.id !in read.cloudOnlyPlaylists }
-                .map { Source(it.name, it.artUrl, songs(it.trackCount), it.id) }
+                .map { Source(it.name, it.artUrl, songs(it.trackCount, context.resources), it.id) }
             _state.update { it.copy(read = read, artists = read.artists.map { name -> Source(name, images[name.lowercase()]) }, playlists = lists) }
             enter()
             followSwitch()
@@ -244,9 +249,9 @@ class BotSession(
             _state.update {
                 // A supporter who is not covered right now is told why they have the free ones.
                 val why = when (pass) {
-                    is OpusPass.Lapsed -> "Your last donation covered Opus playlists until ${day(pass.untilSec)}. Until you give again, you have the free ones."
-                    OpusPass.Reclaim -> "To get your supporter playlists back, tap “I already support Stash” and enter your Ko-fi email once more."
-                    OpusPass.Unknown -> "Stash couldn't confirm your support just now, so these are the free ones."
+                    is OpusPass.Lapsed -> context.getString(R.string.madeforyou_opus_lapsed, day(pass.untilSec))
+                    OpusPass.Reclaim -> context.getString(R.string.madeforyou_opus_reclaim)
+                    OpusPass.Unknown -> context.getString(R.string.madeforyou_opus_unknown)
                     else -> null
                 }
                 val known = it.copy(free = true, allowance = (a as? Answer.Ok)?.value ?: it.allowance, message = why ?: it.message, claim = null)
@@ -407,7 +412,7 @@ class BotSession(
     /** Adds [source], or takes it out when it is already in. */
     override fun toggle(source: Source) = _state.update { s ->
         if (s.around.any { it.key == source.key }) s.copy(around = s.around.filter { it.key != source.key })
-        else if (s.around.size >= MAX_AROUND) s.copy(message = "That's as many as it can build around.")
+        else if (s.around.size >= MAX_AROUND) s.copy(message = context.getString(R.string.madeforyou_max_around))
         else s.copy(around = s.around + source)
     }
 
@@ -429,8 +434,8 @@ class BotSession(
         playlistId = null
         inLibrary = null
         // What is read is known before anything is asked, so the screen starts by saying it.
-        val reading = Feed.Note("Reading ${"%,d".format(read.liked)} likes and ${"%,d".format(read.plays)} plays.")
-        val title = if (surprise || s.ask.isBlank()) "Made for you" else s.ask.trim()
+        val reading = Feed.Note(context.getString(R.string.madeforyou_reading_stats, "%,d".format(read.liked), "%,d".format(read.plays)))
+        val title = if (surprise || s.ask.isBlank()) context.getString(R.string.madeforyou_title) else s.ask.trim()
         _state.update {
             it.copy(
                 stage = Stage.Building, making = Making(done = listOf(reading), title = title, count = s.count), versions = emptyList(), at = 0, saved = false, opened = false,
@@ -502,7 +507,7 @@ class BotSession(
             keeping?.join()
             library.withLock { takeIn() }
             val current = _state.value.version ?: return@launch _state.update { it.copy(changing = false) }
-            val from = Feed.Note("Starting from the ${songs(current.picks.size)} in ${current.name}.")
+            val from = Feed.Note(context.getString(R.string.madeforyou_starting_from, songs(current.picks.size, context.resources), current.name))
             _state.update { it.copy(stage = Stage.Building, making = Making(done = listOf(from), title = ask, count = current.picks.size, change = true)) }
             watch?.started(this@BotSession, now())
             when (val answer = made.change(read.text, brief, current, ask, removed, ::heard)) {
@@ -511,7 +516,7 @@ class BotSession(
                     val before = current.picks.mapTo(HashSet()) { it.key }
                     // The playlist keeps the name it was given first; a change to its songs is not a new playlist.
                     val v = answer.value.let {
-                        it.copy(marks = it.picks.map { p -> p.key }.filterTo(HashSet()) { k -> k !in before }, name = _state.value.version?.name ?: current.name, note = it.note.ifBlank { current.note }, free = s.free, did = "“$ask”: " + it.did.ifBlank { "done" }.replaceFirstChar(Char::lowercase))
+                        it.copy(marks = it.picks.map { p -> p.key }.filterTo(HashSet()) { k -> k !in before }, name = _state.value.version?.name ?: current.name, note = it.note.ifBlank { current.note }, free = s.free, did = context.getString(R.string.madeforyou_did_format, ask, it.did.ifBlank { context.getString(R.string.madeforyou_did_done) }.replaceFirstChar(Char::lowercase)))
                     }
                     // As with a first playlist the screen stays, and the playlist opens when the listener does.
                     _state.update {
@@ -531,7 +536,7 @@ class BotSession(
     private fun refused(answer: Answer<*>, back: Stage) {
         explain(answer, back)
         watch?.ended(this)
-        watch?.failed(this, _state.value.message ?: "Open Stash Bot to see why.", if (back == Stage.Result) playlistId ?: 0 else 0)
+        watch?.failed(this, _state.value.message ?: context.getString(R.string.madeforyou_failed_open), if (back == Stage.Result) playlistId ?: 0 else 0)
     }
 
     private fun explain(answer: Answer<*>, back: Stage) = _state.update {
@@ -542,14 +547,14 @@ class BotSession(
             // Turned off in Settings while this page was open.
             Answer.Off -> base.copy(off = true, stage = Stage.TurnOn, offerFrom = from)
             Answer.NotSupporter -> if (it.free) base.copy(stage = Stage.Offer, offer = OfferWhy.Gate, offerFrom = from)
-            else base.copy(stage = Stage.Offer, message = "Stash could not confirm your support on this phone. Enter your Ko-fi email again.")
-            is Answer.AllowanceUsed -> if (it.free && from != null) base.copy(allowance = answer.allowance ?: it.allowance, message = "That's all the changes for this week. More on ${resetDay(answer.allowance ?: it.allowance)}.")
+            else base.copy(stage = Stage.Offer, message = context.getString(R.string.madeforyou_err_supporter_unconfirmed))
+            is Answer.AllowanceUsed -> if (it.free && from != null) base.copy(allowance = answer.allowance ?: it.allowance, message = context.getString(R.string.madeforyou_err_weekly_changes_used, resetDay(answer.allowance ?: it.allowance, context.resources)))
             else if (it.free) base.copy(allowance = answer.allowance ?: it.allowance, stage = Stage.Offer, offer = OfferWhy.Limit, offerFrom = Stage.Ask)
-            else base.copy(allowance = answer.allowance ?: it.allowance, message = "You've used this month's playlists. More on ${resetDay(answer.allowance ?: it.allowance)}.")
-            Answer.MonthFull -> base.copy(message = "This month's playlists are used up for everyone. They come back on the 1st.")
-            Answer.SlowDown -> base.copy(message = "Give it a moment, then try again.")
-            Answer.Unreachable -> base.copy(message = "Can't reach Stash right now. Check your connection and try again.")
-            else -> base.copy(message = "That didn't work. Try again.")
+            else base.copy(allowance = answer.allowance ?: it.allowance, message = context.getString(R.string.madeforyou_err_monthly_used, resetDay(answer.allowance ?: it.allowance, context.resources)))
+            Answer.MonthFull -> base.copy(message = context.getString(R.string.madeforyou_err_month_full))
+            Answer.SlowDown -> base.copy(message = context.getString(R.string.madeforyou_err_slow_down))
+            Answer.Unreachable -> base.copy(message = context.getString(R.string.madeforyou_err_unreachable))
+            else -> base.copy(message = context.getString(R.string.madeforyou_err_generic))
         }
     }
 
@@ -593,13 +598,13 @@ class BotSession(
             val next = if (pick.isNew) spare(v) ?: findSpares(v).let { spare(v) } ?: ownFor(pick, v) else ownFor(pick, v) ?: spare(v)
             val at = _state.value.version?.picks?.indexOfFirst { it.key == pick.key } ?: -1
             if (next == null || at < 0 || _state.value.version !== v) {
-                _state.update { it.copy(swapping = null, message = if (next == null) "Nothing else fits its place. Stash Bot can change the playlist if you ask." else it.message) }
+                _state.update { it.copy(swapping = null, message = if (next == null) context.getString(R.string.madeforyou_swap_none) else it.message) }
                 return@launch
             }
             spares = spares.filter { it.key != next.key }
             removed = removed + pick
             _state.update { st ->
-                val swapped = v.copy(picks = v.picks.toMutableList().also { it[at] = next }, did = "${next.title} took the place of ${pick.title}.", marks = setOf(next.key))
+                val swapped = v.copy(picks = v.picks.toMutableList().also { it[at] = next }, did = context.getString(R.string.madeforyou_swapped, next.title, pick.title), marks = setOf(next.key))
                 st.copy(swapping = null, versions = st.versions.take(st.at + 1) + swapped, at = st.at + 1, saved = false, rows = st.rows + (next.key to (st.rows[pick.key] ?: pick.key)))
             }
             keep()
@@ -644,7 +649,7 @@ class BotSession(
             do {
                 keepAgain = false
                 if (!save()) {
-                    _state.update { it.copy(saving = false, message = "Couldn't save the playlist.") }
+                    _state.update { it.copy(saving = false, message = context.getString(R.string.madeforyou_err_save)) }
                     return@launch
                 }
             } while (keepAgain)
@@ -713,7 +718,7 @@ class BotSession(
             keeping?.join()
             if (playlistId?.let { id -> attempt { deletes?.delete(id) } } != true) {
                 deleting = false
-                _state.update { it.copy(message = "Couldn't delete the playlist.") }
+                _state.update { it.copy(message = context.getString(R.string.madeforyou_err_delete)) }
                 return@launch
             }
             playlistId = null
@@ -721,7 +726,7 @@ class BotSession(
             removed = emptyList()
             _state.update {
                 if (it.opened) it.copy(gone = true)
-                else it.copy(stage = Stage.Ask, versions = emptyList(), at = 0, saved = false, message = "Deleted “$name”.")
+                else it.copy(stage = Stage.Ask, versions = emptyList(), at = 0, saved = false, message = context.getString(R.string.madeforyou_deleted, name))
             }
             deleting = _state.value.gone
         }
@@ -790,7 +795,7 @@ class BotSession(
 
     override fun sendCode() = claimStep { c ->
         when (val r = supporter.claimStart(c.email)) {
-            ClaimResult.CodeSent -> c.copy(sent = true, note = "If that email has supported Stash, a code is on its way.")
+            ClaimResult.CodeSent -> c.copy(sent = true, note = context.getString(R.string.madeforyou_claim_code_sent))
             else -> c.copy(note = words(r))
         }
     }
@@ -813,10 +818,10 @@ class BotSession(
     }
 
     private fun words(r: ClaimResult): String = when (r) {
-        ClaimResult.BadEmail -> "That doesn't look like an email address."
-        ClaimResult.BadCode -> "That code didn't work. Check it, or send a new one."
-        is ClaimResult.RateLimited -> "Too many tries. Wait a little and try again."
-        ClaimResult.NotConfigured, ClaimResult.Unreachable -> "Can't reach Stash right now. Try again in a moment."
+        ClaimResult.BadEmail -> context.getString(R.string.madeforyou_claim_bad_email)
+        ClaimResult.BadCode -> context.getString(R.string.madeforyou_claim_bad_code)
+        is ClaimResult.RateLimited -> context.getString(R.string.madeforyou_claim_rate_limited)
+        ClaimResult.NotConfigured, ClaimResult.Unreachable -> context.getString(R.string.madeforyou_claim_unreachable)
         ClaimResult.CodeSent, ClaimResult.Unlocked -> ""
     }
 
@@ -843,13 +848,13 @@ class BotSession(
         private const val AROUND_SONGS = 50
         private const val DOWNLOADS_MIX = "stash_downloads_mix"
 
-        internal fun songs(n: Int): String = if (n == 1) "1 song" else "%,d songs".format(n)
+        internal fun songs(n: Int, resources: Resources): String = resources.getQuantityString(R.plurals.madeforyou_songs_count, n, n)
 
         internal fun day(epochSec: Long): String =
             DateTimeFormatter.ofPattern("MMMM d", Locale.getDefault()).format(Instant.ofEpochSecond(epochSec).atZone(ZoneId.systemDefault()))
 
-        internal fun resetDay(a: Allowance?): String =
+        internal fun resetDay(a: Allowance?, resources: Resources): String =
             a?.resetsAt?.takeIf { it > 0 }?.let { DateTimeFormatter.ofPattern("MMMM d", Locale.getDefault()).format(Instant.ofEpochSecond(it).atZone(ZoneOffset.UTC)) }
-                ?: "the 1st"
+                ?: resources.getString(R.string.madeforyou_reset_first)
     }
 }

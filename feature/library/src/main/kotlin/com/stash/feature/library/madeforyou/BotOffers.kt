@@ -29,7 +29,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -40,6 +43,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stash.feature.library.R
 import com.stash.feature.library.record.Cta
 import com.stash.feature.library.record.Ink
 import com.stash.feature.library.record.Kick
@@ -61,49 +65,49 @@ internal fun OfferPane(state: MadeForYouUiState, vm: BotActions, words: Dp, scro
         Spacer(Modifier.height(words))
         val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp)
         if (state.offer == OfferWhy.Gate) {
-            Kick("Stash Bot · for supporters")
-            Text("Playlists made from how you listen", style = question(), color = Paper, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+            Kick(stringResource(R.string.madeforyou_offer_kick_supporters))
+            Text(stringResource(R.string.madeforyou_offer_title), style = question(), color = Paper, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
             Text(
-                "Say what you want to hear, or let it choose. Stash Bot reads your likes, plays, skips and playlists, builds from them, and finds new songs that fit.",
+                stringResource(R.string.madeforyou_offer_body),
                 style = body, color = paper(0.9f), modifier = Modifier.padding(top = 16.dp),
             )
-            Text("Supporters get about 40 playlists a month.", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper, modifier = Modifier.padding(top = 14.dp))
+            Text(stringResource(R.string.madeforyou_offer_note), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper, modifier = Modifier.padding(top = 14.dp))
         } else {
             val of = state.allowance?.of?.takeIf { it > 0 } ?: 3
-            val word = listOf("", "one", "two", "three", "four", "five", "six").getOrNull(of) ?: of.toString()
+            val word = stringArrayResource(R.array.madeforyou_limit_numbers).getOrNull(of - 1) ?: of.toString()
             // "Used", not "made": many changes can use up the week before the last playlist.
-            Kick("$of of $of used this week")
-            Text("That's this week's $word.", style = question(), color = Paper, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+            Kick(stringResource(R.string.madeforyou_limit_kick, of, of))
+            Text(stringResource(R.string.madeforyou_limit_title, word), style = question(), color = Paper, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
             Text(
-                "${word.replaceFirstChar(Char::uppercase)} more on ${BotSession.resetDay(state.allowance)}. The ones you made are in your Library, and they play as often as you like.",
+                stringResource(R.string.madeforyou_limit_body, word.replaceFirstChar(Char::uppercase), BotSession.resetDay(state.allowance, LocalResources.current)),
                 style = body, color = paper(0.9f), modifier = Modifier.padding(top = 16.dp),
             )
             Box(Modifier.padding(top = 26.dp, bottom = 22.dp).fillMaxWidth().height(1.dp).background(paper(0.14f)))
-            Kick("Supporting Stash")
-            Text("About 40 playlists a month", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 27.sp), color = Paper, modifier = Modifier.padding(top = 10.dp))
-            Text("Made by Claude Opus 5.5, which reads more into what you play.", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 23.sp), color = paper(0.8f), modifier = Modifier.padding(top = 8.dp))
+            Kick(stringResource(R.string.madeforyou_supporting_kick))
+            Text(stringResource(R.string.madeforyou_supporting_title), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 27.sp), color = Paper, modifier = Modifier.padding(top = 10.dp))
+            Text(stringResource(R.string.madeforyou_supporting_body), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 23.sp), color = paper(0.8f), modifier = Modifier.padding(top = 8.dp))
         }
         Spacer(Modifier.height(28.dp))
         if (claim == null) {
-            Cta("Support Stash") { uri.openUri(KOFI) }
-            TextLink("I already support Stash", onClick = vm::openClaim)
+            Cta(stringResource(R.string.madeforyou_support_cta)) { uri.openUri(KOFI) }
+            TextLink(stringResource(R.string.madeforyou_already_support), onClick = vm::openClaim)
         } else {
             Field(
-                value = claim.email, onChange = vm::setEmail, hint = "The email you used on Ko-fi",
+                value = claim.email, onChange = vm::setEmail, hint = stringResource(R.string.madeforyou_claim_email_hint),
                 keyboard = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done), onDone = vm::sendCode,
             )
             if (claim.sent) {
                 Spacer(Modifier.height(10.dp))
                 Field(
-                    value = claim.code, onChange = vm::setCode, hint = "The 6-digit code from the email",
+                    value = claim.code, onChange = vm::setCode, hint = stringResource(R.string.madeforyou_claim_code_hint),
                     keyboard = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done), onDone = vm::verifyCode,
                 )
             }
             claim.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = paper(0.9f), modifier = Modifier.padding(top = 12.dp)) }
             Spacer(Modifier.height(18.dp))
-            if (claim.sent) Cta("Unlock", busy = claim.busy, enabled = claim.code.length == 6, onClick = vm::verifyCode)
-            else Cta("Email me a code", busy = claim.busy, enabled = claim.email.isNotBlank(), onClick = vm::sendCode)
-            if (claim.sent) TextLink("Send a new code", onClick = vm::sendCode)
+            if (claim.sent) Cta(stringResource(R.string.madeforyou_claim_unlock), busy = claim.busy, enabled = claim.code.length == 6, onClick = vm::verifyCode)
+            else Cta(stringResource(R.string.madeforyou_claim_send_code), busy = claim.busy, enabled = claim.email.isNotBlank(), onClick = vm::sendCode)
+            if (claim.sent) TextLink(stringResource(R.string.madeforyou_claim_resend), onClick = vm::sendCode)
         }
         Spacer(Modifier.navigationBarsPadding().height(24.dp))
     }
@@ -120,27 +124,26 @@ internal fun TurnOnStashBot(busy: Boolean, words: Dp, scroll: ScrollState, onTur
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Column(Modifier.weight(1f).fadeEdges(top = 0.dp, bottom = 26.dp).verticalScroll(scroll)) {
             Spacer(Modifier.height(words))
-            Kick("Stash Bot is off")
-            Text("Turn on Stash Bot?", style = question(), color = Paper, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+            Kick(stringResource(R.string.madeforyou_turn_on_kick))
+            Text(stringResource(R.string.madeforyou_turn_on_title), style = question(), color = Paper, modifier = Modifier.padding(top = 4.dp).semantics { heading() })
             Text(
-                "It makes playlists from how you listen. Each time you ask for one, or change one, Stash sends this to Claude, Anthropic's AI:",
+                stringResource(R.string.madeforyou_turn_on_body),
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 21.sp, letterSpacing = 0.sp), color = paper(0.9f), modifier = Modifier.padding(top = 8.dp),
             )
             Spacer(Modifier.height(6.dp))
-            Sent("Songs, artists and genres you play most, with counts", yes = true)
-            Sent("What you liked, skipped and played lately, and when you listen", yes = true)
-            Sent("Your last few Stash Bot playlists, and what you build around or leave out", yes = true)
-            Sent("The words you type", yes = true)
+            Sent(stringResource(R.string.madeforyou_sent_1), yes = true)
+            Sent(stringResource(R.string.madeforyou_sent_2), yes = true)
+            Sent(stringResource(R.string.madeforyou_sent_3), yes = true)
+            Sent(stringResource(R.string.madeforyou_sent_4), yes = true)
             Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(paper(0.14f)))
-            Sent("Never your name, logins, files, where you are, or songs only in your cloud storage", yes = false)
+            Sent(stringResource(R.string.madeforyou_sent_never), yes = false)
             Text(
-                "Stash's server passes it on and keeps no copy. Anthropic deletes it within 30 days, with a few exceptions. " +
-                    "You can turn Stash Bot off again in Settings, under Library & Storage.",
+                stringResource(R.string.madeforyou_turn_on_privacy),
                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp), color = Soft, modifier = Modifier.padding(top = 8.dp, bottom = 26.dp),
             )
         }
-        Cta("Turn on", busy = busy, onClick = onTurnOn)
-        TextLink("Not now", onClick = onNotNow)
+        Cta(stringResource(R.string.madeforyou_turn_on_cta), busy = busy, onClick = onTurnOn)
+        TextLink(stringResource(R.string.madeforyou_not_now), onClick = onNotNow)
         Spacer(Modifier.navigationBarsPadding().height(12.dp))
     }
 }
@@ -149,7 +152,7 @@ internal fun TurnOnStashBot(busy: Boolean, words: Dp, scroll: ScrollState, onTur
 private fun Sent(text: String, yes: Boolean) {
     Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(26.dp).clip(CircleShape).background(if (yes) Paper else paper(0.14f)), contentAlignment = Alignment.Center) {
-            Icon(if (yes) Icons.Filled.Check else Icons.Filled.Close, contentDescription = if (yes) "Sent" else "Never sent", tint = if (yes) Ink else Paper, modifier = Modifier.size(15.dp))
+            Icon(if (yes) Icons.Filled.Check else Icons.Filled.Close, contentDescription = stringResource(if (yes) R.string.madeforyou_cd_sent else R.string.madeforyou_cd_never_sent), tint = if (yes) Ink else Paper, modifier = Modifier.size(15.dp))
         }
         Text(text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp), color = Paper, modifier = Modifier.padding(start = 14.dp))
     }
