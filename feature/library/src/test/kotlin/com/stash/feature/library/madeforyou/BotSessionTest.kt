@@ -98,7 +98,7 @@ class BotSessionTest {
         player = mockk(relaxed = true),
         bot = StashBotPreference.Fixed(on = true),
         scope = pageScope(),
-        openings = mockk { coEvery { read(any()) } returns listOf(midnight) },
+        openings = mockk { coEvery { read(any(), any()) } returns listOf(midnight) },
         swaps = swaps,
     ).also { it.until { s -> s.stage == Stage.Ask && s.read != null && s.openings.isNotEmpty() } }
 

@@ -16,6 +16,7 @@ import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.supporter.SupporterRepository
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.RadioStarter
+import com.stash.feature.library.R
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -117,14 +118,15 @@ class BotMaking @Inject constructor(
     override fun done(session: BotSession, name: String, songs: Int, change: Boolean, playlistId: Long) {
         if (session.visible) return
         session.unseenSince = SystemClock.elapsedRealtime()
-        run.tellReady(name, songs, change, playlistId)
+        val text = context.resources.getQuantityString(if (change) R.plurals.madeforyou_told_changed else R.plurals.madeforyou_told_made, songs, songs)
+        run.tell(context.getString(R.string.madeforyou_told_ready, name), text, playlistId)
     }
 
     override fun failed(session: BotSession, why: String, playlistId: Long) {
         if (session.visible) return
         session.unseenSince = SystemClock.elapsedRealtime()
         session.unseenWhy = why
-        run.tellFailed(why, playlistId)
+        run.tell(context.getString(R.string.madeforyou_told_failed), why, playlistId)
     }
 
     private companion object {

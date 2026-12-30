@@ -55,11 +55,9 @@ class BotRunTest {
         assertThat(awake.await()).isEqualTo(ListenableWorker.Result.success())
     }
 
-    @Test fun `what it tells is plain, and a playlist's notice opens it`() {
-        run.tellReady("Low Lamps", songs = 25, change = false, playlistId = 7)
+    @Test fun `what it tells stands in the shade until it is seen`() {
+        run.tell("“Low Lamps” is ready", "25 songs, made by Stash Bot", 7L)
         verify { told.showStashBot("“Low Lamps” is ready", "25 songs, made by Stash Bot", 7L) }
-        run.tellReady("Low Lamps", songs = 1, change = true, playlistId = 7)
-        verify { told.showStashBot("“Low Lamps” is ready", "1 song, changed as you asked", 7L) }
 
         val real = SyncNotificationManager(context)
         val shade = shadowOf(context.getSystemService(NotificationManager::class.java))

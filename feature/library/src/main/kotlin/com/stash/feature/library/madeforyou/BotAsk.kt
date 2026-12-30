@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stash.core.data.madeforyou.Allowance
 import com.stash.core.data.madeforyou.Opening
+import com.stash.core.data.madeforyou.OpeningKind
 import com.stash.core.ui.components.StashModalBottomSheet
 import com.stash.core.ui.components.sheetBarsFollow
 import com.stash.feature.library.R
@@ -248,6 +249,15 @@ internal fun PickerList(state: MadeForYouUiState, actions: BotActions) {
 
 @Composable
 private fun PickRow(source: Source, on: Boolean, onClick: () -> Unit) = TickRow(source.name, source.sub, source.image, on, square = source.playlistId != null, onClick = onClick)
+
+/** What an opening says. The words go to Stash Bot as the ask, in the listener's language. */
+internal fun openingWords(kind: OpeningKind, genre: String, since: String, resources: Resources): String = when (kind) {
+    OpeningKind.AfterMidnight -> resources.getString(R.string.madeforyou_open_midnight)
+    OpeningKind.LikedNeverPlayed -> resources.getString(R.string.madeforyou_open_never_played)
+    OpeningKind.Untouched -> resources.getString(R.string.madeforyou_open_untouched, genre, since)
+    OpeningKind.LikedAndForgotten -> resources.getString(R.string.madeforyou_open_forgotten)
+    OpeningKind.LikeOnRepeat -> resources.getString(R.string.madeforyou_open_on_repeat)
+}
 
 /** What is left of the listener's playlists: a week's free ones, or a supporter's month. */
 internal fun leftWords(a: Allowance, resources: Resources): String =

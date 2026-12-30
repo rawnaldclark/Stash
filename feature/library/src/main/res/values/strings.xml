@@ -550,7 +550,20 @@
     <string name="madeforyou_still_changing">Stash Bot is still changing “%s”. One at a time.</string>
     <!-- Words brought along from New mix while Stash Bot is busy: they are on the line for the next one. -->
     <string name="madeforyou_still_on_this">Stash Bot is still on this one. Your words wait on its line.</string>
-    <!-- In a notification, when it couldn't finish and there is nothing more to say about it. -->
+    <!-- The notification when it finished with its screen closed. %s = the playlist. -->
+    <string name="madeforyou_told_ready">“%s” is ready</string>
+    <!-- Under it: a playlist it made, and one it changed. -->
+    <plurals name="madeforyou_told_made">
+        <item quantity="one">%d song, made by Stash Bot</item>
+        <item quantity="other">%d songs, made by Stash Bot</item>
+    </plurals>
+    <plurals name="madeforyou_told_changed">
+        <item quantity="one">%d song, changed as you asked</item>
+        <item quantity="other">%d songs, changed as you asked</item>
+    </plurals>
+    <!-- The notification when it couldn't; what went wrong is under it. -->
+    <string name="madeforyou_told_failed">Stash Bot couldn\'t finish</string>
+    <!-- Under that, when there is nothing more to say about it. -->
     <string name="madeforyou_failed_open">Open Stash Bot to see why.</string>
     <!-- Swapping one song for another: nothing was found for it. -->
     <string name="madeforyou_swap_none">Nothing else fits its place. Stash Bot can change the playlist if you ask.</string>
@@ -628,6 +641,13 @@
     <string name="madeforyou_ask_hint">Say it in your own words</string>
     <!-- Screen reader: the X beside the words on the line, which empties it. -->
     <string name="madeforyou_cd_clear_line">Clear the line</string>
+    <!-- Ways to start, offered under that line from what the listener plays. A tap writes the words on the line, so they are the listener's own. -->
+    <string name="madeforyou_open_midnight">What I play after midnight</string>
+    <string name="madeforyou_open_never_played">Liked songs I\'ve never played</string>
+    <!-- %1$s = a genre, %2$s = a month, with its year when it is long ago: "Soul I haven't touched since August". -->
+    <string name="madeforyou_open_untouched">%1$s I haven\'t touched since %2$s</string>
+    <string name="madeforyou_open_forgotten">Songs I liked and forgot about</string>
+    <string name="madeforyou_open_on_repeat">New songs like the ones on repeat</string>
     <string name="madeforyou_thin_listening">Play and like a little more first: there isn\'t enough listening yet to make one from.</string>
     <string name="madeforyou_thin_cloud_note">" Songs from your cloud storage don\'t count, because Stash Bot never sees them."</string>
     <string name="madeforyou_surprise_title">Surprise me</string>

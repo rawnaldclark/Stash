@@ -44,7 +44,8 @@ class OpeningsTest {
         db.artistGenreDao().upsertAll(listOf("Al Green", "Ann Peebles").map { ArtistGenreEntity(artistName = it, genres = """[{"g":"soul","w":1.0}]""", status = "TAGGED", fetchedAt = now) })
     }
 
-    private suspend fun read() = Openings(db.listeningSummaryDao()).read(now)
+    /** The page has the real words; here an opening says its kind, and the genre and month it is about. */
+    private suspend fun read() = Openings(db.listeningSummaryDao()).read(now) { kind, genre, since -> listOf(kind.name, genre, since).filter { it.isNotEmpty() }.joinToString(" ") }
 
     @Test fun `with nothing played there are none`() = runBlocking<Unit> {
         assertThat(read()).isEmpty()
@@ -57,7 +58,7 @@ class OpeningsTest {
         soul(last = at(2026, 8, 15))
 
         val all = read()
-        assertThat(all.map { it.words }).containsExactly("What I play after midnight", "Liked songs I've never played", "Soul I haven't touched since August").inOrder()
+        assertThat(all.map { it.words }).containsExactly("AfterMidnight", "LikedNeverPlayed", "Untouched Soul August").inOrder()
         assertThat(all[0].songs.map { it.title }).containsExactlyElementsIn((1..7).map { "Night $it" })
         assertThat(all[2].songs.map { it.artist }.toSet()).containsExactly("Al Green", "Ann Peebles")
         assertThat(all.mapNotNull { it.cover }.toSet()).hasSize(3)
@@ -69,7 +70,7 @@ class OpeningsTest {
         assertThat(read().map { it.words }.filter { "Soul" in it }).isEmpty()
         db.clearAllTables()
         soul(last = at(2025, 11, 3))
-        assertThat(read().map { it.words }).contains("Soul I haven't touched since November 2025")
+        assertThat(read().map { it.words }).contains("Untouched Soul November 2025")
     }
 
     @Test fun `what is in the listener's own cloud storage opens nothing`() = runBlocking<Unit> {

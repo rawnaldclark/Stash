@@ -5,8 +5,10 @@ import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.madeforyou.Allowance
 import com.stash.core.data.madeforyou.ListeningSummary
 import com.stash.core.data.madeforyou.Opening
+import com.stash.core.data.madeforyou.OpeningKind
 import com.stash.core.data.madeforyou.Pick
 import com.stash.core.data.madeforyou.Version
+import com.stash.feature.library.R
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -37,6 +39,18 @@ class BotWordsTest {
         assertThat(markedWords(v, resources)).isEqualTo("2 songs came in, marked below")
         assertThat(markedWords(v.copy(picks = listOf(pick("Words"))), resources)).isEqualTo("1 song came in, marked below")
         assertThat(markedWords(v.copy(marks = emptySet()), resources)).isNull()
+    }
+
+    @Test fun `an opening says what it is about`() {
+        fun says(kind: OpeningKind) = openingWords(kind, "Soul", "August", resources)
+        assertThat(OpeningKind.entries.map(::says)).containsExactly(
+            "What I play after midnight", "Liked songs I've never played", "Soul I haven't touched since August", "Songs I liked and forgot about", "New songs like the ones on repeat",
+        ).inOrder()
+    }
+
+    @Test fun `a notice says what came of it`() {
+        assertThat(resources.getQuantityString(R.plurals.madeforyou_told_made, 25, 25)).isEqualTo("25 songs, made by Stash Bot")
+        assertThat(resources.getQuantityString(R.plurals.madeforyou_told_changed, 1, 1)).isEqualTo("1 song, changed as you asked")
     }
 
     @Test fun `the openings make room for themselves, and step aside once something is typed`() {
