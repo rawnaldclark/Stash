@@ -386,6 +386,37 @@ class MixPoolTest {
     }
 
     @Test
+    fun `a listed song hardly anyone tagged gets in once its artist's own list says it is well played`() = runTest {
+        nothingElse()
+        coEvery { lastFm.getTagTopTracks("shoegaze", any()) } returns Result.success(listOf(song("Ride", "Taste"), song("Ride", "Demo")))
+        coEvery { lastFm.getTagTopArtists("shoegaze", any()) } returns Result.success(listOf(LastFmTopArtist("Ride", 0)))
+        coEvery { lastFm.getArtistTopTags("Ride") } returns Result.success(shoegaze)
+        coEvery { lastFm.getArtistTopTracks("Ride", any()) } returns
+            Result.success(listOf(LastFmTopTrack("Ride", "Taste", 900_000), LastFmTopTrack("Ride", "Demo", 300)))
+        reading { tags("shoegaze" to 1f) }
+
+        val built = pool.build(MixPicks(genres = listOf("shoegaze")))
+
+        assertEquals(listOf("Taste"), built.songs.map { it.title })
+        assertFalse(built.songs.single().own)
+    }
+
+    @Test
+    fun `an artist whose listed songs are from other years is still asked for the ones from these`() = runTest {
+        nothingElse()
+        musicBrainzHas(Triple("Elton John", "Your Song", "1970-04-10"), Triple("Elton John", "Tiny Dancer", "1971-11-05"), Triple("Elton John", "I'm Still Standing", "1983-07-01"))
+        coEvery { lastFm.getTagTopTracks("rock", any()) } returns Result.success(listOf(song("Elton John", "Your Song"), song("Elton John", "Tiny Dancer")))
+        coEvery { lastFm.getArtistTopTags("Elton John") } returns Result.success(tags("rock" to 1f, "piano" to 0.5f, "singer" to 0.4f))
+        coEvery { lastFm.getArtistTopTracks("Elton John", any()) } returns
+            Result.success(listOf(song("Elton John", "Your Song"), song("Elton John", "Tiny Dancer"), song("Elton John", "I'm Still Standing")))
+        reading { tags("rock" to 1f, "piano" to 0.5f, "singer" to 0.4f) }
+
+        val built = pool.build(MixPicks(genres = listOf("rock"), years = 1980..1989))
+
+        assertEquals(listOf("I'm Still Standing" to 1983), built.songs.map { it.title to it.year })
+    }
+
+    @Test
     fun `a search asks Last fm no more than it may`() = runTest {
         nothingElse()
         var clock = 0L

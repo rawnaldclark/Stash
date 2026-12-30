@@ -289,9 +289,10 @@ class MixPool @Inject constructor(
         var least = 0f
         var lean = 0f
 
-        /** Of their songs that were read: the ones that fit, and the ones that don't. */
+        /** Of their songs that were read: the ones that fit, the ones that don't, and the ones that would but are from other years. */
         var fits = 0
         var misses = 0
+        var outside = 0
 
         /** Their tags were asked for, and their own top songs. */
         var read = false
@@ -391,17 +392,17 @@ class MixPool @Inject constructor(
                 val some = likeliest(moodOnly)
                 val good = some.filter { (a, c) -> chance(a) * tagged(c) >= LIKELY }
                 if (good.size < CHUNK / 2 && widen(moodOnly)) continue
-                val next = good.ifEmpty { some }
+                // Years have few artists. With none left, the ones that fit are read further: the queue takes the best few songs of each.
+                val next = good.ifEmpty { some }.ifEmpty { if (span == null || moodOnly) some else likeliest(moodOnly = false, most = PER_ARTIST) }
                 if (next.isEmpty()) break
-                val before = fits.size
                 val askedBefore = spent.asked.get()
-                read(next)
+                val fit = read(next)
                 while (undated.size >= QUICK_GROUP || undated.isNotEmpty() && usable < soon) date()
                 // Songs the phone still knows from the last search cost nothing, and say nothing about the ones after them.
-                if (spent.asked.get() - askedBefore >= next.size / 2) came.addLast(fits.size - before)
+                if (spent.asked.get() - askedBefore >= next.size / 2) came.addLast(fit)
                 hand()
-                // The lists have run dry: what is still to read hardly ever fits.
-                if (usable >= soon && came.size >= DRY && came.takeLast(DRY).sum() < DRY * CHUNK / 8) break
+                // The lists have run dry: what is still to read hardly ever fits. Songs of other years are most of what a mix of years reads.
+                if (usable >= soon && came.size >= DRY && came.takeLast(DRY).sum() < DRY * CHUNK / (if (span == null) 8 else 20)) break
             }
             while (undated.isNotEmpty() && dated < VERIFY) date()
             trace(Guess.entries.joinToString(" ", "${picks.key}: ") { "$it ${hits[it.ordinal]}/${reads[it.ordinal]}" } + ", $usable to use")
@@ -453,21 +454,21 @@ class MixPool @Inject constructor(
         private fun chance(a: Act): Float {
             val g = a.guess.ordinal
             val first = ((hits[g] + 3 * a.guess.chance) / (reads[g] + 3)).coerceAtLeast(if (a.guess.worthATry) LIKELY else 0f)
-            val n = a.fits + a.misses
+            val n = a.fits + a.misses + a.outside
             return if (n > 0) (a.fits + first) / (n + 1) else if (a.guess == Guess.Read) (first * (.3f + 1.4f * a.least)).coerceAtLeast(LIKELY) else first
         }
 
         /** How likely a song has tags of its own to judge it by, by its play count where that is known: hardly anyone tags a song few play. */
         private fun tagged(c: Cand): Float = if (c.plays == 0) 1f else FEW_PLAYS + (1 - FEW_PLAYS) * (c.plays / KNOWN_PLAYS.toFloat()).coerceAtMost(1f)
 
-        /** The next songs to read: a chunk of the likeliest, at most two of an artist, and none of one who has their few already. */
-        private fun likeliest(moodOnly: Boolean): List<Pair<Act, Cand>> = acts.values
-            .filter { it.fits < PER_ACT && it.waiting.isNotEmpty() }
+        /** The next songs to read: a chunk of the likeliest, at most two of an artist, and none of one who has [most] already. */
+        private fun likeliest(moodOnly: Boolean, most: Int = PER_ACT): List<Pair<Act, Cand>> = acts.values
+            .filter { it.fits < most && it.waiting.isNotEmpty() }
             .flatMap { a ->
                 val likely = chance(a)
                 val ofMood = ArtistKey.of(a.name) in moodActs
                 fun listed(c: Cand) = SongKey.of(c.artist, c.title) in moodSongs
-                a.waiting.filter { !moodOnly || ofMood || listed(it) }.sortedByDescending { listed(it) }.take(minOf(2, PER_ACT - a.fits)).mapIndexed { n, c ->
+                a.waiting.filter { !moodOnly || ofMood || listed(it) }.sortedByDescending { listed(it) }.take(minOf(2, most - a.fits)).mapIndexed { n, c ->
                     val mood = if (listed(c)) 1.4f else if (ofMood) 1.2f else 1f
                     Triple(a, c, likely * tagged(c) * mood + NEAR_FIRST * (nearOf[SongKey.of(c.artist, c.title)] ?: 0f) - n * .05f - a.at * .0003f)
                 }
@@ -500,6 +501,7 @@ class MixPool @Inject constructor(
             }
             more.each { a ->
                 a.asked = true
+                a.outside = 0
                 // For years, only the songs MusicBrainz dates inside them are worth a read.
                 val inside = if (span == null) null else titlesIn(a.name, span).orEmpty().ifEmpty { return@each emptyList() }
                 val top = ask { lastFm.getArtistTopTracks(a.name, if (inside == null) DEEP else LIST) }.orEmpty()
@@ -525,7 +527,9 @@ class MixPool @Inject constructor(
             return tags
         }
 
-        private suspend fun read(songs: List<Pair<Act, Cand>>) {
+        /** Reads [songs]' own tags and keeps the ones that fit; how many do, whatever their year. */
+        private suspend fun read(songs: List<Pair<Act, Cand>>): Int {
+            var fitting = 0
             looked += songs.size
             songs.forEach { (a, c) -> a.waiting.remove(c) }
             // No answer is not "no tags": a song Last.fm didn't answer for is not judged this time.
@@ -538,20 +542,25 @@ class MixPool @Inject constructor(
                 val own = answers[i] ?: return@forEachIndexed
                 val key = SongKey.of(c.artist, c.title)
                 val read = MixFit.tagsOf(own, if (own.size >= MixFit.OWN_TAGS) emptyList() else a.tags.orEmpty())
-                // A song whose own tags name other years is not asked about, unless MusicBrainz has it from these.
-                val fit = if (counts(c, own) && (span == null || c.inside || !MixFit.datedOutside(own, span))) MixFit.fit(read, gates) else 0f
+                val fit = if (counts(c, own)) MixFit.fit(read, gates) else 0f
                 reads[a.guess.ordinal]++
+                // From a genre's list, with too few tags to go by: it is read again when its artist's own list says how much it is played.
+                if (c.plays == 0 && !counts(c, own)) { seen -= key; return@forEachIndexed }
                 // Nobody tagged this one, so nobody tagged the ones of theirs that are played less.
-                if (c.plays > 0 && !counts(c, own)) a.waiting.removeAll { it.plays in 1..c.plays }
+                if (c.plays > 0 && !counts(c, own)) a.waiting.removeAll { it.plays in 1..c.plays / 2 }
                 if (fit <= 0f) { a.misses++; return@forEachIndexed }
+                // A song whose own tags name other years is not asked about, unless MusicBrainz has it from these.
+                if (span != null && !c.inside && MixFit.datedOutside(own, span)) { a.outside++; return@forEachIndexed }
                 // The mood, by the song's own tags; failing that by its artist's, which says less.
                 val mood = moods.maxOfOrNull { m ->
                     MixFit.carry(read, m).takeIf { it > 0f }?.let { 0.5f + 0.5f * it } ?: if (MixFit.carry(a.tags.orEmpty(), m, minWeight = 0f) > 0f) ARTIST_MOOD else 0f
                 } ?: 0f
                 if (moods.isNotEmpty()) said[key] = read
+                fitting++
                 val song = Song(c.artist, c.title, fit, own = own.size >= MixFit.OWN_TAGS, plays = c.plays, mood = mood, near = nearOf[key] ?: 0f)
                 if (span == null) keep(a, song) else undated += a to song
             }
+            return fitting
         }
 
         private fun keep(a: Act, song: Song) {
@@ -566,7 +575,7 @@ class MixPool @Inject constructor(
             undated.subList(0, group.size).clear()
             dated += group.size
             val found = firstYears(group.map { it.second }, span ?: return)
-            for ((a, s) in group) found[SongKey.of(s.artist, s.title)]?.let { keep(a, s.copy(year = it)) } ?: a.misses++
+            for ((a, s) in group) found[SongKey.of(s.artist, s.title)]?.let { keep(a, s.copy(year = it)) } ?: a.outside++
         }
 
         /** Hands the newest finds over while the mix is short: [GROUP] at a time, or fewer when that completes it. */
