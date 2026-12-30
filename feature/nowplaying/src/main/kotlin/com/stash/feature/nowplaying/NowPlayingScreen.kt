@@ -109,6 +109,7 @@ import coil3.compose.AsyncImage
 import com.stash.core.model.RepeatMode
 import com.stash.core.model.isFlac
 import com.stash.core.model.isScannedSong
+import com.stash.core.model.keepsFileWhenBlocked
 import com.stash.core.model.shownAlbum
 import com.stash.core.model.shownArt
 import com.stash.core.model.shownArtist
@@ -1043,10 +1044,13 @@ fun NowPlayingScreen(
             },
             text = {
                 androidx.compose.material3.Text(
-                    if (pendingBlock) {
-                        "It's deleted from your device and every playlist, and future syncs never bring it back."
-                    } else {
-                        "It's deleted from your device and removed from your playlists and Liked Songs."
+                    when {
+                        // An imported song's file isn't Stash's: the block leaves it in its folder.
+                        pendingBlock && track.keepsFileWhenBlocked ->
+                            "It's removed from your library and every playlist, and future syncs never bring it back. " +
+                                "Its file stays where it is."
+                        pendingBlock -> "It's deleted from your device and every playlist, and future syncs never bring it back."
+                        else -> "It's deleted from your device and removed from your playlists and Liked Songs."
                     },
                 )
             },
