@@ -1,3 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="library_sort_album">Album</string>
+    <string name="playlist_file_kind">Playlist</string>
+    <string name="link_import_retry">Réessayer</string>
+    <string name="library_tab_liked">Aimé</string>
+    <string name="library_sort_sheet_title">Trier &amp; filtrer</string>
+    <string name="library_sort_by">Trier par</string>
+    <string name="library_album_view_artist">Voir l\'artiste</string>
+    <string name="library_sort_sheet_title_sort_only">Trier</string>
+    <string name="library_sort_file_size">Taille du fichier</string>
+    <string name="library_sort_recently_liked">Aimés récemment</string>
+    <string name="library_sort_a_to_z">A - Z</string>
+    <string name="library_sort_total_length">Durée totale</string>
+    <string name="library_sort_artist_page_button">Trier les morceaux</string>
+    <string name="library_sort_recently_added">Ajoutés récemment</string>
+    <string name="library_sort_title">Titre</string>
+    <string name="library_sort_artist">Artiste</string>
+    <string name="library_sort_most_played">Les plus écoutés</string>
+    <string name="library_sort_recently_played">Écoutés récemment</string>
+    <string name="library_sort_duration">Durée</string>
+    <string name="library_sort_genre">Genres</string>
 </resources>
