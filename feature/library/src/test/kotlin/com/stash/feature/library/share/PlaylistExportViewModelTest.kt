@@ -2,6 +2,8 @@ package com.stash.feature.library.share
 
 import androidx.lifecycle.ViewModelStore
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.data.library.FirstNames
+import com.stash.core.data.library.SongEdit
 import com.stash.core.data.playlistfile.PlaylistFileExport
 import com.stash.core.data.playlistfile.PlaylistFileExportResult
 import com.stash.core.data.repository.MusicRepository
@@ -30,17 +32,25 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /** Issue #1111: the share sheet's "Save as text file" and "Add to YouTube Music". */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class PlaylistExportViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val export = mockk<PlaylistFileExport>()
     private val youTube = mockk<YouTubeMusicPlaylistExport>()
     private val music = mockk<MusicRepository>()
     private val exported = mockk<ExportedYouTubePlaylists>(relaxed = true)
-    private val exports = PlaylistYouTubeExports(youTube, music, exported, CoroutineScope(SupervisorJob() + dispatcher))
-    private fun newVm() = PlaylistExportViewModel(export, youTube, exports)
+    private val exports by lazy {
+        PlaylistYouTubeExports(youTube, music, exported, RuntimeEnvironment.getApplication(), CoroutineScope(SupervisorJob() + dispatcher))
+    }
+    private fun newVm() = PlaylistExportViewModel(export, youTube, exports, RuntimeEnvironment.getApplication())
     @Before fun setUp() { Dispatchers.setMain(dispatcher) }
     @After fun tearDown() { Dispatchers.resetMain() }
 
@@ -114,6 +124,21 @@ class PlaylistExportViewModelTest {
         assertThat(s.playlistUrl).isEqualTo("https://music.youtube.com/playlist?list=PLx")
         assertThat(s.missing).containsExactly("Nobody - Unknown song")
         assertThat(s.missingTitle).isEqualTo("Not found on YouTube Music")
+    }
+
+    @Test fun `a renamed song is looked for by the names it came with, and listed by the listener's`() = runTest(dispatcher) {
+        FirstNames.keep(mapOf(3L to SongEdit("Starlings", "Elbow", "", "")))
+        try {
+            coEvery { music.getSongsByPlaylist(7) } returns flowOf(listOf(Track(id = 3, title = "Birds Test", artist = "Nobody Test")))
+            val asked = YouTubeExportSong("Elbow", "Starlings")
+            coEvery { youTube.export("Road trip", listOf(asked), any(), any()) } returns
+                YouTubeMusicExportResult.Created("PLx", added = 0, listOf(YouTubeExportMiss(asked, Why.NOT_FOUND)))
+            val vm = newVm()
+            vm.addToYouTubeMusic(7, "Road trip"); advanceUntilIdle()
+            assertThat(vm.youTubeState(7).first().missing).containsExactly("Nobody Test - Birds Test")
+        } finally {
+            FirstNames.keep(emptyMap())
+        }
     }
 
     @Test fun `songs missing for another reason than no match are listed too, and the message says why`() = runTest(dispatcher) {

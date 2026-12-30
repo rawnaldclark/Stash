@@ -115,7 +115,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -157,6 +160,7 @@ import coil3.request.crossfade
 import com.stash.core.data.madeforyou.Pick
 import com.stash.core.data.madeforyou.Version
 import com.stash.core.ui.theme.StashTheme
+import com.stash.feature.library.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -169,7 +173,12 @@ private fun paper(alpha: Float) = Color.White.copy(alpha = alpha)
 private val Sheet = Color(0xFF101016)
 private val Soft = paper(0.72f)
 
-private val CHANGES = listOf("Longer", "More new songs", "Only songs I have", "Slower at the end")
+private val CHANGES = listOf(
+    R.string.madeforyou_change_longer,
+    R.string.madeforyou_change_more_new,
+    R.string.madeforyou_change_only_mine,
+    R.string.madeforyou_change_slower_end,
+)
 
 /**
  * Playlists curated by Claude Opus from the listener's own listening: say what you want (or let it choose), build it
@@ -228,30 +237,35 @@ fun MadeForYouScreen(onBack: () -> Unit, onOpenHome: () -> Unit = onBack, viewMo
         }
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 20.dp, top = 6.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             // Once the playlist is whole and saved there is nothing left to stop: it is the Result screen's Back.
-            if (state.stage == Stage.Building && !state.making.ready) IconBtn(Icons.Filled.Close, "Stop", onClick = back) else IconBtn(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = back)
+            if (state.stage == Stage.Building && !state.making.ready) IconBtn(Icons.Filled.Close, stringResource(R.string.madeforyou_stop), onClick = back) else IconBtn(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.library_back), onClick = back)
             Spacer(Modifier.weight(1f))
             state.allowance?.takeIf { state.stage == Stage.Ask || state.stage == Stage.Result }?.let { a ->
                 val words = when {
-                    a.free && state.stage == Stage.Ask -> "${a.left} of ${a.of} free this week"
-                    a.free -> "${a.left} free left"
-                    state.stage == Stage.Ask -> "${a.left} left this month"
-                    else -> "${a.left} left"
+                    a.free && state.stage == Stage.Ask -> stringResource(R.string.madeforyou_allowance_free_week, a.left, a.of)
+                    a.free -> stringResource(R.string.madeforyou_allowance_free_left, a.left)
+                    state.stage == Stage.Ask -> stringResource(R.string.madeforyou_allowance_month_left, a.left)
+                    else -> stringResource(R.string.madeforyou_allowance_left, a.left)
                 }
-                Text(words, style = MaterialTheme.typography.bodySmall, color = Soft, modifier = Modifier.semantics { contentDescription = "${a.left} ${if (a.free) "free " else ""}playlists left this ${if (a.free) "week" else "month"}" })
+                val cd = stringResource(
+                    if (a.free) R.string.madeforyou_allowance_cd_free_week else R.string.madeforyou_allowance_cd_month,
+                    a.left,
+                )
+                Text(words, style = MaterialTheme.typography.bodySmall, color = Soft, modifier = Modifier.semantics { contentDescription = cd })
             }
             // A supporter this phone doesn't know yet signs in here, in sight on every phone (under Surprise it hid behind the tray).
             if (state.free && state.stage == Stage.Ask) {
                 Spacer(Modifier.width(10.dp))
+                val signInLabel = stringResource(R.string.madeforyou_supporter_signin_cd)
                 Text(
-                    "Supporter sign-in", style = MaterialTheme.typography.labelLarge, color = Paper, maxLines = 1,
+                    stringResource(R.string.madeforyou_supporter_signin), style = MaterialTheme.typography.labelLarge, color = Paper, maxLines = 1,
                     modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(paper(0.14f))
-                        .clickable(role = Role.Button, onClickLabel = "Sign in as a supporter", onClick = viewModel::signInAsSupporter)
+                        .clickable(role = Role.Button, onClickLabel = signInLabel, onClick = viewModel::signInAsSupporter)
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
             if (state.stage == Stage.Result && (state.saved || state.saving) && !state.changing) {
                 Spacer(Modifier.width(4.dp))
-                IconBtn(Icons.Filled.Delete, "Delete this playlist", onClick = viewModel::askDelete)
+                IconBtn(Icons.Filled.Delete, stringResource(R.string.madeforyou_cd_delete_playlist), onClick = viewModel::askDelete)
             }
         }
         state.message?.let { m ->
@@ -292,7 +306,7 @@ private fun SongMenus(menu: SongMenu?, vm: MadeForYouViewModel) {
                 onViewArtist = pages.viewArtistOf { vm.closeMenu() },
                 onDismiss = vm::closeMenu,
                 extraOptions = {
-                    SheetOptionRow(icon = Icons.Outlined.RemoveCircleOutline, label = "Take out of this playlist", onClick = { vm.drop(m.pick); vm.closeMenu() })
+                    SheetOptionRow(icon = Icons.Outlined.RemoveCircleOutline, label = stringResource(R.string.madeforyou_take_out), onClick = { vm.drop(m.pick); vm.closeMenu() })
                 },
             )
         }
@@ -343,51 +357,52 @@ private fun Offer(state: MadeForYouUiState, vm: MadeForYouViewModel) {
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 76.dp)) {
         val body = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp)
         if (state.offer == OfferWhy.Gate) {
-            BotKick("Stash Bot · for supporters")
-            Text("Playlists made from how you listen", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
+            BotKick(stringResource(R.string.madeforyou_offer_kick_supporters))
+            Text(stringResource(R.string.madeforyou_offer_title), style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
             Text(
-                "Say what you want to hear, or let it choose. Stash Bot reads your likes, plays, skips and playlists, builds from them, and finds new songs that fit.",
+                stringResource(R.string.madeforyou_offer_body),
                 style = body, color = paper(0.9f), modifier = Modifier.padding(top = 16.dp),
             )
-            Text("Supporters get about 40 playlists a month.", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper, modifier = Modifier.padding(top = 14.dp))
+            Text(stringResource(R.string.madeforyou_offer_note), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper, modifier = Modifier.padding(top = 14.dp))
         } else {
             // Round 5 of the mockups (2026-12-09): what a listener who is not a supporter sees once the week's are used.
             Fan(state.read?.covers.orEmpty().take(3))
             val of = state.allowance?.of?.takeIf { it > 0 } ?: 3
-            val word = listOf("", "one", "two", "three", "four", "five", "six").getOrNull(of) ?: of.toString()
+            val resources = LocalResources.current
+            val word = resources.getStringArray(R.array.madeforyou_limit_numbers).getOrNull(of - 1) ?: of.toString()
             // "Used", not "made": many changes can use up the week before the last playlist.
-            Kick("$of of $of used this week")
-            Text("That's this week's $word.", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
+            Kick(stringResource(R.string.madeforyou_limit_kick, of, of))
+            Text(stringResource(R.string.madeforyou_limit_title, word), style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
             Text(
-                "${word.replaceFirstChar(Char::uppercase)} more on ${MadeForYouViewModel.resetDay(state.allowance)}. The ones you made are in your Library, and they play as often as you like.",
+                stringResource(R.string.madeforyou_limit_body, word.replaceFirstChar(Char::uppercase), MadeForYouViewModel.resetDay(state.allowance, resources)),
                 style = body, color = paper(0.9f), modifier = Modifier.padding(top = 16.dp),
             )
             Box(Modifier.padding(top = 26.dp, bottom = 22.dp).fillMaxWidth().height(1.dp).background(paper(0.14f)))
-            Kick("Supporting Stash")
-            Text("About 40 playlists a month", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 27.sp), color = Paper, modifier = Modifier.padding(top = 10.dp))
-            Text("Made by Claude Opus 5.5, which reads more into what you play.", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 23.sp), color = paper(0.8f), modifier = Modifier.padding(top = 8.dp))
+            Kick(stringResource(R.string.madeforyou_supporting_kick))
+            Text(stringResource(R.string.madeforyou_supporting_title), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 27.sp), color = Paper, modifier = Modifier.padding(top = 10.dp))
+            Text(stringResource(R.string.madeforyou_supporting_body), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 23.sp), color = paper(0.8f), modifier = Modifier.padding(top = 8.dp))
         }
         Spacer(Modifier.height(28.dp))
         if (claim == null) {
-            Cta("Support Stash") { uri.openUri(KOFI) }
-            TextLink("I already support Stash", onClick = vm::openClaim)
+            Cta(stringResource(R.string.madeforyou_support_cta)) { uri.openUri(KOFI) }
+            TextLink(stringResource(R.string.madeforyou_already_support), onClick = vm::openClaim)
         } else {
             Field(
-                value = claim.email, onChange = vm::setEmail, hint = "The email you used on Ko-fi",
+                value = claim.email, onChange = vm::setEmail, hint = stringResource(R.string.madeforyou_claim_email_hint),
                 keyboard = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done), onDone = vm::sendCode,
             )
             if (claim.sent) {
                 Spacer(Modifier.height(10.dp))
                 Field(
-                    value = claim.code, onChange = vm::setCode, hint = "The 6-digit code from the email",
+                    value = claim.code, onChange = vm::setCode, hint = stringResource(R.string.madeforyou_claim_code_hint),
                     keyboard = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done), onDone = vm::verifyCode,
                 )
             }
             claim.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = paper(0.9f), modifier = Modifier.padding(top = 12.dp)) }
             Spacer(Modifier.height(18.dp))
-            if (claim.sent) Cta("Unlock", busy = claim.busy, enabled = claim.code.length == 6, onClick = vm::verifyCode)
-            else Cta("Email me a code", busy = claim.busy, enabled = claim.email.isNotBlank(), onClick = vm::sendCode)
-            if (claim.sent) TextLink("Send a new code", onClick = vm::sendCode)
+            if (claim.sent) Cta(stringResource(R.string.madeforyou_claim_unlock), busy = claim.busy, enabled = claim.code.length == 6, onClick = vm::verifyCode)
+            else Cta(stringResource(R.string.madeforyou_claim_send_code), busy = claim.busy, enabled = claim.email.isNotBlank(), onClick = vm::sendCode)
+            if (claim.sent) TextLink(stringResource(R.string.madeforyou_claim_resend), onClick = vm::sendCode)
         }
         Spacer(Modifier.navigationBarsPadding().height(24.dp))
     }
@@ -414,27 +429,26 @@ private fun Fan(covers: List<String>) {
 internal fun TurnOnStashBot(busy: Boolean, onTurnOn: () -> Unit, onNotNow: () -> Unit) {
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 76.dp)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            BotKick("Stash Bot is off")
-            Text("Turn on Stash Bot?", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
+            BotKick(stringResource(R.string.madeforyou_turn_on_kick))
+            Text(stringResource(R.string.madeforyou_turn_on_title), style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
             Text(
-                "It makes playlists from how you listen. Each time you ask for one, or change one, Stash sends this to Claude, Anthropic's AI:",
+                stringResource(R.string.madeforyou_turn_on_body),
                 style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp), color = paper(0.9f), modifier = Modifier.padding(top = 16.dp),
             )
             Spacer(Modifier.height(10.dp))
-            Sent("Songs, artists and genres you play most, with counts", yes = true)
-            Sent("What you liked, skipped and played lately, and when you listen", yes = true)
-            Sent("Your last few Stash Bot playlists, and any playlist you build around", yes = true)
-            Sent("The words you type", yes = true)
+            Sent(stringResource(R.string.madeforyou_sent_1), yes = true)
+            Sent(stringResource(R.string.madeforyou_sent_2), yes = true)
+            Sent(stringResource(R.string.madeforyou_sent_3), yes = true)
+            Sent(stringResource(R.string.madeforyou_sent_4), yes = true)
             Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(paper(0.14f)))
-            Sent("Never your name, logins, files, where you are, or songs only in your cloud storage", yes = false)
+            Sent(stringResource(R.string.madeforyou_sent_never), yes = false)
             Text(
-                "Stash's server passes it on and keeps no copy. Anthropic deletes it within 30 days, with a few exceptions. " +
-                    "You can turn Stash Bot off again in Settings, under Library & Storage.",
+                stringResource(R.string.madeforyou_turn_on_privacy),
                 style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp), color = Soft, modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
             )
         }
-        Cta("Turn on", busy = busy, onClick = onTurnOn)
-        TextLink("Not now", onClick = onNotNow)
+        Cta(stringResource(R.string.madeforyou_turn_on_cta), busy = busy, onClick = onTurnOn)
+        TextLink(stringResource(R.string.madeforyou_not_now), onClick = onNotNow)
         Spacer(Modifier.navigationBarsPadding().height(12.dp))
     }
 }
@@ -443,7 +457,7 @@ internal fun TurnOnStashBot(busy: Boolean, onTurnOn: () -> Unit, onNotNow: () ->
 private fun Sent(text: String, yes: Boolean) {
     Row(Modifier.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(26.dp).clip(CircleShape).background(if (yes) Paper else paper(0.14f)), contentAlignment = Alignment.Center) {
-            Icon(if (yes) Icons.Filled.Check else Icons.Filled.Close, contentDescription = if (yes) "Sent" else "Never sent", tint = if (yes) Ink else Paper, modifier = Modifier.size(15.dp))
+            Icon(if (yes) Icons.Filled.Check else Icons.Filled.Close, contentDescription = stringResource(if (yes) R.string.madeforyou_cd_sent else R.string.madeforyou_cd_never_sent), tint = if (yes) Ink else Paper, modifier = Modifier.size(15.dp))
         }
         Text(text, style = MaterialTheme.typography.bodyLarge, color = Paper, modifier = Modifier.padding(start = 14.dp))
     }
@@ -456,17 +470,18 @@ private fun Ask(state: MadeForYouUiState, vm: MadeForYouViewModel) {
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 76.dp)) {
             // A free playlist is not Opus's, so nothing on a free listener's screens says it is.
-            BotKick(if (state.free) "Stash Bot" else "Stash Bot · Claude Opus 5.5")
-            Text("What do you want to hear?", style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
+            BotKick(stringResource(if (state.free) R.string.madeforyou_bot_kick_free else R.string.madeforyou_bot_kick_opus))
+            Text(stringResource(R.string.madeforyou_ask_title), style = huge(), color = Paper, modifier = Modifier.padding(top = 14.dp).semantics { heading() })
             val style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, lineHeight = 30.sp, fontWeight = FontWeight.Medium)
+            val askCd = stringResource(R.string.madeforyou_ask_cd)
             BasicTextField(
                 value = state.ask, onValueChange = vm::setAsk, textStyle = style.copy(color = Paper), cursorBrush = SolidColor(Paper),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { vm.make() }),
-                modifier = Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 64.dp).semantics { contentDescription = "Say what you want to hear" },
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp).heightIn(min = 64.dp).semantics { contentDescription = askCd },
                 decorationBox = { inner ->
                     Box {
-                        if (state.ask.isEmpty()) Text("Say it in your own words", style = style, color = paper(0.5f))
+                        if (state.ask.isEmpty()) Text(stringResource(R.string.madeforyou_ask_hint), style = style, color = paper(0.5f))
                         inner()
                     }
                 },
@@ -474,8 +489,8 @@ private fun Ask(state: MadeForYouUiState, vm: MadeForYouViewModel) {
             Spacer(Modifier.height(18.dp))
             Surprise(state.read?.covers.orEmpty(), enabled = state.canMake) { vm.make(surprise = true) }
             if (state.read?.thin == true) {
-                val words = "Play and like a little more first: there isn't enough listening yet to make one from." +
-                    if (state.read.hasCloudSongs) " Songs from your cloud storage don't count, because Stash Bot never sees them." else ""
+                val words = stringResource(R.string.madeforyou_thin_listening) +
+                    if (state.read.hasCloudSongs) stringResource(R.string.madeforyou_thin_cloud_note) else ""
                 Text(words, style = MaterialTheme.typography.bodyMedium, color = paper(0.9f), modifier = Modifier.padding(top = 14.dp))
             }
             Spacer(Modifier.height(20.dp))
@@ -484,15 +499,16 @@ private fun Ask(state: MadeForYouUiState, vm: MadeForYouViewModel) {
             Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(Color(0xEB0C0C12))
                 .border(1.dp, paper(0.12f), RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).padding(start = 20.dp, end = 20.dp, top = 10.dp).navigationBarsPadding(),
         ) {
-            TrayRow("Build it around") {
+            TrayRow(stringResource(R.string.madeforyou_tray_around)) {
+                val chooseCd = stringResource(R.string.madeforyou_tray_around_cd)
                 Row(
-                    Modifier.clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Choose artists and playlists", onClick = vm::openPicker).padding(start = 8.dp),
+                    Modifier.clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = chooseCd, onClick = vm::openPicker).padding(start = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
                         state.around.take(3).forEach { SourceImage(it, 30.dp, Modifier.border(2.dp, Color(0xFF14141C), CircleShape)) }
                     }
-                    val words = when (state.around.size) { 0 -> "Anything"; 1 -> state.around[0].name; else -> "${state.around[0].name} +${state.around.size - 1}" }
+                    val words = when (state.around.size) { 0 -> stringResource(R.string.madeforyou_around_anything); 1 -> state.around[0].name; else -> "${state.around[0].name} +${state.around.size - 1}" }
                     Text(words, style = MaterialTheme.typography.titleSmall.copy(fontSize = 16.sp), color = Paper, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
                     Box(Modifier.size(38.dp).clip(CircleShape).background(paper(0.12f)), contentAlignment = Alignment.Center) {
                         Icon(Icons.Filled.Add, contentDescription = null, tint = Paper, modifier = Modifier.size(18.dp))
@@ -500,18 +516,18 @@ private fun Ask(state: MadeForYouUiState, vm: MadeForYouViewModel) {
                 }
             }
             Hair()
-            TrayRow("Length") {
+            TrayRow(stringResource(R.string.madeforyou_tray_length)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Stepper(Icons.Filled.Remove, "Fewer songs", onStep = vm::fewer)
+                    Stepper(Icons.Filled.Remove, stringResource(R.string.madeforyou_cd_fewer_songs), onStep = vm::fewer)
                     Text(
-                        "${state.count} songs", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 19.sp), color = Paper,
+                        pluralStringResource(R.plurals.library_songs_count, state.count, state.count), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 19.sp), color = Paper,
                         textAlign = TextAlign.Center, modifier = Modifier.width(104.dp),
                     )
-                    Stepper(Icons.Filled.Add, "More songs", onStep = vm::more)
+                    Stepper(Icons.Filled.Add, stringResource(R.string.madeforyou_cd_more_songs), onStep = vm::more)
                 }
             }
             Hair()
-            TrayRow("Songs") {
+            TrayRow(stringResource(R.string.madeforyou_tray_songs)) {
                 Row(Modifier.clip(RoundedCornerShape(22.dp)).background(paper(0.10f)).padding(3.dp)) {
                     Balance.entries.forEach { b ->
                         val on = b == state.balance
@@ -520,15 +536,17 @@ private fun Ask(state: MadeForYouUiState, vm: MadeForYouViewModel) {
                                 .clickable(role = Role.RadioButton) { vm.setBalance(b) }.semantics { selected = on }.padding(horizontal = 16.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(b.label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = if (on) Ink else Soft)
+                            Text(stringResource(b.labelRes), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = if (on) Ink else Soft)
                         }
                     }
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Cta("Make it", enabled = state.canMake) { vm.make() }
+            Cta(stringResource(R.string.madeforyou_make_it), enabled = state.canMake) { vm.make() }
+            val spanText = span(state.count)
             Text(
-                if (state.free) "About ${span(state.count)}" else "About ${span(state.count)} · curated by Claude Opus 5.5", style = MaterialTheme.typography.bodySmall, color = Soft,
+                if (state.free) stringResource(R.string.madeforyou_about_free, spanText) else stringResource(R.string.madeforyou_about_opus, spanText),
+                style = MaterialTheme.typography.bodySmall, color = Soft,
                 textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 14.dp),
             )
         }
@@ -548,8 +566,8 @@ private fun Surprise(covers: List<String>, enabled: Boolean, onClick: () -> Unit
             Sleeve(covers.getOrNull(0), 52.dp, Modifier.offset(x = 16.dp, y = 2.dp), corner = 6.dp)
         }
         Column(Modifier.padding(start = 16.dp)) {
-            Text("Surprise me", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 19.sp), color = Paper)
-            Text("It reads what you play, like and skip, then decides.", style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp), color = Soft)
+            Text(stringResource(R.string.madeforyou_surprise_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 19.sp), color = Paper)
+            Text(stringResource(R.string.madeforyou_surprise_body), style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp), color = Soft)
         }
     }
 }
@@ -596,7 +614,8 @@ private fun Stepper(icon: ImageVector, label: String, onStep: () -> Unit) {
 
 @Composable
 private fun Picker(state: MadeForYouUiState, vm: MadeForYouViewModel) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close", onClick = vm::closePicker))
+    val closeLabel = stringResource(R.string.madeforyou_picker_close_cd)
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = closeLabel, onClick = vm::closePicker))
     Box(Modifier.fillMaxSize().statusBarsPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
         Column(
             Modifier.fillMaxWidth().fillMaxHeight(0.86f).clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)).background(Sheet)
@@ -609,7 +628,7 @@ private fun Picker(state: MadeForYouUiState, vm: MadeForYouViewModel) {
             ) {
                 Icon(Icons.Filled.Search, contentDescription = null, tint = Soft, modifier = Modifier.size(20.dp))
                 val style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp)
-                val hint = if (state.tab == 0) "Any artist" else "One of your playlists"
+                val hint = stringResource(if (state.tab == 0) R.string.madeforyou_picker_hint_artist else R.string.madeforyou_picker_hint_playlist)
                 BasicTextField(
                     value = state.query, onValueChange = vm::setQuery, singleLine = true, textStyle = style.copy(color = Paper), cursorBrush = SolidColor(Paper),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Search),
@@ -623,7 +642,7 @@ private fun Picker(state: MadeForYouUiState, vm: MadeForYouViewModel) {
                 )
             }
             Row(Modifier.padding(start = 24.dp, top = 18.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
-                listOf("Artists", "Your playlists").forEachIndexed { i, name ->
+                listOf(stringResource(R.string.madeforyou_picker_tab_artists), stringResource(R.string.madeforyou_picker_tab_playlists)).forEachIndexed { i, name ->
                     val on = state.tab == i
                     Column(Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Tab) { vm.setTab(i) }.semantics { selected = on }.heightIn(min = 44.dp), verticalArrangement = Arrangement.Center) {
                         Text(name, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = if (on) Paper else paper(0.5f))
@@ -632,19 +651,19 @@ private fun Picker(state: MadeForYouUiState, vm: MadeForYouViewModel) {
                 }
             }
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
-                state.typed?.let { t -> item(key = "typed") { PickRow(t, on = state.around.any { it.key == t.key }) { vm.toggle(t) } } }
+                state.typed?.let { t -> item(key = "typed") { PickRow(t, on = state.around.any { it.key == t.key }, sub = stringResource(R.string.madeforyou_picker_not_in_stash)) { vm.toggle(t) } } }
                 items(state.rows, key = { it.key }) { s -> PickRow(s, on = state.around.any { it.key == s.key }) { vm.toggle(s) } }
                 if (state.rows.isEmpty() && state.typed == null) {
-                    item { Text(if (state.tab == 0) "No artists here yet." else "No playlists by that name.", style = MaterialTheme.typography.bodyMedium, color = Soft, modifier = Modifier.padding(16.dp)) }
+                    item { Text(stringResource(if (state.tab == 0) R.string.madeforyou_picker_empty_artists else R.string.madeforyou_picker_empty_playlists), style = MaterialTheme.typography.bodyMedium, color = Soft, modifier = Modifier.padding(16.dp)) }
                 }
             }
-            Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 18.dp)) { Cta("Done", onClick = vm::closePicker) }
+            Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 18.dp)) { Cta(stringResource(R.string.mix_builder_done), onClick = vm::closePicker) }
         }
     }
 }
 
 @Composable
-private fun PickRow(source: Source, on: Boolean, onClick: () -> Unit) {
+private fun PickRow(source: Source, on: Boolean, sub: String = source.sub, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(68.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Checkbox, onClick = onClick).semantics { selected = on }.padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -652,7 +671,7 @@ private fun PickRow(source: Source, on: Boolean, onClick: () -> Unit) {
         SourceImage(source, 50.dp)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(source.name, style = MaterialTheme.typography.titleSmall.copy(fontSize = 16.sp), color = Paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (source.sub.isNotBlank()) Text(source.sub, style = MaterialTheme.typography.bodySmall, color = paper(0.66f), maxLines = 1)
+            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = paper(0.66f), maxLines = 1)
         }
         Box(Modifier.size(28.dp).clip(CircleShape).background(if (on) Paper else Color.Transparent).border(2.dp, if (on) Paper else paper(0.32f), CircleShape), contentAlignment = Alignment.Center) {
             if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = Ink, modifier = Modifier.size(16.dp))
@@ -766,13 +785,13 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
     // Whole and every song on the list: only then is it Ready (before that, the list is still filling).
     val listFull = ready && pacer.slots >= songs
     // What it says before the first thought is written down.
-    val reading = if (making.change) "Changing the playlist" else "Reading your Stash"
+    val reading = stringResource(if (making.change) R.string.madeforyou_building_changing else R.string.madeforyou_building_reading)
     val phase = when {
-        listFull -> "Ready · ${making.count} songs"
-        pacer.slots > 0 -> "Choosing songs"
-        story.any { it.entry is Feed.Note && (it.entry as Feed.Note).text.startsWith("A few of those") } -> "Swapping a few"
-        story.any { it.entry is Feed.Note && (it.entry as Feed.Note).text.startsWith("Looking") } -> "Looking up songs"
-        docked -> "Thinking it through"
+        listFull -> stringResource(R.string.madeforyou_building_ready, making.count)
+        pacer.slots > 0 -> stringResource(R.string.madeforyou_building_choosing)
+        story.any { (it.entry as? Feed.Note)?.about == Feed.Note.About.Refill } -> stringResource(R.string.madeforyou_building_swapping)
+        story.any { (it.entry as? Feed.Note)?.about == Feed.Note.About.Looking } -> stringResource(R.string.madeforyou_building_looking)
+        docked -> stringResource(R.string.madeforyou_building_thinking)
         else -> reading
     }
     val dock by animateFloatAsState(if (docked) 1f else 0f, tween(if (reduced) 0 else 720, easing = FastOutSlowInEasing), label = "dock")
@@ -809,13 +828,14 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
                 }
                 if (!follow && docked) {
                     // Inside the faded zone at the bottom, so it never sits on readable text; the touch target is 48 dp.
-                    Box(Modifier.align(Alignment.BottomCenter).height(48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Jump to the newest line") { follow = true }.padding(horizontal = 6.dp), contentAlignment = Alignment.BottomCenter) {
+                    val jumpLabel = stringResource(R.string.madeforyou_cd_jump_latest)
+                    Box(Modifier.align(Alignment.BottomCenter).height(48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = jumpLabel) { follow = true }.padding(horizontal = 6.dp), contentAlignment = Alignment.BottomCenter) {
                         Row(
                             Modifier.padding(bottom = 4.dp).height(36.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF0161620)).border(1.dp, paper(0.16f), RoundedCornerShape(18.dp)).padding(start = 10.dp, end = 16.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(Icons.Filled.ArrowDownward, contentDescription = null, tint = Paper, modifier = Modifier.size(18.dp))
-                            Text("Latest", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = Paper)
+                            Text(stringResource(R.string.madeforyou_latest), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = Paper)
                         }
                     }
                 }
@@ -826,17 +846,15 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
                 val waiting = pacer.waitingThoughts(feed)
                 Row(Modifier.fillMaxWidth().height(48.dp).padding(start = 24.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        when {
-                            waiting > 1 -> "$waiting more thoughts waiting"
-                            waiting == 1 -> "1 more thought waiting"
-                            else -> "More of this thought waiting"
-                        },
+                        if (waiting >= 1) pluralStringResource(R.plurals.madeforyou_thoughts_waiting, waiting, waiting)
+                        else stringResource(R.string.madeforyou_thought_waiting_more),
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 20.sp), color = Soft, modifier = Modifier.weight(1f),
                     )
+                    val showNowCd = stringResource(R.string.madeforyou_show_now_cd)
                     Box(
-                        Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Show the waiting thoughts now") { pacer.showNow(feed); follow = true }.padding(horizontal = 14.dp),
+                        Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = showNowCd) { pacer.showNow(feed); follow = true }.padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center,
-                    ) { Text("Show now", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = Paper) }
+                    ) { Text(stringResource(R.string.madeforyou_show_now), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = Paper) }
                 }
             }
 
@@ -845,12 +863,13 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
             Column(Modifier.fillMaxWidth().height(height)) {
                 val got = pacer.slots.coerceAtMost(songs)
                 val fresh = making.landed.take(got).count { it.isNew }
+                val resources = LocalResources.current
                 Box(Modifier.fillMaxWidth().height(1.dp).background(paper(0.1f)))
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 6.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Kick("The playlist")
-                    Text(making.tally(got), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = Paper)
+                    Kick(stringResource(R.string.madeforyou_the_playlist))
+                    Text(making.tally(got, resources), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = Paper)
                     Spacer(Modifier.weight(1f))
-                    if (fresh > 0) Text("$fresh new to you", style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp), color = Soft)
+                    if (fresh > 0) Text(stringResource(R.string.madeforyou_new_to_you, fresh), style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp), color = Soft)
                 }
                 // The newest song at the top.
                 val rows = making.landed.take(got).asReversed()
@@ -860,7 +879,7 @@ private fun Making(state: MadeForYouUiState, onOpen: () -> Unit) {
             }
             AnimatedVisibility(visible = ready, enter = fadeIn(tween(300)) + slideInVertically(tween(400)) { it / 3 }) {
                 Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp)) {
-                    Cta("Open the playlist", onClick = onOpen)
+                    Cta(stringResource(R.string.madeforyou_open_playlist), onClick = onOpen)
                 }
             }
         }
@@ -953,7 +972,7 @@ private fun PlaylistRow(pick: Pick, modifier: Modifier = Modifier) {
         }
         if (pick.isNew) {
             Text(
-                "NEW", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.sp), color = Paper,
+                stringResource(R.string.madeforyou_new_badge), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.sp), color = Paper,
                 modifier = Modifier.border(1.dp, paper(0.5f), RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
@@ -981,17 +1000,18 @@ private fun Playlist(state: MadeForYouUiState, vm: MadeForYouViewModel, onOpenHo
                 // A saved playlist opens with Stash Bot off; one quiet row says what a change needs.
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(32.dp)).background(Color(0xFF26262E)).padding(start = 20.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Want it longer, or slower?", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp), color = Paper)
-                        Text("Turn on Stash Bot to ask for changes.", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = Soft)
+                        Text(stringResource(R.string.madeforyou_off_title), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp), color = Paper)
+                        Text(stringResource(R.string.madeforyou_off_body), style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = Soft)
                     }
                     Box(Modifier.padding(start = 12.dp).height(44.dp).clip(RoundedCornerShape(22.dp)).background(Paper).clickable(role = Role.Button, onClick = vm::askToTurnOn).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
-                        Text("Turn on", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp), color = Ink)
+                        Text(stringResource(R.string.madeforyou_turn_on_cta), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp), color = Ink)
                     }
                 }
                 return@Column
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CHANGES.forEach { c ->
+                CHANGES.forEach { resId ->
+                    val c = stringResource(resId)
                     Box(Modifier.height(44.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF26262E)).clickable(enabled = !state.changing, role = Role.Button) { vm.change(c) }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                         Text(c, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = Paper, maxLines = 1)
                     }
@@ -999,21 +1019,23 @@ private fun Playlist(state: MadeForYouUiState, vm: MadeForYouViewModel, onOpenHo
             }
             Row(Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(29.dp)).background(Color(0xFF26262E)).padding(start = 20.dp, end = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                 val style = MaterialTheme.typography.bodyLarge
+                val changeCd = stringResource(R.string.madeforyou_ask_change_hint)
                 BasicTextField(
                     value = state.draft, onValueChange = vm::setDraft, singleLine = true, enabled = !state.changing, textStyle = style.copy(color = Paper), cursorBrush = SolidColor(Paper),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { vm.change(state.draft) }),
-                    modifier = Modifier.weight(1f).semantics { contentDescription = "Ask Stash Bot for a change" },
+                    modifier = Modifier.weight(1f).semantics { contentDescription = changeCd },
                     decorationBox = { inner ->
                         Box {
-                            if (state.draft.isEmpty()) Text(if (state.changing) "Changing it…" else "Ask Stash Bot for a change", style = style, color = paper(0.62f))
+                            if (state.draft.isEmpty()) Text(stringResource(if (state.changing) R.string.madeforyou_changing_it else R.string.madeforyou_ask_change_hint), style = style, color = paper(0.62f))
                             inner()
                         }
                     },
                 )
+                val sendCd = stringResource(R.string.madeforyou_cd_send)
                 Box(
                     Modifier.size(44.dp).clip(CircleShape).background(Paper).clickable(enabled = !state.changing && state.draft.isNotBlank(), role = Role.Button) { vm.change(state.draft) }
-                        .semantics { contentDescription = "Send" },
+                        .semantics { contentDescription = sendCd },
                     contentAlignment = Alignment.Center,
                 ) {
                     if (state.changing) CircularProgressIndicator(Modifier.size(18.dp), color = Ink, strokeWidth = 2.dp)
@@ -1039,31 +1061,37 @@ private fun Head(state: MadeForYouUiState, version: Version, vm: MadeForYouViewM
             color = Paper, textAlign = TextAlign.Center, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 22.dp).semantics { heading() },
         )
         val fresh = version.picks.count { it.isNew }
+        val resources = LocalResources.current
         Text(
-            listOfNotNull(MadeForYouViewModel.songs(version.picks.size), span(version.picks.size), "$fresh new to you".takeIf { fresh > 0 }).joinToString(" · "),
+            listOfNotNull(
+                MadeForYouViewModel.songs(version.picks.size, resources),
+                span(version.picks.size),
+                stringResource(R.string.madeforyou_new_to_you, fresh).takeIf { fresh > 0 },
+            ).joinToString(" · "),
             style = MaterialTheme.typography.bodyMedium, color = paper(0.74f), modifier = Modifier.padding(top = 8.dp),
         )
         if (version.note.isNotBlank()) {
             Text(version.note, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 25.sp), color = paper(0.9f), modifier = Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 22.dp))
-            if (!version.free) Kick("Claude Opus 5.5", Modifier.fillMaxWidth().padding(start = 28.dp, top = 10.dp))
+            if (!version.free) Kick(stringResource(R.string.madeforyou_opus_kick), Modifier.fillMaxWidth().padding(start = 28.dp, top = 10.dp))
         }
         Row(Modifier.padding(top = 26.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Ghost(if (state.saved) Icons.Filled.Check else Icons.Filled.Add, if (state.saved) "Saved" else "Save", filled = state.saved, busy = state.saving, onClick = vm::keep)
+            Ghost(if (state.saved) Icons.Filled.Check else Icons.Filled.Add, stringResource(if (state.saved) R.string.madeforyou_saved else R.string.madeforyou_save), filled = state.saved, busy = state.saving, onClick = vm::keep)
+            val playCd = stringResource(R.string.library_play)
             Box(
-                Modifier.shadow(18.dp, CircleShape).size(72.dp).clip(CircleShape).background(Paper).clickable(role = Role.Button) { vm.play() }.semantics { contentDescription = "Play" },
+                Modifier.shadow(18.dp, CircleShape).size(72.dp).clip(CircleShape).background(Paper).clickable(role = Role.Button) { vm.play() }.semantics { contentDescription = playCd },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Ink, modifier = Modifier.size(36.dp)) }
-            Ghost(Icons.Filled.Shuffle, "Shuffle", filled = false, busy = false) { vm.play(shuffled = true) }
+            Ghost(Icons.Filled.Shuffle, stringResource(R.string.madeforyou_shuffle), filled = false, busy = false) { vm.play(shuffled = true) }
         }
         Row(Modifier.padding(top = 14.dp).heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically) {
             if (state.saved) {
-                Text("On Home and in your Library. ", style = MaterialTheme.typography.bodySmall, color = Soft)
+                Text(stringResource(R.string.madeforyou_saved_hint), style = MaterialTheme.typography.bodySmall, color = Soft)
                 Text(
-                    "Show me", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = Paper,
+                    stringResource(R.string.madeforyou_show_me), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = Paper,
                     modifier = Modifier.clickable(role = Role.Button, onClick = onOpenHome).padding(vertical = 12.dp),
                 )
             } else if (state.saving) {
-                Text("Saving to your Library", style = MaterialTheme.typography.bodySmall, color = Soft)
+                Text(stringResource(R.string.madeforyou_saving_hint), style = MaterialTheme.typography.bodySmall, color = Soft)
             }
         }
         if (version.did.isNotBlank()) {
@@ -1071,7 +1099,7 @@ private fun Head(state: MadeForYouUiState, version: Version, vm: MadeForYouViewM
                 Text(version.did, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp), color = paper(0.86f), modifier = Modifier.weight(1f))
                 if (state.at > 0) {
                     Text(
-                        "Undo", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper,
+                        stringResource(R.string.madeforyou_undo), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper,
                         modifier = Modifier.clip(RoundedCornerShape(22.dp)).clickable(role = Role.Button, onClick = vm::undo).padding(horizontal = 14.dp, vertical = 13.dp),
                     )
                 }
@@ -1097,7 +1125,10 @@ private fun Ghost(icon: ImageVector, label: String, filled: Boolean, busy: Boole
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SongRow(pick: Pick, onPlay: () -> Unit, onDrop: () -> Unit, onMore: () -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().heightIn(min = 66.dp).combinedClickable(onClick = onPlay, onLongClickLabel = "More for ${pick.title}", onLongClick = onMore).padding(start = 20.dp, end = 6.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+    val moreLabel = stringResource(R.string.madeforyou_cd_more_for, pick.title)
+    val newCd = stringResource(R.string.madeforyou_cd_new_to_you)
+    val takeOutCd = stringResource(R.string.madeforyou_cd_take_out, pick.title)
+    Row(modifier.fillMaxWidth().heightIn(min = 66.dp).combinedClickable(onClick = onPlay, onLongClickLabel = moreLabel, onLongClick = onMore).padding(start = 20.dp, end = 6.dp, top = 7.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Sleeve(pick.art, 48.dp, corner = 6.dp, flat = true)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(pick.title, style = MaterialTheme.typography.titleSmall.copy(fontSize = 16.sp), color = Paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1106,11 +1137,11 @@ private fun SongRow(pick: Pick, onPlay: () -> Unit, onDrop: () -> Unit, onMore: 
         }
         if (pick.isNew) {
             Text(
-                "NEW", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.sp), color = Paper,
-                modifier = Modifier.border(1.dp, paper(0.5f), RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 3.dp).semantics { stateDescription = "New to you" },
+                stringResource(R.string.madeforyou_new_badge), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.sp), color = Paper,
+                modifier = Modifier.border(1.dp, paper(0.5f), RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 3.dp).semantics { stateDescription = newCd },
             )
         }
-        Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onDrop).semantics { contentDescription = "Take out ${pick.title}" }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onDrop).semantics { contentDescription = takeOutCd }, contentAlignment = Alignment.Center) {
             Icon(Icons.Filled.Close, contentDescription = null, tint = paper(0.6f), modifier = Modifier.size(18.dp))
         }
     }
@@ -1188,7 +1219,9 @@ private fun IconBtn(icon: ImageVector, label: String, onClick: () -> Unit) {
 private fun count(n: Int?): String = "%,d".format(n ?: 0)
 
 /** About how long [songs] songs run, at a little under four minutes each. */
+@Composable
 private fun span(songs: Int): String {
     val m = (songs * 3.7f).toInt()
-    return if (m >= 60) "${m / 60} h ${"%02d".format(m % 60)}" else "$m min"
+    return if (m >= 60) stringResource(R.string.madeforyou_span_hours, m / 60, m % 60)
+    else stringResource(R.string.madeforyou_span_mins, m)
 }

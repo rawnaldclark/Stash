@@ -9,6 +9,7 @@ android {
             // Return Kotlin defaults from stubbed Android SDK methods so
             // android.util.Log calls in production code don't throw in JVM tests.
             isReturnDefaultValues = true
+            isIncludeAndroidResources = true
         }
     }
 }
