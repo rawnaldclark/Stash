@@ -15,4 +15,9 @@
     <string name="track_options_view_artist">Ver Artista</string>
     <string name="mode_online">Conectado</string>
     <string name="mode_offline">Desconectado</string>
+    <plurals name="votes">
+        <item quantity="one">%d voto</item>
+        <item quantity="many">%d votos</item>
+        <item quantity="other">%d votos</item>
+    </plurals>
 </resources>
