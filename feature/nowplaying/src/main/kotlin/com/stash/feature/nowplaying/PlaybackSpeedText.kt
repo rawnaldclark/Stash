@@ -1,5 +1,6 @@
 package com.stash.feature.nowplaying
 
+import android.content.res.Resources
 import com.stash.core.model.TuningMath
 import java.util.Locale
 
@@ -12,7 +13,8 @@ internal fun formatSpeed(speed: Float): String =
     else "${"%.2f".format(Locale.US, speed).trimEnd('0').trimEnd('.')}x"
 
 /** What the picker calls a speed: 1x is "Normal". */
-internal fun speedLabel(speed: Float): String = if (speed == 1f) "Normal" else formatSpeed(speed)
+internal fun speedLabel(speed: Float, resources: Resources): String =
+    if (speed == 1f) resources.getString(R.string.np_speed_normal) else formatSpeed(speed)
 
 private val CustomSpeedText = Regex("""\d*(\.\d{0,2})?""")
 
@@ -32,9 +34,10 @@ internal fun parseCustomSpeed(text: String): Float? = text.toFloatOrNull()?.take
  * Tuning's [tuningMark] ("A432", from the module's strings; null at 440): "Playback speed · 1.25x
  * · A432". Tuning lives in the same sheet.
  */
-internal fun speedActionLabel(speed: Float, tuningMark: String?): String {
+internal fun speedActionLabel(speed: Float, tuningMark: String?, resources: Resources): String {
     val parts = listOfNotNull(formatSpeed(speed).takeIf { speed != 1f }, tuningMark)
-    return if (parts.isEmpty()) "Playback speed" else "Playback speed · " + parts.joinToString(" · ")
+    return if (parts.isEmpty()) resources.getString(R.string.np_action_playback_speed)
+    else resources.getString(R.string.np_action_playback_speed_detail, parts.joinToString(" · "))
 }
 
 /** Whether the Playback speed action shows as on: a speed other than 1x, or Tuning away from 440. */

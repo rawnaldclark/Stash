@@ -3,6 +3,7 @@
 package com.stash.feature.nowplaying
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.EnterTransition
@@ -257,7 +258,7 @@ fun NowPlayingScreen(
                     } else {
                         InsidePageSection(
                             url = insidePages[index - 1],
-                            description = "Inside page $index of ${insidePages.size}",
+                            description = stringResource(R.string.np_inside_page_desc, index, insidePages.size),
                             zoom = pageZoom,
                             discogsPage = discogsCredit(index),
                         )
@@ -639,17 +640,18 @@ fun NowPlayingScreen(
         )
     }
     val npContext = androidx.compose.ui.platform.LocalContext.current
-    val fullArtPages = remember(artModel, frontRequest, coverArt) {
+    val npResources = androidx.compose.ui.platform.LocalResources.current
+    val fullArtPages = remember(artModel, frontRequest, coverArt, npResources) {
         if (artModel == null) {
             emptyList()
         } else {
             buildList {
-                add(com.stash.feature.nowplaying.ui.FullArtPage("front:$artModel", frontRequest, "Album art"))
+                add(com.stash.feature.nowplaying.ui.FullArtPage("front:$artModel", frontRequest, npResources.getString(R.string.np_cd_album_art)))
                 val art = coverArt
                 art?.back?.let { url ->
                     add(
                         com.stash.feature.nowplaying.ui.FullArtPage(
-                            "back:$url", com.stash.feature.nowplaying.ui.backCoverRequest(npContext, url), "Back cover",
+                            "back:$url", com.stash.feature.nowplaying.ui.backCoverRequest(npContext, url), npResources.getString(R.string.np_cd_back_cover),
                             art.discogsPage?.takeIf { art.backFromDiscogs },
                         ),
                     )
@@ -658,7 +660,7 @@ fun NowPlayingScreen(
                     add(
                         com.stash.feature.nowplaying.ui.FullArtPage(
                             "inside:$url", com.stash.feature.nowplaying.ui.backCoverRequest(npContext, url),
-                            "Inside page ${i + 1} of ${art.inside.size}",
+                            npResources.getString(R.string.np_inside_page_desc, i + 1, art.inside.size),
                             art.discogsPage?.takeIf { art.insideFromDiscogs },
                         ),
                     )
@@ -804,7 +806,7 @@ fun NowPlayingScreen(
     val onPinnedAction: (NowPlayingAction) -> Unit = remember(onAction, actionCtx) {
         { action ->
             if (isInertPinnedTap(action, actionCtx)) {
-                android.widget.Toast.makeText(toastContext, "Downloaded", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(toastContext, toastContext.getString(R.string.np_action_downloaded), android.widget.Toast.LENGTH_SHORT).show()
             } else {
                 onAction(action)
             }
@@ -973,19 +975,19 @@ fun NowPlayingScreen(
             onDismissRequest = { pendingWrongMatchDelete = null },
             title = {
                 androidx.compose.material3.Text(
-                    if (pendingBlock) "Delete and block '${track.title}'?" else "Delete '${track.title}'?",
+                    stringResource(if (pendingBlock) R.string.np_delete_block_title else R.string.np_delete_title, track.title),
                 )
             },
             text = {
                 androidx.compose.material3.Text(
-                    when {
-                        // An imported song's file isn't Stash's: the block leaves it in its folder.
-                        pendingBlock && track.keepsFileWhenBlocked ->
-                            "It's removed from your library and every playlist, and future syncs never bring it back. " +
-                                "Its file stays where it is."
-                        pendingBlock -> "It's deleted from your device and every playlist, and future syncs never bring it back."
-                        else -> "It's deleted from your device and removed from your playlists and Liked Songs."
-                    },
+                    stringResource(
+                        when {
+                            // An imported song's file isn't Stash's: the block leaves it in its folder.
+                            pendingBlock && track.keepsFileWhenBlocked -> R.string.np_delete_block_body_file_stays
+                            pendingBlock -> R.string.np_delete_block_body
+                            else -> R.string.np_delete_body
+                        },
+                    ),
                 )
             },
             confirmButton = {
@@ -996,14 +998,14 @@ fun NowPlayingScreen(
                     },
                 ) {
                     androidx.compose.material3.Text(
-                        if (pendingBlock) "Delete & Block" else "Delete",
+                        stringResource(if (pendingBlock) R.string.np_delete_block_confirm else R.string.np_delete_confirm),
                         color = androidx.compose.material3.MaterialTheme.colorScheme.error,
                     )
                 }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { pendingWrongMatchDelete = null }) {
-                    androidx.compose.material3.Text("Cancel")
+                    androidx.compose.material3.Text(stringResource(R.string.cast_cancel))
                 }
             },
         )
@@ -1013,7 +1015,7 @@ fun NowPlayingScreen(
             onDismissRequest = { showWrongMatchDialog = false },
             title = {
                 androidx.compose.material3.Text(
-                    text = "What's wrong with this song?",
+                    text = stringResource(R.string.np_wrong_match_title),
                     style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                 )
@@ -1023,7 +1025,7 @@ fun NowPlayingScreen(
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                 ) {
                     androidx.compose.material3.Text(
-                        text = "Pick what should happen to '${track.title}'.",
+                        text = stringResource(R.string.np_wrong_match_body, track.title),
                         style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
                         color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1038,7 +1040,7 @@ fun NowPlayingScreen(
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            androidx.compose.material3.Text("Find in FLAC")
+                            androidx.compose.material3.Text(stringResource(R.string.np_wrong_match_find_flac))
                         }
                     }
                     androidx.compose.material3.OutlinedButton(
@@ -1048,7 +1050,7 @@ fun NowPlayingScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        androidx.compose.material3.Text("Find a better match")
+                        androidx.compose.material3.Text(stringResource(R.string.np_wrong_match_better))
                     }
                     // Both deletes confirm first (pendingWrongMatchDelete below), as deletes do
                     // elsewhere: "Delete from library" looked exactly like the harmless option
@@ -1063,7 +1065,7 @@ fun NowPlayingScreen(
                             contentColor = androidx.compose.material3.MaterialTheme.colorScheme.error,
                         ),
                     ) {
-                        androidx.compose.material3.Text("Delete from library")
+                        androidx.compose.material3.Text(stringResource(R.string.np_wrong_match_delete))
                     }
                     androidx.compose.material3.Button(
                         onClick = {
@@ -1075,7 +1077,7 @@ fun NowPlayingScreen(
                             containerColor = androidx.compose.material3.MaterialTheme.colorScheme.error,
                         ),
                     ) {
-                        androidx.compose.material3.Text("Delete and block forever")
+                        androidx.compose.material3.Text(stringResource(R.string.np_wrong_match_delete_block))
                     }
                 }
             },
@@ -1083,7 +1085,7 @@ fun NowPlayingScreen(
                 androidx.compose.material3.TextButton(
                     onClick = { showWrongMatchDialog = false },
                 ) {
-                    androidx.compose.material3.Text("Cancel")
+                    androidx.compose.material3.Text(stringResource(R.string.cast_cancel))
                 }
             },
         )
@@ -1250,7 +1252,7 @@ fun NowPlayingScreen(
                             playing = playing,
                             hasSong = track != null,
                             fullArt = if (hasArt) fullArtOn else null,
-                            dismissDescription = if (reading) "Back to the cover" else androidx.compose.ui.res.stringResource(R.string.room_collapse),
+                            dismissDescription = stringResource(if (reading) R.string.np_back_to_cover else R.string.room_collapse),
                             onDismiss = if (reading) viewModel::onDismissLyrics else onDismiss,
                             ui = sessionUi,
                             onSongOptions = { showOptionsSheet = true },
@@ -1268,7 +1270,7 @@ fun NowPlayingScreen(
                             ink = npInk(),
                             accent = topChrome.accent,
                             // In lyrics mode Dismiss goes back to the art, like back and the cover.
-                            dismissDescription = if (reading) "Back to the cover" else "Dismiss",
+                            dismissDescription = stringResource(if (reading) R.string.np_back_to_cover else R.string.np_dismiss),
                             onDismiss = if (reading) viewModel::onDismissLyrics else onDismiss,
                             onMoreClick = { showOptionsSheet = true },
                             onAction = onPinnedAction,
@@ -1415,7 +1417,7 @@ fun NowPlayingScreen(
                                                         else -> insidePages.getOrNull(n - 2)?.let { url ->
                                                             InsidePageSection(
                                                                 url = url,
-                                                                description = "Inside page ${n - 1} of ${insidePages.size}",
+                                                                description = stringResource(R.string.np_inside_page_desc, n - 1, insidePages.size),
                                                                 zoom = pageZoom,
                                                                 discogsPage = discogsCredit(n - 1),
                                                             )
@@ -1507,7 +1509,7 @@ fun NowPlayingScreen(
                                     // stream rather than a local file), a small wifi glyph prefixes
                                     // the line so the user knows playback is using their connection.
                                     if (track != null) {
-                                        val qualityText = trackQualityText(track)
+                                        val qualityText = trackQualityText(track, androidx.compose.ui.platform.LocalResources.current)
                                         if (inTidalApp && !playOn.elsewhere) {
                                             // Tidal makes the sound, and doesn't say in what quality.
                                             Spacer(modifier = Modifier.height(spacing.artistToQuality.dp))
@@ -1525,7 +1527,8 @@ fun NowPlayingScreen(
                                             // On a computer this phone is the remote for, the line is what the computer said
                                             // it plays: this phone's own signal path and its verdict say nothing about it.
                                             val onComputer = playOn.computer != null
-                                            val badge = signalVerdict?.takeUnless { onComputer }?.let { with(com.stash.feature.nowplaying.ui.SignalPathBadge) { it.badge() } }
+                                            val resources = androidx.compose.ui.platform.LocalResources.current
+                                            val badge = signalVerdict?.takeUnless { onComputer }?.let { with(com.stash.feature.nowplaying.ui.SignalPathBadge) { it.badge(resources) } }
                                             QualityLine(
                                                 qualityText = if (badge != null) "$qualityText \u00B7 $badge" else qualityText,
                                                 isStreaming = uiState.isStreaming && !onComputer,
@@ -2037,7 +2040,7 @@ private fun TitleLine(
         // FLAC and the bit depth, so the badge said it twice.
         val spacing = com.stash.feature.nowplaying.ui.LocalNpSpacing.current
         Text(
-            text = track?.shownTitle ?: "Not Playing",
+            text = track?.shownTitle ?: stringResource(R.string.np_not_playing),
             // Size, line height and tracking all set here (NpSpacingDefaults): the line height is
             // applied even to this one line, which the theme's style never did.
             style = androidx.compose.material3.LocalTextStyle.current.merge(spacing.titleStyle()),
@@ -2064,7 +2067,7 @@ private fun TitleLine(
             } else {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "Open artist",
+                    contentDescription = stringResource(R.string.np_cd_open_artist),
                     tint = npInk().copy(alpha = 0.6f),
                     modifier = Modifier.size(18.dp),
                 )
@@ -2117,7 +2120,7 @@ private fun TitleActionButton(
     onAction: (NowPlayingAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val visual = actionVisual(action, visualState, pinned = true)
+    val visual = actionVisual(action, visualState, androidx.compose.ui.platform.LocalResources.current, pinned = true)
     WithAlbumChrome { chrome ->
         IconButton(onClick = { onAction(action) }, modifier = modifier.size(26.dp)) {
             val tint = if (visual.active) chrome.accent else npInk().copy(alpha = 0.7f)
@@ -2158,9 +2161,10 @@ private fun AlbumArtSection(
     // Shared with lyrics mode's compact cover: one fixed decode (see rememberNpArtRequest).
     val artRequest = com.stash.feature.nowplaying.ui.rememberNpArtRequest(artModel)
 
+    val albumArtLabel = stringResource(R.string.np_cd_album_art)
     // Pinched, the front lifts off to the whole screen like the pages inside.
-    val lifted = remember(artRequest) {
-        artModel?.let { com.stash.feature.nowplaying.ui.LiftedPage("front:$it", artRequest, "Album art") }
+    val lifted = remember(artRequest, albumArtLabel) {
+        artModel?.let { com.stash.feature.nowplaying.ui.LiftedPage("front:$it", artRequest, albumArtLabel) }
     }
     com.stash.feature.nowplaying.ui.LiftablePage(
         zoom = zoom,
@@ -2172,7 +2176,7 @@ private fun AlbumArtSection(
 
         AsyncImage(
             model = artRequest,
-            contentDescription = "Album art",
+            contentDescription = albumArtLabel,
             contentScale = ContentScale.Crop,
             error = missingArt,
             fallback = missingArt,
@@ -2218,8 +2222,9 @@ private fun AlbumBackSection(
     discogsPage: String?,
     modifier: Modifier = Modifier,
 ) {
-    val lifted = remember(back, discogsPage) {
-        com.stash.feature.nowplaying.ui.LiftedPage(back.request.data.toString(), back.request, "Back cover", discogsPage)
+    val backCoverLabel = stringResource(R.string.np_cd_back_cover)
+    val lifted = remember(back, discogsPage, backCoverLabel) {
+        com.stash.feature.nowplaying.ui.LiftedPage(back.request.data.toString(), back.request, backCoverLabel, discogsPage)
     }
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         // A sliver of a scan (a spine, a panorama of a gatefold) would read as broken: past these
@@ -2232,7 +2237,7 @@ private fun AlbumBackSection(
             ArtGlow()
             AsyncImage(
                 model = back.request,
-                contentDescription = "Back cover",
+                contentDescription = backCoverLabel,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
@@ -2338,7 +2343,7 @@ private fun PlaybackControls(
         } else IconButton(onClick = onToggleShuffle) {
             Icon(
                 imageVector = Icons.Default.Shuffle,
-                contentDescription = "Shuffle",
+                contentDescription = stringResource(R.string.np_cd_shuffle),
                 tint = if (shuffleEnabled) accentColor else npInk().copy(alpha = 0.6f),
                 modifier = Modifier.size(24.dp),
             )
@@ -2348,7 +2353,7 @@ private fun PlaybackControls(
         IconButton(onClick = onSkipPrevious) {
             Icon(
                 imageVector = Icons.Default.SkipPrevious,
-                contentDescription = "Previous",
+                contentDescription = stringResource(R.string.np_cd_previous),
                 tint = npInk(),
                 modifier = Modifier.size(36.dp),
             )
@@ -2379,7 +2384,7 @@ private fun PlaybackControls(
             } else {
                 Icon(
                     imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause" else "Play",
+                    contentDescription = stringResource(if (isPlaying) R.string.remote_cd_pause else R.string.remote_cd_play),
                     tint = chrome.onAccent,
                     modifier = Modifier.size(32.dp),
                 )
@@ -2390,7 +2395,7 @@ private fun PlaybackControls(
         IconButton(onClick = onSkipNext) {
             Icon(
                 imageVector = Icons.Default.SkipNext,
-                contentDescription = "Next",
+                contentDescription = stringResource(R.string.np_cd_next),
                 tint = npInk(),
                 modifier = Modifier.size(36.dp),
             )
@@ -2399,7 +2404,7 @@ private fun PlaybackControls(
         // Repeat; in a session, React.
         if (onReact != null) {
             IconButton(onClick = onReact) {
-                Icon(Icons.Default.AddReaction, contentDescription = "React", tint = npInk())
+                Icon(Icons.Default.AddReaction, contentDescription = stringResource(R.string.listen_cd_react), tint = npInk())
             }
         } else IconButton(onClick = onCycleRepeatMode) {
             Icon(
@@ -2407,7 +2412,7 @@ private fun PlaybackControls(
                     RepeatMode.ONE -> Icons.Default.RepeatOne
                     else -> Icons.Default.Repeat
                 },
-                contentDescription = "Repeat",
+                contentDescription = stringResource(R.string.np_cd_repeat),
                 tint = when (repeatMode) {
                     RepeatMode.OFF -> npInk().copy(alpha = 0.6f)
                     else -> accentColor
@@ -2437,8 +2442,9 @@ private fun QualityLine(
     onClick: (() -> Unit)? = null,
     alignStart: Boolean = false,
 ) {
+    val signalPathLabel = stringResource(R.string.np_cd_show_signal_path)
     val tap = if (onClick != null) {
-        Modifier.clickable(onClickLabel = "Show signal path", onClick = onClick)
+        Modifier.clickable(onClickLabel = signalPathLabel, onClick = onClick)
     } else {
         Modifier
     }
@@ -2450,7 +2456,7 @@ private fun QualityLine(
         ) {
             Icon(
                 imageVector = Icons.Default.Wifi,
-                contentDescription = "Streaming",
+                contentDescription = stringResource(R.string.np_cd_streaming),
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(12.dp),
             )
@@ -2508,7 +2514,7 @@ private fun SleepTimerSheet(
                 .padding(bottom = 36.dp),
         ) {
             Text(
-                text = "Sleep Timer",
+                text = stringResource(R.string.np_sleep_title),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier
                     .padding(bottom = 20.dp)
@@ -2520,9 +2526,10 @@ private fun SleepTimerSheet(
                     // Live, to the second, while the sheet is open (it used to be worked out once,
                     // when the sheet opened, and sat still).
                     val remainingMs = rememberSleepTimerRemainingMs(currentState, everySecond = true) ?: 0L
-                    val spoken = "Music pauses in ${sleepTimerSpoken(remainingMs, withSeconds = true)}"
+                    val resources = androidx.compose.ui.platform.LocalResources.current
+                    val spoken = resources.getString(R.string.np_sleep_pauses_in, sleepTimerSpoken(remainingMs, withSeconds = true, resources = resources))
                     Text(
-                        text = "Music pauses in ${sleepTimerClock(remainingMs)}",
+                        text = resources.getString(R.string.np_sleep_pauses_in, sleepTimerClock(remainingMs)),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
@@ -2532,7 +2539,7 @@ private fun SleepTimerSheet(
                     )
                 }
                 SleepTimerController.State.EndOfTrack -> Text(
-                    text = "End of track: music pauses when this song ends",
+                    text = stringResource(R.string.np_sleep_end_of_track_note),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(bottom = 12.dp),
@@ -2543,20 +2550,20 @@ private fun SleepTimerSheet(
             listOf(15, 30, 45, 60, 120, 180).forEach { minutes ->
                 SheetOptionRow(
                     icon = Icons.Default.Timer,
-                    label = "$minutes min",
+                    label = stringResource(R.string.np_sleep_minutes_option, minutes),
                     onClick = { onSelectMinutes(minutes) },
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            SheetOptionRow(icon = Icons.Default.Edit, label = "Custom", onClick = onSelectCustom)
+            SheetOptionRow(icon = Icons.Default.Edit, label = stringResource(R.string.np_sleep_custom), onClick = onSelectCustom)
             Spacer(Modifier.height(8.dp))
-            SheetOptionRow(icon = Icons.Default.Bedtime, label = "End of Track", onClick = onSelectEndOfTrack)
+            SheetOptionRow(icon = Icons.Default.Bedtime, label = stringResource(R.string.np_sleep_end_of_track_option), onClick = onSelectEndOfTrack)
 
             if (currentState != SleepTimerController.State.Off) {
                 Spacer(Modifier.height(8.dp))
                 SheetOptionRow(
                     icon = Icons.Default.Close,
-                    label = "Cancel timer",
+                    label = stringResource(R.string.np_sleep_cancel_timer),
                     onClick = onCancel,
                 )
             }
@@ -2574,12 +2581,12 @@ private fun CustomSleepTimerDialog(
     val parsedMinutes = minutesText.toIntOrNull()
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Custom sleep timer") },
+        title = { Text(stringResource(R.string.np_sleep_custom_title)) },
         text = {
             androidx.compose.material3.OutlinedTextField(
                 value = minutesText,
                 onValueChange = { if (it.all(Char::isDigit)) minutesText = it },
-                label = { Text("Minutes") },
+                label = { Text(stringResource(R.string.np_sleep_minutes_label)) },
                 singleLine = true,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                     keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
@@ -2591,11 +2598,11 @@ private fun CustomSleepTimerDialog(
                 onClick = { parsedMinutes?.let(onConfirm) },
                 enabled = parsedMinutes != null && parsedMinutes > 0,
             ) {
-                Text("Start")
+                Text(stringResource(R.string.listen_start))
             }
         },
         dismissButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") }
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.cast_cancel)) }
         },
     )
 }
@@ -2635,15 +2642,16 @@ private fun SpeedSheet(
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 36.dp),
         ) {
+            val resources = androidx.compose.ui.platform.LocalResources.current
             Text(
-                text = "Playback speed",
+                text = androidx.compose.ui.res.stringResource(R.string.np_action_playback_speed),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier
                     .padding(bottom = 4.dp)
                     .align(Alignment.CenterHorizontally),
             )
             Text(
-                text = speedLabel(currentSpeed),
+                text = speedLabel(currentSpeed, resources),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
@@ -2656,8 +2664,8 @@ private fun SpeedSheet(
                 val labelStyle = MaterialTheme.typography.labelMedium
                 val measurer = androidx.compose.ui.text.rememberTextMeasurer()
                 val density = androidx.compose.ui.platform.LocalDensity.current
-                val widestLabelPx = remember(labelStyle, density) {
-                    SpeedPresets.maxOf { measurer.measure(speedLabel(it), labelStyle, maxLines = 1).size.width }
+                val widestLabelPx = remember(labelStyle, density, resources) {
+                    SpeedPresets.maxOf { measurer.measure(speedLabel(it, resources), labelStyle, maxLines = 1).size.width }
                 }
                 val columns = with(density) {
                     speedPresetColumns(
@@ -2678,7 +2686,7 @@ private fun SpeedSheet(
                                     onClick = { onSelect(s) },
                                     label = {
                                         Text(
-                                            text = speedLabel(s),
+                                            text = speedLabel(s, resources),
                                             style = labelStyle,
                                             modifier = Modifier.fillMaxWidth(),
                                             textAlign = TextAlign.Center,
@@ -2700,7 +2708,7 @@ private fun SpeedSheet(
             }
 
             Spacer(Modifier.height(4.dp))
-            SheetOptionRow(icon = Icons.Default.Edit, label = "Custom", onClick = onCustom)
+            SheetOptionRow(icon = Icons.Default.Edit, label = stringResource(R.string.np_sleep_custom), onClick = onCustom)
 
             if (tuningHz != null) {
                 Spacer(Modifier.height(12.dp))
@@ -2871,13 +2879,13 @@ private fun CustomSpeedDialog(
     val valid = parsed != null
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Custom speed") },
+        title = { Text(stringResource(R.string.np_speed_custom_title)) },
         text = {
             androidx.compose.material3.OutlinedTextField(
                 value = text,
                 onValueChange = { new -> customSpeedInput(new)?.let { text = it } },
-                label = { Text("Speed (0.1 – 4.0)") },
-                suffix = { Text("x") },
+                label = { Text(stringResource(R.string.np_speed_custom_label)) },
+                suffix = { Text(stringResource(R.string.np_speed_suffix_x)) },
                 singleLine = true,
                 isError = text.isNotEmpty() && !valid,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
@@ -2886,9 +2894,9 @@ private fun CustomSpeedDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = { parsed?.let(onConfirm) }, enabled = valid) { Text("Set") }
+            TextButton(onClick = { parsed?.let(onConfirm) }, enabled = valid) { Text(stringResource(R.string.np_tuning_set)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cast_cancel)) } },
     )
 }
 

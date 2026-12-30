@@ -1,7 +1,7 @@
 package com.stash.feature.library.share
 
+import android.content.Context
 import android.util.Log
-import com.stash.core.common.extensions.pluralize
 import com.stash.core.data.library.FirstNames
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.youtube.ExportedYouTubePlaylists
@@ -11,6 +11,8 @@ import com.stash.data.ytmusic.YouTubeExportMiss.Why
 import com.stash.data.ytmusic.YouTubeExportSong
 import com.stash.data.ytmusic.YouTubeMusicExportResult
 import com.stash.data.ytmusic.YouTubeMusicPlaylistExport
+import com.stash.feature.library.R
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -53,10 +55,15 @@ class PlaylistYouTubeExports internal constructor(
     private val youTube: YouTubeMusicPlaylistExport,
     private val musicRepository: MusicRepository,
     private val exported: ExportedYouTubePlaylists,
+    @param:ApplicationContext private val context: Context,
     private val scope: CoroutineScope,
 ) {
-    @Inject constructor(youTube: YouTubeMusicPlaylistExport, musicRepository: MusicRepository, exported: ExportedYouTubePlaylists) :
-        this(youTube, musicRepository, exported, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    @Inject constructor(
+        youTube: YouTubeMusicPlaylistExport,
+        musicRepository: MusicRepository,
+        exported: ExportedYouTubePlaylists,
+        @ApplicationContext context: Context,
+    ) : this(youTube, musicRepository, exported, context, CoroutineScope(SupervisorJob() + Dispatchers.Default))
 
     private val runs = MutableStateFlow<Map<Long, YouTubeExportUiState>>(emptyMap())
 
@@ -119,40 +126,43 @@ class PlaylistYouTubeExports internal constructor(
     private fun stateFor(result: YouTubeMusicExportResult?): YouTubeExportUiState {
         val base = YouTubeExportUiState(available = true)
         return when (result) {
-            null -> base.copy(message = "This playlist has no songs to add.", isError = true)
+            null -> base.copy(message = context.getString(R.string.youtube_export_empty), isError = true)
             is YouTubeMusicExportResult.Created -> base.copy(
-                message = "Added ${pluralize(result.added, "song")} to a private playlist on YouTube Music.${reasons(result.missing)}",
+                message = (listOf(context.resources.getQuantityString(R.plurals.youtube_export_created, result.added, result.added)) + reasons(result.missing)).joinToString(" "),
                 playlistUrl = result.url,
                 missing = result.missing.map(::line),
                 missingTitle = titleOf(result.missing),
             )
             YouTubeMusicExportResult.NotSignedIn ->
-                YouTubeExportUiState(message = "Sign in to YouTube in Stash's settings to add playlists there.", isError = true)
+                YouTubeExportUiState(message = context.getString(R.string.youtube_export_not_signed_in), isError = true)
             is YouTubeMusicExportResult.NothingMatched -> if (result.missing.all { it.why == Why.FAILED }) {
-                base.copy(message = "Couldn't reach YouTube Music. Check your connection and try again.", isError = true)
+                base.copy(message = context.getString(R.string.youtube_export_unreachable), isError = true)
             } else {
                 base.copy(
-                    message = "None of these songs were found on YouTube Music, so no playlist was made.${reasons(result.missing)}",
+                    message = (listOf(context.getString(R.string.youtube_export_nothing_matched)) + reasons(result.missing)).joinToString(" "),
                     isError = true,
                     missing = result.missing.map(::line),
                     missingTitle = titleOf(result.missing),
                 )
             }
             YouTubeMusicExportResult.Failed ->
-                base.copy(message = "YouTube Music didn't make the playlist. Try again later.", isError = true)
+                base.copy(message = context.getString(R.string.youtube_export_failed), isError = true)
         }
     }
 
     /** What to say of songs that are missing for another reason than that YouTube Music has no match for them. */
-    private fun reasons(missing: List<YouTubeExportMiss>): String = buildString {
+    private fun reasons(missing: List<YouTubeExportMiss>): List<String> = buildList {
         val count = missing.groupingBy { it.why }.eachCount()
-        count[Why.REFUSED]?.let { append(" YouTube Music didn't take ${pluralize(it, "other song")}.") }
-        count[Why.FAILED]?.let { append(" ${pluralize(it, "song")} couldn't be looked up or added just now.") }
-        count[Why.PAST_LIMIT]?.let { append(" ${pluralize(it, "song")} didn't fit: a playlist there holds 5,000.") }
+        count[Why.REFUSED]?.let { add(context.resources.getQuantityString(R.plurals.youtube_export_reason_refused, it, it)) }
+        count[Why.FAILED]?.let { add(context.resources.getQuantityString(R.plurals.youtube_export_reason_failed, it, it)) }
+        count[Why.PAST_LIMIT]?.let { add(context.resources.getQuantityString(R.plurals.youtube_export_reason_past_limit, it, it)) }
     }
 
     private fun titleOf(missing: List<YouTubeExportMiss>): String =
-        if (missing.all { it.why == Why.NOT_FOUND }) "Not found on YouTube Music" else "Not added"
+        context.getString(
+            if (missing.all { it.why == Why.NOT_FOUND }) R.string.youtube_export_missing_not_found
+            else R.string.youtube_export_missing_not_added,
+        )
 
     private fun line(miss: YouTubeExportMiss) =
         if (miss.song.artist.isBlank()) miss.song.title else "${miss.song.artist} - ${miss.song.title}"

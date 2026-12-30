@@ -1,24 +1,18 @@
 package com.stash.feature.library
 
+import android.content.res.Resources
+
 /**
- * What the question before a song is deleted on Your Downloads' own page says. The rule is every playlist's: a song that
- * is also in Liked Songs or another playlist only leaves this one, with its file (MusicRepository.removeTrackFromPlaylistAndMaybeDelete).
+ * What Your Downloads' own page says after songs were deleted there: of the ones taken out, [kept] stayed for Liked Songs or
+ * another playlist and [deleted] are gone. The rule is every playlist's (MusicRepository.removeTrackFromPlaylistAndMaybeDelete),
+ * and the question before it says so (`playlist_delete_library_dialog_body`).
  */
-internal const val DELETE_DOWNLOAD_BODY =
-    "Deletes the song and its audio file from your library. If it's also in Liked Songs or another playlist, it only leaves Your Downloads and the file stays."
-
-/** [DELETE_DOWNLOAD_BODY] for several songs. */
-internal const val DELETE_DOWNLOADS_BODY =
-    "Deletes the songs and their audio files from your library. Any that are also in Liked Songs or another playlist only leave Your Downloads, and their files stay."
-
-/** What it says afterwards: of the songs taken out, [kept] stayed for Liked Songs or another playlist and [deleted] are gone. */
-internal fun downloadsDeletedMessage(deleted: Int, kept: Int): String {
-    val stayed = "on your phone, for Liked Songs or another playlist."
+internal fun downloadsDeletedMessage(deleted: Int, kept: Int, resources: Resources): String {
+    val gone = { resources.getQuantityString(R.plurals.playlist_deleted_from_library_count, deleted, deleted) }
     return when {
-        kept == 0 && deleted <= 1 -> "Deleted from your library."
-        kept == 0 -> "Deleted $deleted songs from your library."
-        deleted == 0 && kept == 1 -> "Removed from Your Downloads. It stays $stayed"
-        deleted == 0 -> "Removed $kept songs from Your Downloads. They stay $stayed"
-        else -> "Deleted $deleted ${if (deleted == 1) "song" else "songs"} from your library. $kept ${if (kept == 1) "stays" else "stay"} $stayed"
+        kept == 0 && deleted <= 1 -> resources.getString(R.string.playlist_deleted_from_library)
+        kept == 0 -> gone()
+        deleted == 0 -> resources.getQuantityString(R.plurals.playlist_downloads_only_left, kept, kept)
+        else -> gone() + " " + resources.getQuantityString(R.plurals.playlist_downloads_some_stay, kept, kept)
     }
 }

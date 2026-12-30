@@ -30,6 +30,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /**
  * Locks the Refresh-confirm dialog state machine: tapping Refresh on a source
@@ -46,6 +50,8 @@ import org.junit.Test
  * seed the already-REFRESH case before constructing.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class SyncViewModelTest {
 
     private val syncScheduler = mockk<com.stash.core.data.sync.SyncScheduler>(relaxed = true)
@@ -124,6 +130,7 @@ class SyncViewModelTest {
         downloadManager = downloadManager,
         spotifyAccountDao = spotifyAccountDao,
         downloadQueueResumer = downloadQueueResumer,
+        context = RuntimeEnvironment.getApplication(),
     )
 
     @Before fun setUp() {

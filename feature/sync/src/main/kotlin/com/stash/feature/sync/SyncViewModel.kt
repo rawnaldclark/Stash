@@ -320,7 +320,7 @@ class SyncViewModel @Inject constructor(
     private val spotifyAccountDao: com.stash.core.data.db.dao.SpotifyAccountDao,
     /** What the download queue is doing, for the Downloads row; "Sync now" ends a Pause. */
     private val downloadQueueResumer: com.stash.core.data.sync.DownloadQueueResumer,
-    @param:ApplicationContext private val context: Context? = null,
+    @param:ApplicationContext private val context: Context,
 ) : ViewModel() {
 
     /** The Sync tab's Downloads row: how many run, wait and failed, and how far the running ones are. */
@@ -499,7 +499,7 @@ class SyncViewModel @Inject constructor(
 
     private suspend fun undoLastSync(): String {
         val point = syncUndoDao.latestPointNow()
-            ?: return context?.getString(R.string.sync_undo_nothing) ?: "Nothing to undo."
+            ?: return context.getString(R.string.sync_undo_nothing)
         val changed = try {
             val changed = syncUndoDao.countChangedPlaylists(point.syncId, point.createdAtEpochMs)
             syncScheduler.cancelPendingSync()
@@ -509,7 +509,7 @@ class SyncViewModel @Inject constructor(
             throw e
         } catch (e: Exception) {
             android.util.Log.w("SyncViewModel", "Undo of sync ${point.syncId} failed", e)
-            return context?.getString(R.string.sync_undo_error) ?: "Couldn't undo that sync. Nothing was changed."
+            return context.getString(R.string.sync_undo_error)
         }
         // After the restore, and never failing it: the library is already back.
         try {
@@ -519,18 +519,13 @@ class SyncViewModel @Inject constructor(
         } catch (e: Exception) {
             android.util.Log.w("SyncViewModel", "Couldn't pause Auto-sync after the undo", e)
         }
-        val playlists = if (context != null) {
-            context.resources.getQuantityString(R.plurals.sync_undo_playlists_count, changed, changed)
-        } else {
-            if (changed == 1) "1 playlist is" else "$changed playlists are"
-        }
+        val playlists = context.resources.getQuantityString(R.plurals.sync_undo_playlists_count, changed, changed)
         val paused = if (_uiState.value.syncPreferences.autoSyncEnabled) {
-            context?.getString(R.string.sync_undo_paused_suffix) ?: " Auto-sync is paused until you tap Sync."
+            context.getString(R.string.sync_undo_paused_suffix)
         } else {
             ""
         }
-        return context?.getString(R.string.sync_undo_result, playlists, paused)
-            ?: "Undone — $playlists back to how they were before that sync.$paused"
+        return context.getString(R.string.sync_undo_result, playlists, paused)
     }
 
     /** Clear the one-shot undo message once the UI has shown it. */

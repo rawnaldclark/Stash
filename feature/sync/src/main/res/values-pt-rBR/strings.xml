@@ -87,8 +87,7 @@
     <string name="sync_hero_btn_download">Baixar faixas para o celular</string>
     <string name="sync_failed_matches_cd_dismiss">Descartar</string>
     <string name="sync_blocked_songs_title">Músicas bloqueadas</string>
-    <string name="sync_schedule_at_time">" às "</string>
-    <string name="sync_schedule_prefix">"Sincronizar "</string>
+    <string name="sync_schedule_summary">Sincronizar %1$s às %2$s na %3$s</string>
     <string name="sync_schedule_preset_weekends">Fim de semana</string>
     <string name="sync_schedule_wifi_only">Somente Wi-Fi</string>
     <string name="sync_continuing_shortly">Continuando em breve…</string>
@@ -452,7 +451,6 @@
     <string name="sync_approved_downloads_keep_downloading_note">%1$s. Elas continuam baixando se você sair.</string>
     <string name="sync_manage_tab_liked">Curtidas</string>
     <string name="sync_schedule_none">nenhum</string>
-    <string name="sync_schedule_on_network">" na "</string>
     <string name="sync_mode_refresh">Atualizar</string>
     <string name="sync_mode_accumulate">Acumular</string>
     <string name="sync_mode_refresh_desc">Removida aqui também, para que suas playlists combinem com sua conta</string>
