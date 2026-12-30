@@ -7,8 +7,10 @@ import com.stash.core.model.SCANNED_UNKNOWN_ARTIST
 import com.stash.core.model.Track
 import com.stash.data.ytmusic.YTMusicApiClient
 import com.stash.data.ytmusic.YTSong
+import com.stash.data.ytmusic.model.AlbumDetail
 import com.stash.data.ytmusic.model.AlbumSummary
 import com.stash.data.ytmusic.model.ArtistSummary
+import com.stash.data.ytmusic.model.TrackSummary
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -270,6 +272,71 @@ class MusicPageFinderTest {
         coEvery { api.getSong("vidB") } returns afterHours
 
         assertEquals(MusicPage.OnlineAlbum("MPRE_h", "After Hours", "http://h", "The Weeknd"), finder.albumPage(lights))
+    }
+
+    /** Build 27 on the Pixel 5: the song's own video is the one on its single, a page of that one song. */
+    private val onSingle = afterHours.copy(album = "Blinding Lights", albumId = "MPRE_s", thumbnailUrl = "http://s")
+    private val afterHoursPage = MusicPage.OnlineAlbum("MPRE_h", "After Hours", "http://h", "The Weeknd")
+    private val singlePage = MusicPage.OnlineAlbum("MPRE_s", "Blinding Lights", "http://s", "The Weeknd")
+
+    private fun row(videoId: String, title: String, album: String?, artist: String = "The Weeknd") =
+        TrackSummary(videoId, title, artist, album, durationSeconds = 200.0, thumbnailUrl = null)
+
+    /** The catalogue as build 27 met it, its single with [tracks] songs. */
+    private fun keptOnItsSingle(tracks: Int = 1) {
+        coEvery { api.resolveAlbum("Blinding Lights", "The Weeknd") } returns instrumental
+        coEvery { api.getSong("vidB") } returns onSingle
+        coEvery { api.getSong("vidH") } returns afterHours.copy(videoId = "vidH")
+        coEvery { api.getAlbum("MPRE_s") } returns AlbumDetail(
+            id = "MPRE_s", title = "Blinding Lights", artist = "The Weeknd", artistId = null, thumbnailUrl = null, year = "2019",
+            tracks = List(tracks) { row("t$it", "Blinding Lights", null) }, moreByArtist = emptyList(),
+        )
+        coEvery { api.searchSongs("The Weeknd Blinding Lights") } returns listOf(
+            row("vidB", "Blinding Lights", "Blinding Lights"),
+            row("vidC", "Blinding Lights", "Party Hits", artist = "The Cover Band"),
+            row("vidR", "Blinding Lights (Chromatics Remix)", "Blinding Lights (Remixes)"),
+            row("vidI", "Blinding Lights", "Blinding Lights (Instrumental)"),
+            row("vidH", "Blinding Lights", "After Hours"),
+        )
+    }
+
+    @Test fun `a song kept on its one-track single opens the album it is on, not that single`() = runTest {
+        keptOnItsSingle()
+
+        assertEquals(afterHoursPage, finder.albumPage(lights))
+        assertEquals("with no album's name too", afterHoursPage, finder.albumPage(lights.copy(album = "")))
+    }
+
+    @Test fun `a single with more on it stays`() = runTest {
+        keptOnItsSingle(tracks = 3)
+
+        assertEquals(singlePage, finder.albumPage(lights))
+        coVerify(exactly = 0) { api.searchSongs(any()) }
+    }
+
+    @Test fun `the single stays when the catalogue names no album, or fails to`() = runTest {
+        keptOnItsSingle()
+        coEvery { api.searchSongs(any()) } returns listOf(row("vidB", "Blinding Lights", "Blinding Lights"), row("vidX", "Blinding Lights", null))
+        assertEquals(singlePage, finder.albumPage(lights))
+
+        coEvery { api.searchSongs(any()) } throws IOException("no network")
+        assertEquals(singlePage, finder.albumPage(lights))
+    }
+
+    @Test fun `a slow look for the album costs a moment, not the single's page`() = runTest {
+        keptOnItsSingle()
+        coEvery { api.getSong("vidB") } coAnswers { delay(MusicPageFinder.ONLINE_LOOKUP_MS - 1); onSingle }
+        coEvery { api.searchSongs(any()) } coAnswers { awaitCancellation() }
+
+        assertEquals(singlePage, finder.albumPage(lights))
+        assertEquals(MusicPageFinder.ONLINE_LOOKUP_MS - 1 + MusicPageFinder.ALBUM_BEHIND_SINGLE_MS, testScheduler.currentTime)
+    }
+
+    @Test fun `a single the catalogue lists by the album's own name opens, and nothing else is asked`() = runTest {
+        coEvery { api.resolveAlbum("Blinding Lights", "The Weeknd") } returns instrumental.copy(id = "MPRE_s", title = "Blinding Lights", thumbnailUrl = "http://s")
+
+        assertEquals(singlePage, finder.albumPage(lights))
+        coVerify(exactly = 0) { api.getAlbum(any()) }
     }
 
     @Test fun `with no album from the song either, the library's page opens and never the instrumental, karaoke or remix`() = runTest {
