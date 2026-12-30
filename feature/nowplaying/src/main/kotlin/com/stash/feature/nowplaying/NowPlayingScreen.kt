@@ -1600,7 +1600,8 @@ fun NowPlayingScreen(
                                             // On a computer this phone is the remote for, the line is what the computer said
                                             // it plays: this phone's own signal path and its verdict say nothing about it.
                                             val onComputer = playOn.computer != null
-                                            val badge = signalVerdict?.takeUnless { onComputer }?.let { with(com.stash.feature.nowplaying.ui.SignalPathBadge) { it.badge() } }
+                                            val resources = androidx.compose.ui.platform.LocalResources.current
+                                            val badge = signalVerdict?.takeUnless { onComputer }?.let { with(com.stash.feature.nowplaying.ui.SignalPathBadge) { it.badge(resources) } }
                                             QualityLine(
                                                 qualityText = if (badge != null) "$qualityText \u00B7 $badge" else qualityText,
                                                 isStreaming = uiState.isStreaming && !onComputer,

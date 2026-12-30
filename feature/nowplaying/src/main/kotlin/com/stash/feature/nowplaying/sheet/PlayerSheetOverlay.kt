@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying.sheet
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.res.stringResource
+import com.stash.feature.nowplaying.R
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.WindowInsets
@@ -146,13 +148,15 @@ private fun SheetCard(state: PlayerSheetState, content: @Composable () -> Unit) 
     val ground = MaterialTheme.colorScheme.background
     // Recomposes only when the player leaves or reaches MINI.
     val parked by remember(state) { derivedStateOf { state.progress <= 0f } }
+    val paneTitleText = stringResource(R.string.np_pane_title)
+    val collapseActionText = stringResource(R.string.np_close_player)
     val a11y = if (parked) {
         // Parked under the mini player: not there for TalkBack either.
         Modifier.clearAndSetSemantics { }
     } else {
         Modifier.semantics {
-            paneTitle = PANE_TITLE
-            customActions = listOf(CustomAccessibilityAction(COLLAPSE_ACTION) { state.collapse(); true })
+            paneTitle = paneTitleText
+            customActions = listOf(CustomAccessibilityAction(collapseActionText) { state.collapse(); true })
         }
     }
     Box(
@@ -220,14 +224,6 @@ private fun SheetCard(state: PlayerSheetState, content: @Composable () -> Unit) 
     }
 }
 
-/** TalkBack's name for the open player, and its action to close it (the app's strings are in code). */
-private const val PANE_TITLE = "Now Playing"
-private const val COLLAPSE_ACTION = "Close the player"
-
-/**
- * The card's clip: [rect] (layer coordinates, which are the root's: the card fills the screen at
- * 0,0) with [radius] px corners. A data class, so a new rect each frame is a new outline.
- */
 private data class SheetCardShape(val rect: Rect, val radius: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
         if (radius <= 0f) Outline.Rectangle(rect) else Outline.Rounded(RoundRect(rect, CornerRadius(radius)))

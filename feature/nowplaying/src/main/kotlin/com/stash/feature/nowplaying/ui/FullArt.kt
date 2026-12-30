@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying.ui
 
 import android.app.Activity
+import androidx.compose.ui.res.stringResource
+import com.stash.feature.nowplaying.R
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
@@ -655,15 +657,18 @@ internal fun FullArtLayer(
         )
 
         // The art: from the square to the full width, its foot melting into the blend.
+        val artDescription = topPage?.description ?: stringResource(R.string.np_cd_album_art)
+        val nextPageLabel = stringResource(R.string.np_a11y_next_page)
+        val prevPageLabel = stringResource(R.string.np_a11y_prev_page)
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
                 .semantics {
-                    contentDescription = topPage?.description ?: "Album art"
+                    contentDescription = artDescription
                     if (pages.size > 1) {
                         customActions = listOf(
-                            CustomAccessibilityAction("Next page") { state.turn(1); true },
-                            CustomAccessibilityAction("Previous page") { state.turn(-1); true },
+                            CustomAccessibilityAction(nextPageLabel) { state.turn(1); true },
+                            CustomAccessibilityAction(prevPageLabel) { state.turn(-1); true },
                         )
                     }
                 }

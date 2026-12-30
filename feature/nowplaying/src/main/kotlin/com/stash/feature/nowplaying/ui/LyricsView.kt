@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.res.stringResource
+import com.stash.feature.nowplaying.R
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -220,8 +222,9 @@ internal fun InstrumentalBreakNotes(
     } else {
         null
     }
+    val breakDesc = stringResource(R.string.np_instrumental_break)
     Row(
-        modifier = modifier.clearAndSetSemantics { contentDescription = INSTRUMENTAL_BREAK_DESCRIPTION },
+        modifier = modifier.clearAndSetSemantics { contentDescription = breakDesc },
         horizontalArrangement = Arrangement.spacedBy(spacing, alignment),
     ) {
         for (note in 0 until BREAK_NOTES) {
