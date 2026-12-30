@@ -38,6 +38,10 @@ class MornyeSteppedAsideTest {
         val calls = CopyOnWriteArrayList<String>()
         override fun call(method: String, argsJson: String): String {
             calls += method
+            if (method == "details") {
+                Thread.sleep(searchMs)
+                return if ("gone" in argsJson) """{"track":null}""" else """{"track":{"id":"B1","name":"Yellow","artists":"Coldplay","duration_ms":266000}}"""
+            }
             if (method == "search") {
                 Thread.sleep(searchMs)
                 return """{"tracks":[]}"""
@@ -77,6 +81,54 @@ class MornyeSteppedAsideTest {
         val tookMs = (System.nanoTime() - started) / 1_000_000
         assertThat(thrown).isInstanceOf(com.stash.core.mornye.MornyeException::class.java)
         assertThat(tookMs).isLessThan(1_500)
+    }
+
+    @Test fun `an extension that has to be verified again leaves the sources, however its failure is worded`() = runBlocking<Unit> {
+        val words = listOf(
+            """"failure":"Jio needs verification","trouble":"verify","url":null""",
+            """"failure":"Verification required","trouble":"failed"""", // Amazon Music's
+            """"failure":"Signed-session bootstrap returned HTTP 429","trouble":"failed"""",
+            """"failure":"busy","trouble":"rate_limited","seconds":60""",
+        )
+        for (said in words) {
+            val backend = object : MornyeBackend {
+                val real = SlowBackend(0)
+                override val isAvailable = true
+                var ended = false
+                override fun call(method: String, argsJson: String): String = when (method) {
+                    "startDownload" -> "{$said}".also { ended = true }
+                    "state" -> real.call(method, argsJson).replace(""""verified":true,"missing":[],"ready":true""", """"verified":${!ended},"missing":[],"ready":${!ended}""")
+                    else -> real.call(method, argsJson)
+                }
+                override fun readAt(token: String, offset: Long, buffer: ByteArray, bufferOffset: Int, length: Int, waitMs: Int) = 0
+            }
+            val engine = MornyeEngine(
+                backend, File("/store"), tmp.newFolder(), { "ab".repeat(32) }, "1",
+                dispatcher = Dispatchers.IO, controlDispatcher = Dispatchers.IO, waitDispatcher = Dispatchers.IO,
+            )
+            engine.refreshState()
+            assertThat(MornyeAddons.toAddon(engine.installed.value.single(), off = emptySet())).isNotNull()
+            val transport = EngineMornyeTransport(engine, MornyePlays(engine, scope), com.stash.core.mornye.MornyeKeeper(engine))
+            val request = StreamRequest(Tier.HIGH, Tier.HIGH)
+            assertThat(runCatching { transport.stream(addon(), "s1", request) }.exceptionOrNull()).isInstanceOf(com.stash.core.mornye.MornyeException::class.java)
+            assertThat(MornyeAddons.toAddon(engine.installed.value.single(), off = emptySet())).isNull()
+        }
+    }
+
+    @Test fun `one song's details come back as a track, and nothing said of it as none`() = runBlocking<Unit> {
+        val transport = transport(SlowBackend(0))
+        val said = transport.details(addon(), "B1", 5_000)!!
+        assertThat(said.durationMs).isEqualTo(266_000)
+        assertThat(said.title).isEqualTo("Yellow")
+        assertThat(transport.details(addon(), "gone", 5_000)).isNull()
+    }
+
+    @Test fun `details that take too long step aside, and so does what is asked meanwhile`() = runBlocking<Unit> {
+        val transport = transport(SlowBackend(searchMs = 1_500))
+        assertThat(runCatching { transport.details(addon(), "B1", 100) }.exceptionOrNull()).isInstanceOf(SteppedAsideException::class.java)
+        val startedAt = System.nanoTime()
+        assertThat(runCatching { transport.details(addon(), "B2", 5_000) }.exceptionOrNull()).isInstanceOf(SteppedAsideException::class.java)
+        assertThat((System.nanoTime() - startedAt) / 1_000_000).isLessThan(500)
     }
 
     @Test fun `no time left, or too little to start a download, is stepped aside`() = runBlocking<Unit> {

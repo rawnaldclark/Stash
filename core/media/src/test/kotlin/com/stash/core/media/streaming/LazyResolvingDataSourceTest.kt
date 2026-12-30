@@ -344,6 +344,59 @@ class LazyResolvingDataSourceTest {
         verify(exactly = 1) { httpSource.open(match { it.uri.toString() == next.url }) }
     }
 
+    /** A Mornye extension's kept link, and a delegate that can't open it for [why]. */
+    private val keptLink = "stash-mornye://play/abc"
+
+    private fun lostSongs(why: java.io.IOException): DataSource =
+        mockk<DataSource>(relaxed = true).also { every { it.open(match { spec -> spec.uri.toString() == keptLink }) } throws why }
+
+    @Test
+    fun `an extension's kept song that can't be opened plays from the next source in the same open`() {
+        // Tidal's and Amazon Music's, each in the words the engine gives for it (Pixel 5, 12-29).
+        val lost = listOf(
+            "addon:mornye.tidal" to MornyeSongLostException(com.stash.core.mornye.MornyeTrouble.Verify(null, "Tidal needs verification")),
+            "addon:mornye.amazon" to MornyeSongLostException(com.stash.core.mornye.MornyeTrouble.Failed("Verification required")),
+            "addon:mornye.amazon" to MornyeSongLostException(com.stash.core.mornye.MornyeTrouble.Failed("Signed-session bootstrap returned HTTP 429")),
+        )
+        for ((origin, why) in lost) {
+            io.mockk.clearMocks(urlCache, httpSource, answers = false)
+            every { urlCache.get(5L) } returns stream(keptLink, origin)
+            coEvery { trackDao.getById(5L) } returns TrackEntity(id = 5L, title = "t", artist = "a")
+            coEvery { resolver.resolve(any(), any(), any()) } returns stream("https://rr1.googlevideo.example/5", "youtube")
+            every { httpSource.open(any()) } returns 100L
+            val told = mutableListOf<String?>()
+
+            val length = LazyResolvingDataSource(
+                resolver, urlCache, trackDao, { httpSource }, { jioSaavnSource },
+                addonDelegate = { lostSongs(why) }, onOpened = { _, s -> told += s.origin },
+            ).open(placeholderSpec(5L))
+
+            assertThat(length).isEqualTo(100L)
+            assertThat(told.last()).isEqualTo("youtube")
+            verify(exactly = 1) { urlCache.invalidate(5L) }
+            verify(exactly = 1) { httpSource.open(match { it.uri.toString() == "https://rr1.googlevideo.example/5" }) }
+        }
+    }
+
+    @Test
+    fun `nothing else fails over in the open - another error, or a song already playing`() {
+        every { urlCache.get(5L) } returns stream(keptLink, "addon:mornye.tidal")
+        coEvery { trackDao.getById(5L) } returns TrackEntity(id = 5L, title = "t", artist = "a")
+        fun open(why: java.io.IOException, delegate: DataSource = lostSongs(why)) = LazyResolvingDataSource(
+            resolver, urlCache, trackDao, { httpSource }, { jioSaavnSource }, addonDelegate = { delegate },
+        )
+        assertThrows(java.io.IOException::class.java) { open(java.io.IOException("The Mornye song could not be read")).open(placeholderSpec(5L)) }
+
+        // Played already, and let go since: another file can't go on in the middle of this one. The player's error path has it.
+        val lost = MornyeSongLostException(com.stash.core.mornye.MornyeTrouble.Failed("Verification required"))
+        val delegate: DataSource = mockk(relaxed = true)
+        every { delegate.open(any()) } returns 100L andThenThrows lost
+        val playing = open(lost, delegate)
+        playing.open(placeholderSpec(5L))
+        assertThrows(MornyeSongLostException::class.java) { playing.open(placeholderSpec(5L, position = 40L)) }
+        coVerify(exactly = 0) { resolver.resolve(any(), any(), any()) }
+    }
+
     @Test
     fun `a song downloaded after it was queued plays its file, even with a stream cached`() {
         every { urlCache.get(42L) } returns stream("https://cdn/x.flac", "squid")

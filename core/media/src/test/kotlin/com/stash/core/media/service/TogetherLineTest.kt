@@ -12,8 +12,8 @@ class TogetherLineTest {
     )
 
     @Test fun `alone, or still connecting, it says listening together`() {
-        assertEquals("Listening together", togetherLine(room("me", "me", "me" to "Rawn")))
-        assertEquals("Listening together", togetherLine(ListenTogetherState.Connecting(hosting = false)))
+        assertEquals("In a session", togetherLine(room("me", "me", "me" to "Rawn")))
+        assertEquals("In a session", togetherLine(ListenTogetherState.Connecting(hosting = false)))
     }
 
     @Test fun `a listener sees the host first, then how many more`() {

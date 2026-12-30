@@ -276,14 +276,18 @@ class LazyResolvingDataSource(
         } catch (e: IOException) {
             // A cloud copy that won't open (moved, deleted, signed out, offline) falls back to the
             // normal chain, once, on a first open. Mid-song a switch of file is the pin's to refuse.
-            if (stream.origin != CloudCopyFinder.ORIGIN || pin != null) throw e
-            Log.w(TAG, "cloud copy of track $trackId didn't open (${e.message}); streaming it instead")
-            cloudCopies?.markFailed(stream.url)
+            // So does a Mornye extension's kept link: its song may have to be fetched again, and its
+            // verification can have run out since. The extension answers at once that it can't
+            // ([com.stash.core.mornye.MornyePlays.prepare]), and the next source plays the song this time.
+            val cloud = stream.origin == CloudCopyFinder.ORIGIN
+            if (pin != null || !(cloud || MornyeSongLostException.isIn(e))) throw e
+            Log.w(TAG, "${if (cloud) "cloud copy" else "extension's song"} of track $trackId didn't open (${e.message}); streaming it instead")
+            if (cloud) cloudCopies?.markFailed(stream.url)
             runCatching { active?.close() }
             active = null
             urlCache.invalidate(trackId)
-            val fallback = resolveBlocking(trackId, uri)?.takeIf { it.origin != CloudCopyFinder.ORIGIN }
-                ?: throw IOException("stream resolve failed for track $trackId after its cloud copy failed", e)
+            val fallback = resolveBlocking(trackId, uri)?.takeIf { it.origin != CloudCopyFinder.ORIGIN && it.url != stream.url }
+                ?: throw IOException("stream resolve failed for track $trackId after its ${if (cloud) "cloud copy" else "extension's song"} failed", e)
             if (fallback.isDash || fallback.isHls) {
                 throw IOException("track $trackId resolved to a DASH manifest; needs a DASH media source", e)
             }
