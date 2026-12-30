@@ -91,7 +91,7 @@ class BotMakingTest {
             artistImages = mockk<ArtistImageDao> { every { observeAll() } returns flowOf(emptyList()) },
             music = music, savedPlaylists = kept, player = mockk(relaxed = true), bot = StashBotPreference.Fixed(on = true),
             deletes = mockk(relaxed = true), radioStarter = mockk(relaxed = true),
-            openings = mockk { coEvery { read(any()) } returns emptyList() }, swaps = mockk(relaxed = true), run = run,
+            openings = mockk { coEvery { read(any(), any()) } returns emptyList() }, swaps = mockk(relaxed = true), run = run,
         )
     }
 
@@ -127,7 +127,7 @@ class BotMakingTest {
 
         answer.complete(lamps)
         withTimeout(60_000L) { run.now.first { it == null } }
-        verify(exactly = 1) { told.showStashBot(match { "Low Lamps" in it }, any(), 1L) }
+        verify(exactly = 1) { told.showStashBot("“Low Lamps” is ready", "1 song, made by Stash Bot", 1L) }
         coVerify(exactly = 1) { made.keep("Low Lamps", listOf(halah), null) }
 
         val back = page()

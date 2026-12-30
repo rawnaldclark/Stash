@@ -11,6 +11,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.stash.core.data.R
 import com.stash.core.data.sync.SyncNotificationManager
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -51,15 +52,8 @@ class BotRun @Inject constructor(@ApplicationContext private val context: Contex
         _now.value = null
     }
 
-    /** It is done and its screen is not in front. */
-    fun tellReady(name: String, songs: Int, change: Boolean, playlistId: Long) = notifications.showStashBot(
-        title = "“$name” is ready",
-        text = (if (songs == 1) "1 song" else "$songs songs") + if (change) ", changed as you asked" else ", made by Stash Bot",
-        playlistId = playlistId,
-    )
-
-    /** It couldn't be made, and its screen is not in front to say so. [playlistId]: the one a change was asked for. */
-    fun tellFailed(why: String, playlistId: Long) = notifications.showStashBot("Stash Bot couldn't finish", why, playlistId)
+    /** It is done or couldn't be made, and its screen is not in front to say so. [playlistId]: the one a tap opens, 0 for its own screen. */
+    fun tell(title: String, text: String, playlistId: Long) = notifications.showStashBot(title, text, playlistId)
 
     /** The listener is looking at it: nothing to tell any more. */
     fun seen() = notifications.cancelStashBot()
@@ -86,7 +80,7 @@ class BotRunWorker @AssistedInject constructor(
 
     /** Before Android 12 expedited work runs as a short foreground service, which has to show itself. */
     override suspend fun getForegroundInfo(): ForegroundInfo {
-        val shown = notifications.buildProgressNotification(title = "Stash Bot", text = "Making your playlist", progress = -1f)
+        val shown = notifications.buildProgressNotification(title = "Stash Bot", text = applicationContext.getString(R.string.notif_bot_making), progress = -1f)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ForegroundInfo(SyncNotificationManager.NOTIFICATION_ID_BOT_MAKING, shown, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {

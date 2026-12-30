@@ -222,7 +222,7 @@ class BotSession(
             enter()
             followSwitch()
         }
-        scope.launch { attempt { openings?.read() }?.let { all -> _state.update { it.copy(openings = all) } } }
+        scope.launch { attempt { openings?.read { kind, genre, since -> openingWords(kind, genre, since, context.resources) } }?.let { all -> _state.update { it.copy(openings = all) } } }
         scope.launch { followPlaylist() }
         scope.launch { followName() }
     }
