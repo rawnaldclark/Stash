@@ -28,8 +28,14 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class SharedTrackViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val music = mockk<MusicRepository>(relaxed = true)
@@ -44,7 +50,7 @@ class SharedTrackViewModelTest {
     @Before fun setUp() { Dispatchers.setMain(dispatcher) }
     @After fun tearDown() { Dispatchers.resetMain() }
     private fun vm(route: String? = link) =
-        SharedTrackViewModel(SavedStateHandle(mapOf("link" to route)), music, player, likes, api)
+        SharedTrackViewModel(SavedStateHandle(mapOf("link" to route)), music, player, likes, api, RuntimeEnvironment.getApplication())
 
     @Test fun `a long link shows its song at once, with no network call`() = runTest(dispatcher) {
         val vm = vm(); advanceUntilIdle()

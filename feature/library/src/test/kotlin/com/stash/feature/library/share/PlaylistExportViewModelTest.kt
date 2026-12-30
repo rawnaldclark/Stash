@@ -30,17 +30,25 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /** Issue #1111: the share sheet's "Save as text file" and "Add to YouTube Music". */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class PlaylistExportViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val export = mockk<PlaylistFileExport>()
     private val youTube = mockk<YouTubeMusicPlaylistExport>()
     private val music = mockk<MusicRepository>()
     private val exported = mockk<ExportedYouTubePlaylists>(relaxed = true)
-    private val exports = PlaylistYouTubeExports(youTube, music, exported, CoroutineScope(SupervisorJob() + dispatcher))
-    private fun newVm() = PlaylistExportViewModel(export, youTube, exports)
+    private val exports by lazy {
+        PlaylistYouTubeExports(youTube, music, exported, RuntimeEnvironment.getApplication(), CoroutineScope(SupervisorJob() + dispatcher))
+    }
+    private fun newVm() = PlaylistExportViewModel(export, youTube, exports, RuntimeEnvironment.getApplication())
     @Before fun setUp() { Dispatchers.setMain(dispatcher) }
     @After fun tearDown() { Dispatchers.resetMain() }
 

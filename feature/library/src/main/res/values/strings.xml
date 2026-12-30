@@ -123,4 +123,157 @@
     <string name="mix_seeds_picked_count">%1$d of %2$d</string>
     <!-- Screen reader: the X on a picked song's chip, which takes it out of the picks. %1$s = song title, %2$s = artist. -->
     <string name="mix_seeds_remove">Remove %1$s by %2$s</string>
+
+    <!-- Common counts & navigation -->
+    <string name="library_back">Back</string>
+    <string name="library_cancel">Cancel</string>
+    <string name="library_open">Open</string>
+    <string name="library_play">Play</string>
+    <string name="library_download">Download</string>
+    <plurals name="library_songs_count">
+        <item quantity="one">%d song</item>
+        <item quantity="other">%d songs</item>
+    </plurals>
+    <plurals name="library_tracks_count">
+        <item quantity="one">%d track</item>
+        <item quantity="other">%d tracks</item>
+    </plurals>
+
+    <!-- Paste Link Dialog -->
+    <string name="paste_link_title">Add from a link</string>
+    <string name="paste_link_body">A Spotify, YouTube, SoundCloud or ListenBrainz link.</string>
+    <string name="paste_link_placeholder">Paste a link</string>
+    <string name="paste_link_invalid">That isn\'t a supported music link</string>
+
+    <!-- Link Import Screen & ViewModel -->
+    <string name="link_import_kind_format">%1$s %2$s</string>
+    <string name="link_kind_playlist">playlist</string>
+    <string name="link_kind_album">album</string>
+    <string name="link_kind_song">song</string>
+    <string name="link_import_previews_note">Previews are marked in your library and cannot be downloaded.</string>
+    <plurals name="link_import_partial_spotify">
+        <item quantity="one">Only the first %d song could be read. Connect Spotify in Settings to add the whole playlist.</item>
+        <item quantity="other">Only the first %d songs could be read. Connect Spotify in Settings to add the whole playlist.</item>
+    </plurals>
+    <plurals name="link_import_partial">
+        <item quantity="one">Only the first %d song could be read.</item>
+        <item quantity="other">Only the first %d songs could be read.</item>
+    </plurals>
+    <string name="link_import_add_whole_playlist">Add the whole playlist instead</string>
+    <string name="link_import_download_song_desc">Keep songs from links on this phone</string>
+    <string name="link_import_download_list_desc">Keep these songs on this phone</string>
+    <plurals name="link_import_adding_progress">
+        <item quantity="one">Adding… %1$d of %2$d song</item>
+        <item quantity="other">Adding… %1$d of %2$d songs</item>
+    </plurals>
+    <plurals name="link_import_added_songs">
+        <item quantity="one">Added %d song to your library</item>
+        <item quantity="other">Added %d songs to your library</item>
+    </plurals>
+    <string name="link_import_already_downloading">In your library already. Downloading</string>
+    <string name="link_import_already_in_library">In your library already</string>
+    <string name="link_import_all_in_library">Already all in your library</string>
+    <string name="link_import_open_in_library">Open in your library</string>
+    <string name="link_import_add_whats_new">Add what\'s new</string>
+    <string name="link_import_add_to_library">Add to library</string>
+    <string name="link_import_err_add">Couldn\'t add this. Try again.</string>
+
+    <!-- Share Mix Sheet & ViewModel -->
+    <string name="share_mix_title">Share mix</string>
+    <string name="share_mix_name_label">Name</string>
+    <string name="share_mix_display_name_label">Show my name as (optional)</string>
+    <string name="share_mix_keep_updated">Keep it updated for followers</string>
+    <string name="share_mix_creating_link">Creating link…</string>
+    <string name="share_mix_create_link">Create link</string>
+    <string name="share_mix_post_community">Post to Community</string>
+    <string name="share_mix_share_again">Share again</string>
+    <string name="share_mix_copy_link">Copy link</string>
+    <string name="share_mix_stop_sharing_confirm">Tap again to stop sharing</string>
+    <string name="share_mix_stop_sharing">Stop sharing</string>
+    <string name="share_mix_export_title">Export</string>
+    <string name="share_mix_export_desc">A text file with a song a line, "Artist - Title". Other apps and playlist converters can read it.</string>
+    <string name="share_mix_saving">Saving…</string>
+    <string name="share_mix_save_text_file">Save as text file</string>
+    <string name="share_mix_clipboard_label">Stash mix</string>
+    <string name="share_mix_chooser_title">Share “%s”</string>
+    <plurals name="share_mix_send_text">
+        <item quantity="one">%1$s: %2$d track on Stash · %3$s</item>
+        <item quantity="other">%1$s: %2$d tracks on Stash · %3$s</item>
+    </plurals>
+    <string name="share_mix_err_load_link">Couldn\'t load this mix\'s link.</string>
+    <string name="share_mix_err_create_link">Couldn\'t create the link.</string>
+    <string name="share_mix_err_auto_update">Couldn\'t change that setting.</string>
+    <string name="share_mix_err_stop_sharing">Couldn\'t stop sharing. Check your connection.</string>
+
+    <!-- Playlist File & YouTube Music Export -->
+    <plurals name="playlist_export_saved">
+        <item quantity="one">Saved %d song.</item>
+        <item quantity="other">Saved %d songs.</item>
+    </plurals>
+    <string name="playlist_export_empty">This playlist has no songs to save.</string>
+    <string name="playlist_export_failed">Couldn\'t save the file.</string>
+    <string name="youtube_export_add_another">Add another copy to YouTube Music</string>
+    <string name="youtube_export_add">Add to YouTube Music</string>
+    <string name="youtube_export_finding_progress">Finding songs %1$d of %2$d…</string>
+    <string name="youtube_export_adding">Adding…</string>
+    <string name="youtube_export_open">Open in YouTube Music</string>
+    <string name="youtube_export_missing_header">%1$s (%2$d):</string>
+    <plurals name="youtube_export_and_more">
+        <item quantity="one">and %d more</item>
+        <item quantity="other">and %d more</item>
+    </plurals>
+    <string name="youtube_export_copy_list">Copy the list</string>
+    <string name="youtube_export_clipboard_label">Songs not added</string>
+    <string name="youtube_export_empty">This playlist has no songs to add.</string>
+    <plurals name="youtube_export_created">
+        <item quantity="one">Added %d song to a private playlist on YouTube Music.</item>
+        <item quantity="other">Added %d songs to a private playlist on YouTube Music.</item>
+    </plurals>
+    <string name="youtube_export_not_signed_in">Sign in to YouTube in Stash\'s settings to add playlists there.</string>
+    <string name="youtube_export_unreachable">Couldn\'t reach YouTube Music. Check your connection and try again.</string>
+    <string name="youtube_export_nothing_matched">None of these songs were found on YouTube Music, so no playlist was made.</string>
+    <string name="youtube_export_failed">YouTube Music didn\'t make the playlist. Try again later.</string>
+    <plurals name="youtube_export_reason_refused">
+        <item quantity="one">YouTube Music didn\'t take %d other song.</item>
+        <item quantity="other">YouTube Music didn\'t take %d other songs.</item>
+    </plurals>
+    <plurals name="youtube_export_reason_failed">
+        <item quantity="one">%d song couldn\'t be looked up or added just now.</item>
+        <item quantity="other">%d songs couldn\'t be looked up or added just now.</item>
+    </plurals>
+    <plurals name="youtube_export_reason_past_limit">
+        <item quantity="one">%d song didn\'t fit: a playlist there holds 5,000.</item>
+        <item quantity="other">%d songs didn\'t fit: a playlist there holds 5,000.</item>
+    </plurals>
+    <string name="youtube_export_missing_not_found">Not found on YouTube Music</string>
+    <string name="youtube_export_missing_not_added">Not added</string>
+
+    <!-- Shared Mix Screen & ViewModel -->
+    <string name="shared_mix_shared_by">Shared by %s</string>
+    <string name="shared_mix_shared_playlist">Shared playlist</string>
+    <string name="shared_mix_updated_just_now">updated just now</string>
+    <string name="shared_mix_updated_ago">updated %s</string>
+    <string name="shared_mix_your_mix">This is your mix</string>
+    <string name="shared_mix_following">Following</string>
+    <string name="shared_mix_follow">Follow</string>
+    <string name="shared_mix_cd_save_copy">Save a copy</string>
+    <string name="shared_mix_unfollow_confirm">Tap again to unfollow</string>
+    <string name="shared_mix_unfollow">Unfollow</string>
+    <string name="shared_mix_err_update_stash">Update Stash to open this mix.</string>
+    <string name="shared_mix_err_gone">This mix is no longer shared.</string>
+    <string name="shared_mix_err_not_found">This link doesn\'t point to a mix.</string>
+    <string name="shared_mix_err_retry">Couldn\'t load this mix. Check your connection.</string>
+    <string name="shared_mix_err_play">Couldn\'t play this mix. Try again.</string>
+    <string name="shared_mix_err_follow">Couldn\'t follow this mix. Try again.</string>
+    <string name="shared_mix_err_save">Couldn\'t save this mix. Try again.</string>
+    <string name="shared_mix_err_unfollow">Couldn\'t unfollow this mix. Try again.</string>
+
+    <!-- Shared Track Screen & ViewModel -->
+    <string name="shared_track_shared_song">Shared song</string>
+    <string name="shared_track_in_library">In your library</string>
+    <string name="shared_track_err_expired">This link has expired. Open it again.</string>
+    <string name="shared_track_err_not_found">This song link doesn\'t exist.</string>
+    <string name="shared_track_err_retry">Couldn\'t load this song. Check your connection and try again.</string>
+    <string name="shared_track_err_play">Couldn\'t play this song. Try again.</string>
+    <string name="shared_track_err_add">Couldn\'t add this song. Try again.</string>
 </resources>
