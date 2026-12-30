@@ -770,8 +770,8 @@ fun SettingsLibraryStorageScreen(
 
         // Send to computer: the downloads copied where a computer finds them over USB, for Stash for desktop.
         storageRows += {
-            Column(modifier = Modifier.settingsTarget(SettingsKey.SEND_TO_COMPUTER).padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV)) {
-                SendToComputerSection()
+            Column(modifier = Modifier.settingsTarget(SettingsKey.SEND_TO_COMPUTER)) {
+                SendToComputerSection(modifier = Modifier.padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV))
             }
         }
 
