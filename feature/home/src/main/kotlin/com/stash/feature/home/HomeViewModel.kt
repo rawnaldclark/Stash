@@ -495,6 +495,10 @@ class HomeViewModel @Inject constructor(
      * instantly via the loading emission (null rows = keep previous), and
      * the loaded emission replaces wholesale — even when empty — so stale
      * content never survives a completed fetch. Fail-soft as before.
+     *
+     * Rows that failed for want of internet are asked for again once the
+     * phone is back online ([HomeDiscoveryRepository.reconnects]); the ones
+     * that loaded come from its cache.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val discoveryFlow: Flow<DiscoveryUi> = combine(
@@ -517,7 +521,7 @@ class HomeViewModel @Inject constructor(
                     ),
                 )
             } else {
-                genreFilter
+                combine(genreFilter, homeDiscoveryRepository.reconnects) { label, _ -> label }
                     .flatMapLatest { label ->
                         flow<Pair<String, DiscoveryUi?>> {
                             val genreId = GenreCatalog.idFor(label)

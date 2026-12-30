@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -512,6 +513,7 @@ class HomeViewModelTest {
             onBlocking { newReleases(anyOrNull()) } doReturn discoveryAlbums
             onBlocking { topAlbums(anyOrNull()) } doReturn emptyList()
             onBlocking { communityPlaylists(anyOrNull()) } doReturn emptyList()
+            on { reconnects } doReturn MutableStateFlow(0)
         }
         // Feeds the homePlaylistFlow combine — must emit or uiState never does.
         val discoveryQueueDao = mock<com.stash.core.data.db.dao.DiscoveryQueueDao> {
@@ -614,6 +616,7 @@ class HomeViewModelTest {
             onBlocking { newReleases(anyOrNull()) } doReturn emptyList()
             onBlocking { topAlbums(anyOrNull()) } doReturn emptyList()
             onBlocking { communityPlaylists(anyOrNull()) } doReturn emptyList()
+            on { reconnects } doReturn MutableStateFlow(0)
         }
         val vm = buildVm(homeDiscovery = repo)
         vm.uiState.first { !it.isLoading }
@@ -623,5 +626,25 @@ class HomeViewModelTest {
 
         assertThat(vm.uiState.value.selectedGenre).isEqualTo("Pop/Rock")
         verifyBlocking(repo) { newReleases(eq(112)) }   // Pop/Rock genre_id
+    }
+
+    @Test
+    fun `back online, the rows that couldn't load are asked for again`() = runTest {
+        val online = MutableStateFlow(0)
+        val repo = mock<HomeDiscoveryRepository> {
+            onBlocking { newReleases(anyOrNull()) } doReturn emptyList<AlbumSummary>() doReturn listOf(albumSummary("a1"))
+            onBlocking { topAlbums(anyOrNull()) } doReturn emptyList()
+            onBlocking { communityPlaylists(anyOrNull()) } doReturn emptyList()
+            on { reconnects } doReturn online
+        }
+        val vm = buildVm(homeDiscovery = repo)
+        backgroundScope.launch { vm.uiState.collect {} }
+        runCurrent()
+        assertThat(vm.uiState.value.newReleases).isEmpty()
+
+        online.value = 1
+        runCurrent()
+
+        assertThat(vm.uiState.value.newReleases.single().id).isEqualTo("a1")
     }
 }
