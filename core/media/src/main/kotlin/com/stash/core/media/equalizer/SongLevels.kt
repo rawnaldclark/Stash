@@ -36,7 +36,10 @@ fun computeGain(level: StatedLevel): Float = computeGain(level.lufs, level.peakD
  *
  * @param row the measurement on a song's library row; null when it has no row.
  */
-class SongLevelBook(private val row: suspend (trackId: Long) -> MeasuredLevel?) : SongLevels {
+class SongLevelBook(
+    private val log: (String) -> Unit = {},
+    private val row: suspend (trackId: Long) -> MeasuredLevel?,
+) : SongLevels {
 
     private val lock = Any()
     private val rows = lru<MeasuredLevel>()
@@ -57,7 +60,8 @@ class SongLevelBook(private val row: suspend (trackId: Long) -> MeasuredLevel?) 
      * nothing and for a file on the phone. Any thread.
      */
     fun heard(trackId: Long, level: StatedLevel?) {
-        synchronized(lock) { if (level == null) streams.remove(trackId) else streams[trackId] = level }
+        val before = synchronized(lock) { if (level == null) streams.remove(trackId) else streams.put(trackId, level) }
+        if (level != null && level != before) log("the stream of track $trackId says ${level.lufs} LUFS, peak ${level.peakDbfs ?: "not said"}")
     }
 
     override fun gainDb(key: String): Float? {
