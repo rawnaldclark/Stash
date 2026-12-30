@@ -1,3 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="library_tab_artists">Artista</string>
+    <string name="library_sort_artist">Artista</string>
+    <string name="mix_seeds_picked_count">%1$d di %2$d</string>
+    <string name="playlist_file_from">Dal file</string>
 </resources>
