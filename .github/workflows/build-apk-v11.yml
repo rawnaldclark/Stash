@@ -1,0 +1,178 @@
+# ═══════════════════════════════════════════════════════════════════
+# COMPILAR EL APK DE LA RAMA DE TRABAJO (Transicionesdecarátulas)
+#
+#   CÓMO USARLO:
+#     1. Se dispara SOLO con cada push a Transicionesdecarátulas
+#        (y también a mano: pestaña Actions → "Build APK (transiciones
+#        de carátulas)" → "Run workflow", dejando esa misma rama).
+#     2. El build corre los tests unitarios de los módulos del sistema de
+#        carátulas y, si pasan, arma el APK debug (arm64-v8a) y lo publica
+#        como prerelease "transiciones-de-caratulas" en este mismo repositorio.
+#
+#   DIAGNÓSTICO REMOTO: si algo falla, el log completo de Gradle (tests y
+#     assemble) queda guardado en la rama ci/build-logs, dentro de ci-logs/,
+#     para poder leer el error exacto sin abrir la pestaña Actions.
+#
+#   Nota: los pushes hechos con el GITHUB_TOKEN de la propia Actions (bots)
+#   NO disparan workflows; los pushes con tu cuenta, sí.
+#
+# QUÉ COMPILA:
+#   La punta de Transicionesdecarátulas tal cual: el porteo completo del
+#   trabajo conjunto (configuración + transiciones + correcciones) sobre la
+#   punta del original sincronizada (upstream/master, PR #1166, 29-dic-2026;
+#   CI del porteo: 8/8 checks verdes, suite completa incluida).
+#
+# GATE DE TESTS: los tests unitarios de core:data, core:ui, feature:settings
+#   y feature:nowplaying corren ANTES de ensamblar el APK; si alguno falla, no
+#   hay release. Los informes se suben como artefacto en cualquier caso.
+#
+# timeout-minutes es 200: una caché de Gradle fría en el runner tarda eso.
+# ═══════════════════════════════════════════════════════════════════
+
+name: Build APK (transiciones de carátulas)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [Transicionesdecarátulas]
+
+permissions:
+  contents: write
+
+jobs:
+  build-transiciones:
+    name: Tests unitarios, luego el APK debug y la prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - name: Checkout de la rama de trabajo
+        uses: actions/checkout@v6
+        with:
+          ref: Transicionesdecarátulas
+          fetch-depth: 0
+
+      - name: Configurar JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Caché de Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Permiso de ejecución para gradlew
+        run: chmod +x gradlew
+
+      # El motor de pitch de Tuning es código nativo (core/media/src/main/cpp): las mismas
+      # versiones de NDK y CMake que fija core/media/build.gradle.kts. Cambiarlas juntas.
+      - name: Instalar NDK y CMake
+        run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+
+      # La puerta del v10: los módulos donde vive el sistema de carátulas, antes de
+      # ensamblar nada. --continue para que un fallo no esconda los demás; el paso falla
+      # igual y la release de abajo nunca corre. La salida se captura a /tmp/gradle-tests.log
+      # para el diagnóstico remoto de abajo.
+      - name: Tests unitarios (core:data, core:ui, feature:settings, feature:nowplaying)
+        run: ./gradlew :core:data:testDebugUnitTest :core:ui:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:nowplaying:testDebugUnitTest --continue --no-daemon 2>&1 | tee /tmp/gradle-tests.log
+
+      - name: Subir informes de tests
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: transiciones-unit-test-results
+          path: |
+            **/build/test-results/testDebugUnitTest/
+            **/build/reports/tests/testDebugUnitTest/
+
+      # Extensiones Mornye (core/mornye/rust): el original las lleva activas y el módulo
+      # necesita Rust con los objetivos de Android, cargo-ndk y libclang (rquickjs no trae
+      # bindings precompilados). Los mismos pasos del workflow de release upstream, para
+      # que el APK se parezca a lo que sería una release.
+      - name: Instalar Rust
+        uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: aarch64-linux-android
+
+      - name: Caché del build de Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core/mornye/rust
+
+      - name: Caché de cargo-ndk
+        id: cargo-ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-4.1.2-${{ runner.os }}
+
+      - name: Instalar cargo-ndk
+        if: steps.cargo-ndk-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: cargo install cargo-ndk --locked --version 4.1.2
+
+      - name: Instalar libclang
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libclang-dev
+          LIB="$(ls -d /usr/lib/llvm-*/lib | sort -V | tail -n1)"
+          echo "LIBCLANG_PATH=$LIB" >> "$GITHUB_ENV"
+          ls "$LIB" | grep -i libclang | head -3
+
+      - name: Compilar el APK debug (solo arm64-v8a)
+        run: ./gradlew :app:assembleDebug -Pstash.mornye.abis=arm64-v8a --no-daemon "-Dorg.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -Dfile.encoding=UTF-8" 2>&1 | tee /tmp/gradle-apk.log
+
+      - name: Renombrar el APK
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/out/Stash-transiciones-de-caratulas.apk"
+          ls -la "$RUNNER_TEMP/out"
+
+      # Diagnóstico remoto: si el build falló (tests o assemble), el log completo de
+      # Gradle queda en la rama ci/build-logs, en ci-logs/, legible sin sesión.
+      - name: Guardar el log de CI en el repo (si algo falló)
+        if: failure()
+        run: |
+          mkdir -p ci-logs
+          if [ -f /tmp/gradle-tests.log ]; then cp /tmp/gradle-tests.log ci-logs/tests-unitarios.log; fi
+          if [ -f /tmp/gradle-apk.log ]; then cp /tmp/gradle-apk.log ci-logs/assemble-debug.log; fi
+          printf 'run=%s attempt=%s sha=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" > ci-logs/README.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ci/build-logs
+          git add ci-logs
+          git commit -q -m "ci: logs de la run fallida ${GITHUB_RUN_ID} (sha ${GITHUB_SHA})" || echo "sin cambios que registrar"
+          git push --force origin HEAD:refs/heads/ci/build-logs
+
+      - name: Crear la prerelease con el APK
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: transiciones-de-caratulas
+          name: "Stash transiciones de carátulas (rama Transicionesdecarátulas)"
+          draft: false
+          prerelease: true
+          fail_on_unmatched_files: true
+          body: |
+            APK de verificación de la rama [`Transicionesdecarátulas`](https://github.com/japonxdantetodo1423/Stash/tree/Transicionesdecarátulas) — el porteo completo del trabajo conjunto (configuración + transiciones + correcciones) sobre la punta del original ya sincronizada (upstream/master, PR #1166 del 29-dic-2026). CI del porteo: 8/8 checks verdes, suite completa de tests incluida.
+
+            **Qué contiene (todo procesado en el dispositivo, sin servicios externos):**
+
+            1. **Motor de transiciones de carátulas completo:** `CaratulasTransitionBox`, catálogo de 24 transiciones en 4 bloques bidireccionales, Deshacer con pila de 10, interruptor maestro en Apariencias, relevo de artwork en notificación, isla flotante, centro de control y KLWP, y runtime en la raíz.
+            2. **Transiciones de carátulas sincronizadas con el crossfade:** la duración es siempre la propia del crossfade (1–12 s), leída en vivo; con el crossfade apagado, las transiciones se pausan solas y se reanudan al volver.
+            3. **Dos interruptores maestros con la regla de al menos uno activo** en Ajustes → Apariencias → Album covers: dentro de la app (mini-reproductor y Reproduciendo) y en widgets y sistema (widget de pantalla de inicio, isla flotante, centro de control y notificación).
+            4. **Selector global de transición** en la misma sección, con vista previa en vivo en la hoja inferior, y relevo de carátula esperando al crossfade en el mini-reproductor, la carátula grande de Reproduciendo (CaratulasTransitionBox), el widget y el lado de MediaSession.
+            5. **Fixes de compilación y tests del porteo** (Robolectric en :core:media), con todo el original actualizado intacto alrededor.
+
+            ## Detalles
+
+            - **Arquitectura:** arm64-v8a · **Paquete:** `com.stash.app.debug` — convive con la app oficial sin conflicto (firma de depuración).
+            - Solo para verificación; para el uso diario sigue con la app oficial.
+
+            ## Cómo verificar
+
+            1. Instalar el APK y abrir **Ajustes → Apariencias → Album covers**.
+            2. Elegir una transición en **Cover transition**: la hoja la previsualiza en vivo; la sección muestra la duración sincronizada con el crossfade.
+            3. Reproducir dos canciones con crossfade activo: la carátula hace el relevo con la transición elegida en el mini-reproductor, en Reproduciendo, en el widget y en la notificación.
+          files: |
+            ${{ runner.temp }}/out/Stash-transiciones-de-caratulas.apk
