@@ -1,3 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="np_quality_lossless_subtitle_off">Désactivé : les titres sont lus depuis JioSaavn ou YouTube</string>
+    <string name="go_live_vibe_label">Qu\'est-ce qui passe ce soir ?</string>
+    <string name="np_quality_allowance_note">Les fichiers FLAC et AAC provenant de Tidal sont pris en compte dans le quota quotidien de Tidal ; ce n\'est pas le cas de votre propre compte Qobuz. Le mode « Lossless off » permet de les enregistrer.</string>
+    <string name="np_quality_lossless_subtitle_active">Lecture en FLAC</string>
+    <string name="play_on_this_phone">Ce téléphone</string>
+    <string name="np_tuning_exact_label">Hz exacts</string>
+    <string name="np_tuning_exact_highest">Définit %1$s Hz, le plus aigu</string>
+    <string name="np_tuning_exact_invalid">Saisissez un nombre, comme %1$s ou %2$s</string>
+    <string name="np_tuning_cents_lower">%1$s centimes plus grave</string>
+    <string name="np_tuning_set">Définir</string>
+    <string name="np_tuning_cancel">Annuler</string>
+    <string name="recap_with">avec %1$s</string>
+    <string name="session_ended_plain">La session est terminée</string>
+    <string name="recap_on_air">À l\'antenne</string>
+    <string name="listen_guests_add_offline_hint">Vous êtes hors ligne : les morceaux que vous n\'avez pas téléchargés seront ignorés</string>
+    <string name="play_on_computer_note">C\'est l\'ordinateur qui gère la file d\'attente : tout ce que vous écoutez, ajoutez ou réorganisez ici y est enregistré, et la lecture se poursuit même lorsque ce téléphone est fermé.</string>
+    <string name="phrase_who">Qui est-ce ?</string>
+    <string name="np_hidden_overflow">Au menu pour l\'instant : pas assez de place sur cet écran</string>
+    <string name="listen_skipped_unavailable">%1$s ignoré : %2$s ne peut pas la jouer</string>
+    <string name="listen_skipped_unavailable_you">%1$s a été ignoré : vous ne pouvez pas le lire</string>
+    <string name="np_tuning_output_on">Mesuré à la sortie : A = %1$s Hz</string>
+    <string name="np_tuning_output_off">Mesuré à la sortie : A = %1$s Hz, %2$s cents d\'écart</string>
+    <string name="room_share_text">Écoutez %1$s sur Stash : %2$s</string>
+    <string name="life_said">%1$s · %2$s</string>
+    <string name="np_quality_prefer_tidal_aac_subtitle">Des flux plus légers lorsque Tidal propose le titre</string>
+    <string name="play_on_browser_ready">Prêt</string>
+    <string name="play_on_notice_play">Lire</string>
+    <string name="np_quality_lossless_subtitle_no_source">Aucune source sans perte n’a encore été configurée</string>
+    <string name="np_quality_save_data_title">Économie de données</string>
+    <string name="np_quality_prefer_tidal_aac_title">Privilégier l’AAC de Tidal en streaming</string>
+    <string name="play_on_browser_playing">Lecture de %1$s</string>
+    <string name="play_on_browser_note">Le navigateur utilise ses propres paramètres audio : c\'est son égaliseur et son fondu enchaîné qui s\'appliquent, et non ceux de ce téléphone.</string>
+    <string name="np_tuning_hz_suffix">Hz</string>
+    <string name="np_tuning_exact_range">Toute valeur de %1$s à %2$s Hz</string>
+    <string name="np_tuning_exact_lowest">Définit %1$s Hz, le plus grave</string>
+    <string name="np_tuning_cents_higher">%1$s centimes plus aigu</string>
+    <string name="np_tuning_cents_standard">Hauteur standard, telle qu’elle a été enregistrée</string>
+    <string name="go_live_title">Mettre en ligne</string>
+    <string name="go_live_not_now">Pas maintenant</string>
+    <string name="room_live">EN COURS</string>
+    <string name="room_follow">Suivre</string>
+    <string name="room_following">Suivie</string>
+    <string name="room_end">Fin de session</string>
+    <string name="room_about_host">Organisé par %1$s</string>
+    <string name="room_close">Fermer</string>
+    <string name="room_vibe">« %1$s »</string>
+    <string name="room_up_next">À suivre</string>
+    <string name="room_request">Demande</string>
+    <string name="activity_hours">%1$d · %2$s</string>
+    <string name="recap_title_host">Votre session</string>
+    <string name="recap_hours_minutes">%1$d h %2$d min</string>
+    <string name="recap_done">Terminé</string>
+    <string name="room_collapse">Réduire</string>
+    <string name="np_quality_lossless_title">Sans perte</string>
+    <string name="phrase_again">Rejouez-la !</string>
 </resources>
