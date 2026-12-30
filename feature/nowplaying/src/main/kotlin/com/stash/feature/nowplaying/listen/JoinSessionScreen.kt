@@ -1,8 +1,6 @@
 package com.stash.feature.nowplaying.listen
 
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
-import com.stash.feature.nowplaying.R
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
