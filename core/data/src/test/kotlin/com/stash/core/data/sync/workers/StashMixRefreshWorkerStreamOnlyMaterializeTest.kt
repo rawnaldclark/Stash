@@ -7,6 +7,7 @@ import androidx.work.workDataOf
 import com.stash.core.data.blocklist.BlocklistGuard
 import com.stash.core.data.db.dao.DiscoveryQueueDao
 import com.stash.core.data.db.dao.ListeningEventDao
+import com.stash.core.data.db.dao.MixPoolTrack
 import com.stash.core.data.db.dao.PlaylistDao
 import com.stash.core.data.db.dao.StashMixRecipeDao
 import com.stash.core.data.db.dao.TrackDao
@@ -247,6 +248,27 @@ class StashMixRefreshWorkerStreamOnlyMaterializeTest {
         val linked = linked(newMix(), own = emptyList(), finds = (100L until 120L).toList())
         assertEquals((105L until 120L).toSet(), linked.toSet())
         assertEquals(15, linked.size)
+    }
+
+    /** On a phone, a House mix held Stardust's song and its radio edit: two finds, from two searches. */
+    @Test fun `a song is in once, whatever its version, and the next find takes the place`() = runTest {
+        val song = "Music Sounds Better With You"
+        val named = mapOf(100L to song, 101L to "$song - Radio Edit", 102L to "$song - Bob Sinclar Remix", 103L to "$song (2018 Remaster)")
+        coEvery { trackDao.getMixSongs(any()) } answers {
+            firstArg<List<Long>>().map { MixPoolTrack(it, named[it] ?: if (it == 104L) "t1 - Single Version" else "t$it", if (it in named) "Stardust" else if (it == 104L) "a1" else "a$it") }
+        }
+
+        val linked = linked(newMix(), own = listOf(1L), finds = (100L until 130L).toList())
+        assertEquals(15, linked.size)
+        assertEquals("one of the three versions", 1, linked.count { it in listOf(100L, 101L, 103L) })
+        assertTrue("the listener has it", 104L !in linked)
+
+        // A mix that has both from before loses the second, and keeps its other songs where they are.
+        val making = workDataOf(StashMixRefreshWorker.KEY_MATERIALIZE_ONLY to true, StashMixRefreshWorker.KEY_MAKING to 1L)
+        val again = linked(newMix(), own = listOf(1L), finds = (100L until 130L).toList(), there = listOf(110L, 101L, 102L, 100L, 111L, 1L), data = making)
+        assertEquals(listOf(110L, 101L, 102L, 111L), again.take(4))
+        assertEquals(15, again.size)
+        assertEquals(1, again.count { it in listOf(100L, 101L, 103L) })
     }
 
     @Test fun `a built-in mix keeps its split, however few of their songs fit`() = runTest {

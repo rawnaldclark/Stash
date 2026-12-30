@@ -5,6 +5,7 @@ import com.stash.core.data.lastfm.LastFmTag
 import com.stash.core.data.mix.v2.MixFit
 import com.stash.core.data.mix.v2.MixPicks
 import com.stash.core.data.recs.ArtistKey
+import com.stash.core.data.recs.OneSong
 import com.stash.core.data.mix.v2.Word
 import android.util.Log
 import com.stash.core.data.db.dao.DiscoveryQueueDao
@@ -311,9 +312,11 @@ class MixGenerator @Inject constructor(
             best
         }
 
+        val once = OneSong.Once()
         val picked = pickWithArtistSpread(
             candidates = ordered,
             desired = librarySlots.coerceAtMost(pool.size),
+            once = once,
         )
 
         // Step 8: shortfall backfill from the remaining library pool.
@@ -330,7 +333,7 @@ class MixGenerator @Inject constructor(
             val shortfall = recipe.targetLength - picked.size
             if (shortfall > 0 && picked.size < pool.size) {
                 val taken = picked.mapTo(HashSet(picked.size)) { it.id }
-                val extra = ordered.filter { it.id !in taken }.take(shortfall)
+                val extra = ordered.asSequence().filter { it.id !in taken && once.add(it.artist, it.title) }.take(shortfall)
                 return picked + extra
             }
         }
@@ -540,29 +543,33 @@ class MixGenerator @Inject constructor(
      * takes each track unless its artist was the previous pick — in which
      * case we look ahead to the next slot and insert the current track
      * later. Prevents a mix starting with 4 straight same-artist songs
-     * even when they have the highest scores.
+     * even when they have the highest scores. A song goes in [once]: the version of it that scored best.
      */
     private fun pickWithArtistSpread(
         candidates: List<MixPoolTrack>,
         desired: Int,
+        once: OneSong.Once,
     ): List<MixPoolTrack> {
         if (desired <= 0 || candidates.isEmpty()) return emptyList()
         val result = ArrayList<MixPoolTrack>(desired)
         val remaining = ArrayDeque(candidates)
         while (result.size < desired && remaining.isNotEmpty()) {
             val next = remaining.removeFirst()
+            if (once.has(next.artist, next.title)) continue
             val prevArtist = result.lastOrNull()?.artist?.lowercase()
             if (prevArtist != null && next.artist.lowercase() == prevArtist) {
                 // Find a different-artist track in the lookahead.
-                val swapIdx = remaining.indexOfFirst { it.artist.lowercase() != prevArtist }
+                val swapIdx = remaining.indexOfFirst { it.artist.lowercase() != prevArtist && !once.has(it.artist, it.title) }
                 if (swapIdx >= 0) {
                     val swap = remaining.removeAt(swapIdx)
                     result += swap
+                    once.add(swap.artist, swap.title)
                     remaining.addFirst(next) // put original back at the head
                     continue
                 }
             }
             result += next
+            once.add(next.artist, next.title)
         }
         return result
     }

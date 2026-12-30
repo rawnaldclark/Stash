@@ -1298,6 +1298,12 @@ interface TrackDao {
     suspend fun getByIds(trackIds: List<Long>): List<TrackEntity> =
         trackIds.chunkedForBind { getByIdsRaw(it) }
 
+    @Query("SELECT id, title, artist, lastfm_user_playcount, lastfm_user_loved FROM tracks WHERE id IN (:trackIds)")
+    suspend fun getMixSongsRaw(trackIds: List<Long>): List<MixPoolTrack>
+
+    /** [trackIds] as a mix reads them ([MixPoolTrack]), without the whole rows. In no set order, as [getByIds]. */
+    suspend fun getMixSongs(trackIds: List<Long>): List<MixPoolTrack> = trackIds.chunkedForBind { getMixSongsRaw(it) }
+
     // ── Download tracking ────────────────────────────────────────────────
 
     /**

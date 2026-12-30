@@ -47,7 +47,7 @@ import com.stash.core.data.prefs.DownloadNetworkPreference
 import com.stash.core.data.record.MixTaste
 import com.stash.core.data.record.RecordMixTaste
 import com.stash.core.data.recs.ArtistKey
-import com.stash.core.data.recs.SongKey
+import com.stash.core.data.recs.OneSong
 import com.stash.core.data.sync.TrackMatcher
 import com.stash.core.data.sync.enqueueUniquePeriodicWorkReviving
 import com.stash.core.model.MusicSource
@@ -890,11 +890,17 @@ class StashMixRefreshWorker @AssistedInject constructor(
             }
             preferredIds + backfill
         }
+        // One song once: neither a find's radio edit beside it, nor another version of one of the listener's own songs here.
+        val once = OneSong.Once().apply { tracks.forEach { add(it.artist, it.title) } }
+        val songs = trackDao.getMixSongs(nonLibraryCandidates).associateBy { it.id }
         val discoveryTrackIds = buildList {
-            // The rest stands behind the window: a blocked song leaves its place to the next one.
+            // The rest stands behind the window: a blocked song, or one that is in already, leaves its place to the next one.
             for (trackId in LinkedHashSet(kept + survivorCandidates + preferredIds + sharedIds)) {
                 if (size >= discoveryCap) break
-                if (!blocklistGuard.isBlockedByTrackId(trackId)) add(trackId)
+                val song = songs[trackId]
+                if (song != null && once.has(song.artist, song.title) || blocklistGuard.isBlockedByTrackId(trackId)) continue
+                add(trackId)
+                song?.let { once.add(it.artist, it.title) }
             }
         }
         Log.i(
@@ -1202,14 +1208,18 @@ class StashMixRefreshWorker @AssistedInject constructor(
             maxPositionMs = DISCOVERY_SKIP_BAN_MAX_POSITION_MS,
         )
         val before = discoveryQueueDao.foundForRecipeSince(recipe.id, System.currentTimeMillis() - MixGenerator.FOUND_TTL_MS)
-        before.forEach { known += SongKey.of(it.artist, it.title) }
+        // In every version: with the original in the library, its radio edit is no find ([OneSong]).
+        known += known.flatMap { OneSong.keysOfStored(it) }
+        before.forEach { known += OneSong.keys(it.artist, it.title) }
+        val queued = OneSong.Once()
         // Best first, and no artist crowding the queue: a few songs each across the days the pool lasts.
         suspend fun queue(built: MixPool.Built, pass: String): Int {
             val pool = MixFit.spread(built.songs, { ArtistKey.of(it.artist) }, built.songs.size, perArtist = MixPool.PER_ACT)
-                .filter { SongKey.of(it.artist, it.title) !in known }
-                .map { MixGenerator.DiscoveryCandidate(it.artist, it.title, "mix:v2") }
-            Log.i(TAG, "'${recipe.name}' $pass: ${built.fitting} songs fit of ${built.looked} read, ${built.withMood} with the mood; queueing ${pool.size}")
-            mixGenerator.queueDiscoveryCandidates(recipe, pool, taste)
+                .filter { !OneSong.isKnown(known, it.artist, it.title) }
+            // The search comes across the first songs again, now and then in another version.
+            val new = pool.filter { queued.add(it.artist, it.title) }.map { MixGenerator.DiscoveryCandidate(it.artist, it.title, "mix:v2") }
+            Log.i(TAG, "'${recipe.name}' $pass: ${built.fitting} songs fit of ${built.looked} read, ${built.withMood} with the mood; queueing ${new.size}")
+            mixGenerator.queueDiscoveryCandidates(recipe, new, taste)
             return pool.size
         }
         // The first songs in seconds, and found at once (nobody watches a mix build for minutes); then the search, whose songs come

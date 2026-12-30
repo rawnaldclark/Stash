@@ -7,6 +7,7 @@ import com.stash.core.data.lastfm.LastFmTopArtist
 import com.stash.core.data.lastfm.LastFmTopTrack
 import com.stash.core.data.musicbrainz.MusicBrainzClient
 import com.stash.core.data.recs.ArtistKey
+import com.stash.core.data.recs.OneSong
 import com.stash.core.data.recs.SongKey
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -445,6 +446,68 @@ class MixPoolTest {
         assertEquals(setOf("Sugar for the Pill", "Vapour Trail"), built.songs.map { it.title }.toSet())
         assertEquals(listOf("Vapour Trail"), first)
         assertTrue("Slowdive - Alison" !in read)
+    }
+
+    /** On a phone, a House mix held Stardust's song and its radio edit. */
+    @Test
+    fun `a song and its radio edit are one find, and its remix another`() = runTest {
+        nothingElse()
+        val song = "Music Sounds Better With You"
+        coEvery { lastFm.getTagTopTracks("house", any()) } returns Result.success(
+            listOf(song("Stardust", song), song("Stardust", "$song - Radio Edit"), song("Stardust", "$song (Bob Sinclar Remix)"), song("Modjo", "Lady - Radio Edit"), song("Modjo", "Lady")),
+        )
+        val read = reading { tags("house" to 1f, "a" to 0.5f, "b" to 0.4f) }
+        val want = setOf(song, "$song (Bob Sinclar Remix)", "Lady - Radio Edit")
+
+        val first = ArrayList<String>()
+        pool.firstFew(MixPicks(genres = listOf("house"))) { few -> first += few.songs.map { it.title } }
+        val built = pool.build(MixPicks(genres = listOf("house")))
+
+        assertEquals(3, first.size)
+        assertEquals(want, first.toSet())
+        assertEquals(3, built.fitting)
+        assertEquals(want, built.songs.map { it.title }.toSet())
+        assertTrue("Stardust - $song - Radio Edit" !in read)
+    }
+
+    @Test
+    fun `another version of a song the listener has is no find`() = runTest {
+        nothingElse()
+        coEvery { lastFm.getTagTopTracks("house", any()) } returns
+            Result.success(listOf(song("Stardust", "Music Sounds Better With You"), song("Modjo", "Lady - Radio Edit"), song("Daft Punk", "Around the World")))
+        reading { tags("house" to 1f, "a" to 0.5f, "b" to 0.4f) }
+        val library = listOf(SongKey.of("Stardust, Alan Braxe", "Music Sounds Better with You - 2018 Remaster"), SongKey.of("Modjo", "Lady (Hear Me Tonight)"))
+
+        val built = pool.build(MixPicks(genres = listOf("house")), known = (library + library.flatMap { OneSong.keysOfStored(it) }).toSet())
+
+        assertEquals(listOf("Around the World"), built.songs.map { it.title })
+    }
+
+    @Test
+    fun `two genres' finds hold a song once too`() = runTest {
+        nothingElse()
+        coEvery { lastFm.getTagTopTracks("house", any()) } returns Result.success(listOf(song("Stardust", "Music Sounds Better With You")))
+        coEvery { lastFm.getTagTopTracks("disco", any()) } returns Result.success(listOf(song("Stardust", "Music Sounds Better With You - Radio Edit"), song("Chic", "Le Freak")))
+        reading { tags("house" to 1f, "disco" to 0.9f, "b" to 0.4f) }
+
+        val built = pool.build(MixPicks(genres = listOf("house", "disco"), blend = true))
+
+        assertEquals(setOf("Music Sounds Better With You", "Le Freak"), built.songs.map { it.title }.toSet())
+    }
+
+    /** MusicBrainz is asked by the song's name: it would give a new remix the old song's year. */
+    @Test
+    fun `a mix of years takes no remix beside its song`() = runTest {
+        nothingElse()
+        coEvery { lastFm.getTagTopTracks("house", any()) } returns
+            Result.success(listOf(song("Stardust", "Music Sounds Better With You"), song("Stardust", "Music Sounds Better With You (Someone's 2019 Remix)")))
+        reading { tags("house" to 1f, "90s" to 0.5f, "b" to 0.4f) }
+        musicBrainzHas(Triple("Stardust", "Music Sounds Better With You", "1998-07-20"))
+
+        val built = pool.build(MixPicks(genres = listOf("house"), years = 1990..1999))
+
+        assertTrue(built.songs.none { "Remix" in it.title })
+        assertTrue(built.fitting <= 1)
     }
 
     @Test

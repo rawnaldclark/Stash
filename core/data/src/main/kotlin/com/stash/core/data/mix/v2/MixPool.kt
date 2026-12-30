@@ -9,6 +9,7 @@ import com.stash.core.data.musicbrainz.MusicBrainzClient
 import com.stash.core.data.musicbrainz.escapeLucene
 import com.stash.core.data.recs.ArtistKey
 import com.stash.core.data.recs.DailyShuffle
+import com.stash.core.data.recs.OneSong
 import com.stash.core.data.recs.SongKey
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -77,7 +78,7 @@ class MixPool @Inject constructor(
     /**
      * The mix's songs, best first: at least [want] an artist's few can fill, when there are that many. Until it has [soon] of them
      * somebody is waiting for the mix, so it asks faster and hands the finds over a few at a time ([each]); the rest is for the days
-     * after. [known] are songs the mix has or had, which are no finds, and [had] the artists ([ArtistKey]) of its earlier finds, who
+     * after. [known] are songs the mix has or had ([OneSong.isKnown]), which are no finds, and [had] the artists ([ArtistKey]) of its earlier finds, who
      * are likely to have more. [most] is how many new questions it may ask Last.fm.
      */
     suspend fun build(
@@ -94,10 +95,10 @@ class MixPool @Inject constructor(
         return one(picks, want, soon, known, had, most, each)
     }
 
-    /** The genres' songs in turns, each song once. */
+    /** The genres' songs in turns, each song once ([OneSong]). */
     private fun taken(parts: List<Built>): Built {
-        val seen = HashSet<String>()
-        return Built(turns(parts.map { it.songs }).filter { seen.add(SongKey.of(it.artist, it.title)) }, parts.sumOf { it.looked }, parts.all { it.answered })
+        val once = OneSong.Once()
+        return Built(turns(parts.map { it.songs }).filter { once.add(it.artist, it.title) }, parts.sumOf { it.looked }, parts.all { it.answered })
     }
 
     /**
@@ -105,6 +106,28 @@ class MixPool @Inject constructor(
      * recording of it from the mix's years.
      */
     private class Cand(val artist: String, val title: String, val plays: Int, val inside: Boolean = false)
+
+    /**
+     * The songs a search has come across, beside the [known] ones: a song's radio edit is the song. A remix is its own, except where
+     * the year counts ([dated]): MusicBrainz is asked by the song's name, so it would give a new remix the old song's year.
+     */
+    private class Seen(private val known: Set<String>, private val dated: Boolean) {
+        private val once = OneSong.Once()
+        private val names = HashSet<String>()
+
+        /** Whether it is new, and from now on it isn't. */
+        fun add(artist: String, title: String): Boolean {
+            val name = SongKey.of(artist, title)
+            if (dated && name in names || OneSong.isKnown(known, artist, title) || !once.add(artist, title)) return false
+            names += name
+            return true
+        }
+
+        fun forget(artist: String, title: String) {
+            names -= SongKey.of(artist, title)
+            once.forget(artist, title)
+        }
+    }
 
     /**
      * A mix's first songs, in seconds: what someone who has just pressed "Make the mix" waits for. [build] goes as far as it takes
@@ -166,10 +189,10 @@ class MixPool @Inject constructor(
         // Years without a genre: there is no list of the years' songs to start from, so that is left to the full build.
         if (span != null && genres.isEmpty()) return Built(emptyList(), 0)
 
-        val cands = LinkedHashMap<String, Cand>()
+        val cands = ArrayList<Cand>()
+        val seen = Seen(known, dated = span != null)
         fun add(artist: String, title: String) {
-            val key = SongKey.of(artist, title)
-            if (key !in known) cands.putIfAbsent(key, Cand(artist, title, 0))
+            if (seen.add(artist, title)) cands += Cand(artist, title, 0)
         }
 
         val nearOf = HashMap<String, Float>()
@@ -193,7 +216,7 @@ class MixPool @Inject constructor(
         val tags = gates.flatMap { it.says }.distinct()
         val pages = tags.flatMap { t -> (1..QUICK_PAGES).map { t to it } }.each { (t, p) -> askNow { lastFm.getTagTopTracks(t, LIST, p) }.orEmpty() }
         val lists = tags.indices.map { i -> (0 until QUICK_PAGES).flatMap { pages[i * QUICK_PAGES + it] } }
-        val listed = turns(lists.map { l -> l.map { it.artist to it.title } }).distinctBy { SongKey.of(it.first, it.second) }
+        val listed = OneSong.Once().let { once -> turns(lists.map { l -> l.map { it.artist to it.title } }).filter { once.add(it.first, it.second) } }
         // A song on more of the lists is likelier to be every pick at once: those are read first. Then in the
         // lists' own order (the songs most people tagged lead it), an artist's third song and on after everyone's
         // first two: a mix takes two an artist, so the few reads there are go to songs it can use.
@@ -237,9 +260,9 @@ class MixPool @Inject constructor(
         val tagged = ConcurrentHashMap.newKeySet<String>() // songs whose own tags name the years
         var looked = 0
         if (gates.isEmpty()) {
-            cands.values.mapTo(fits) { Song(it.artist, it.title, 1f, near = nearOf[SongKey.of(it.artist, it.title)] ?: 0f) }
+            cands.mapTo(fits) { Song(it.artist, it.title, 1f, near = nearOf[SongKey.of(it.artist, it.title)] ?: 0f) }
         }
-        for (chunk in if (gates.isEmpty()) emptyList() else cands.values.take(if (early) QUICK_CHUNK else QUICK_READS).chunked(QUICK_CHUNK)) {
+        for (chunk in if (gates.isEmpty()) emptyList() else cands.take(if (early) QUICK_CHUNK else QUICK_READS).chunked(QUICK_CHUNK)) {
             // Enough songs, from enough artists that the two-an-artist rule still leaves a whole mix.
             if (fits.size >= want && fits.distinctBy { ArtistKey.of(it.artist) }.size >= want / 2) break
             if (spent.asked.get() + chunk.size > QUICK_QUESTIONS) break
@@ -329,7 +352,7 @@ class MixPool @Inject constructor(
         private val span = picks.years
 
         private val acts = LinkedHashMap<String, Act>()
-        private val seen = HashSet(known)
+        private val seen = Seen(known, dated = span != null)
         private val nearOf = HashMap<String, Float>()
 
         /** The songs and artists on the moods' lists. */
@@ -363,7 +386,7 @@ class MixPool @Inject constructor(
         private fun act(name: String) = acts.getOrPut(ArtistKey.of(name)) { Act(name, acts.size) }
         private fun add(artist: String, title: String, plays: Int = 0, inside: Boolean = false) {
             val a = act(artist) // an artist whose song the mix has already may have more
-            if (seen.add(SongKey.of(artist, title))) a.waiting += Cand(artist, title, plays, inside)
+            if (seen.add(artist, title)) a.waiting += Cand(artist, title, plays, inside)
         }
 
         /** The finds a mix can draw on: an artist's fifth song never gets into the queue. */
@@ -545,7 +568,7 @@ class MixPool @Inject constructor(
                 val fit = if (counts(c, own)) MixFit.fit(read, gates) else 0f
                 reads[a.guess.ordinal]++
                 // From a genre's list, with too few tags to go by: it is read again when its artist's own list says how much it is played.
-                if (c.plays == 0 && !counts(c, own)) { seen -= key; return@forEachIndexed }
+                if (c.plays == 0 && !counts(c, own)) { seen.forget(c.artist, c.title); return@forEachIndexed }
                 // Nobody tagged this one, so nobody tagged the ones of theirs that are played less.
                 if (c.plays > 0 && !counts(c, own)) a.waiting.removeAll { it.plays in 1..c.plays / 2 }
                 if (fit <= 0f) { a.misses++; return@forEachIndexed }
