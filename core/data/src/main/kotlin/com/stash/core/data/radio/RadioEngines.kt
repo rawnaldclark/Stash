@@ -1,5 +1,7 @@
 package com.stash.core.data.radio
 
+import android.util.Log
+import com.stash.core.data.library.RenamedSongs
 import com.stash.core.data.prefs.RadioEnginePreference
 import com.stash.core.model.Track
 import kotlinx.coroutines.CancellationException
@@ -15,11 +17,16 @@ import javax.inject.Singleton
  * that has since died, a response YouTube changed shape under us — falls back the same
  * way, because the alternative is the listener seeing "couldn't find similar songs" for a
  * station the app can still build perfectly well on its own.
+ *
+ * A song the listener renamed (Edit details) starts the station it always did: the engines are asked by the names it came with
+ * ([RenamedSongs]), and by the listener's only when those lead nowhere. Whoever starts a station never sees that: the seed's
+ * own place in it is the library's row, under the listener's names.
  */
 @Singleton
 class RadioEngines @Inject constructor(
     engines: Set<@JvmSuppressWildcards RadioEngine>,
     private val preference: RadioEnginePreference,
+    private val renamedSongs: RenamedSongs? = null,
 ) {
 
     private val byId: Map<RadioEngineId, RadioEngine> = engines.associateBy { it.id }
@@ -44,6 +51,18 @@ class RadioEngines @Inject constructor(
      * which is a lie the app has no way to walk back.
      */
     suspend fun start(seed: RadioSeed): Pair<RadioStation, List<Track>> {
+        val renamed = renamedIn(seed)
+        if (renamed.isEmpty()) return build(seed)
+        renamed.forEach { Log.d(TAG, "'${it.row.title}' starts a station as '${it.cameAs.title}' by ${it.cameAs.artist}") }
+        val (station, first) = build(seed.asItCame(renamed))
+        if (first.isEmpty()) return build(seed)
+        val named = object : RadioStation {
+            override suspend fun nextBatch(): List<Track> = station.nextBatch().map { it.asNamed(renamed) }
+        }
+        return named to first.map { it.asNamed(renamed) }
+    }
+
+    private suspend fun build(seed: RadioSeed): Pair<RadioStation, List<Track>> {
         val primary = engineToServe()
         if (primary == null) {
             // Nothing bound at all: the Stash engine is meant to always be there, so say so.
@@ -68,7 +87,7 @@ class RadioEngines @Inject constructor(
      * (Stash Classic, YouTube Music) or the lookup failed. [start] with the same seed then plays that station.
      */
     suspend fun preview(seed: RadioSeed): RadioPreview? =
-        (engineToServe() as? RadioPreviewer)?.let { engine -> attempt { engine.preview(seed) } }
+        (engineToServe() as? RadioPreviewer)?.let { engine -> attempt { engine.preview(seed.asItCame(renamedIn(seed))) } }
 
     /** Whether the engine in use can preview a station and reach near or far (the sheet's tiles and First up). */
     suspend fun canPreview(): Boolean = engineToServe() is RadioPreviewer
@@ -78,6 +97,32 @@ class RadioEngines @Inject constructor(
         val chosen = of(preference.current())
         if (chosen != null && attempt { chosen.available() } == true) return chosen
         return BUILT_IN.firstNotNullOfOrNull(::of) ?: chosen
+    }
+
+    /** The songs of [seed] that the listener renamed. */
+    private suspend fun renamedIn(seed: RadioSeed): List<RenamedSongs.Renamed> {
+        val songs = when (seed) {
+            is RadioSeed.Artist -> return emptyList()
+            is RadioSeed.Song -> listOf(seed)
+            is RadioSeed.Many -> seed.songs
+        }
+        return attempt { renamedSongs?.all() }.orEmpty().filter { r -> songs.any { r.isCalled(it.title, it.artist, it.ytVideoId) } }
+    }
+
+    private fun RadioSeed.asItCame(renamed: List<RenamedSongs.Renamed>): RadioSeed = when (this) {
+        is RadioSeed.Artist -> this
+        is RadioSeed.Song -> songAsItCame(this, renamed)
+        is RadioSeed.Many -> copy(songs = songs.map { songAsItCame(it, renamed) })
+    }
+
+    private fun songAsItCame(song: RadioSeed.Song, renamed: List<RenamedSongs.Renamed>): RadioSeed.Song =
+        renamed.firstOrNull { it.isCalled(song.title, song.artist, song.ytVideoId) }
+            ?.let { song.copy(title = it.cameAs.title, artist = it.cameAs.artist) } ?: song
+
+    /** A station's song that is one of its seeds, as the library has it: found again by its row, and called what the listener calls it. */
+    private fun Track.asNamed(renamed: List<RenamedSongs.Renamed>): Track {
+        val row = renamed.firstOrNull { it.wasCalled(title, artist, youtubeId) }?.row ?: return this
+        return copy(id = row.id, title = row.title, artist = row.artist, albumArtUrl = row.albumArtUrl ?: albumArtUrl, albumArtPath = row.albumArtPath)
     }
 
     /**
@@ -104,6 +149,8 @@ class RadioEngines @Inject constructor(
          */
         fun single(engine: RadioEngine): RadioEngines =
             RadioEngines(setOf(engine), RadioEnginePreference.Stash)
+
+        private const val TAG = "RadioEngines"
 
         private const val NO_ENGINE = "No radio engine is bound: the Stash engine must always be in the graph"
 

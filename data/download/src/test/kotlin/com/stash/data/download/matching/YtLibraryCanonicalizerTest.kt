@@ -1,10 +1,14 @@
 package com.stash.data.download.matching
 
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.library.SongEdit
+import com.stash.core.data.library.SongEdits
 import com.stash.core.data.sync.TrackMatcher
 import com.stash.core.data.sync.TrackIdentityEvents
 import com.stash.core.model.MusicSource
 import com.stash.core.model.Track
+import com.stash.data.download.lossless.tidal.MemoryPreferencesStore
 import com.stash.data.download.ytdlp.YtDlpSearchResult
 import com.stash.data.ytmusic.InnerTubeClient
 import com.stash.data.ytmusic.model.MusicVideoType
@@ -176,6 +180,67 @@ class YtLibraryCanonicalizerTest {
             albumArtUrl = isNull(),
             durationMs = any(),
         )
+    }
+
+    @Test
+    fun `a song the listener renamed gets the studio audio and keeps their words`() = runTest {
+        val searchExecutor = mock<InnerTubeSearchExecutor>()
+        val trackDao = mock<TrackDao>()
+        val candidates = smoothCriminalCandidates()
+        whenever(searchExecutor.verifyVideo("h_D3VFfhvs4")).thenReturn(
+            InnerTubeSearchExecutor.VideoVerification(title = "Smooth Criminal (Official Video)", isPlayable = true, musicVideoType = MusicVideoType.OMV),
+        )
+        whenever(searchExecutor.search(any(), any())).thenReturn(candidates)
+        whenever(trackDao.updateYoutubeIdIfUnclaimed(any(), any())).thenReturn(1)
+        whenever(trackDao.getById(514L)).thenReturn(TrackEntity(id = 514, title = "Smooth Criminal (gym)", artist = "MJ", album = "Runs"))
+        val edits = SongEdits(MemoryPreferencesStore())
+        edits.put(514, SongEdit("Smooth Criminal (Official Video)", "Michael Jackson", "", ""))
+        val track = Track(
+            id = 514, title = "Smooth Criminal (gym)", artist = "Michael Jackson", durationMs = 566_000, source = MusicSource.YOUTUBE, youtubeId = "h_D3VFfhvs4",
+        )
+
+        YtLibraryCanonicalizer(searchExecutor, MatchScorer(TrackMatcher()), trackDao, TrackMatcher(), mock(), edits).canonicalize(track, "h_D3VFfhvs4")
+
+        verify(trackDao).updateYoutubeIdIfUnclaimed(eq(514L), eq("XzNWRmqibNE"))
+        verify(trackDao).updateCanonicalMetadata(
+            trackId = eq(514L),
+            title = eq("Smooth Criminal (gym)"),
+            // How a sync finds the song is the studio song's words, as ever.
+            canonicalTitle = eq(TrackMatcher().canonicalTitle("Smooth Criminal")),
+            canonicalArtist = any(),
+            album = isNull(),
+            albumArtUrl = anyOrNull(),
+            durationMs = any(),
+        )
+        // Putting the original back gives the studio song, and a sync that names it so is told it has it.
+        assertEquals("Smooth Criminal", edits.of(514)?.title)
+    }
+
+    @Test
+    fun `a song whose cover alone was chosen takes the studio song's title`() = runTest {
+        val searchExecutor = mock<InnerTubeSearchExecutor>()
+        val trackDao = mock<TrackDao>()
+        val candidates = smoothCriminalCandidates()
+        whenever(searchExecutor.verifyVideo("h_D3VFfhvs4")).thenReturn(
+            InnerTubeSearchExecutor.VideoVerification(title = "Smooth Criminal (Official Video)", isPlayable = true, musicVideoType = MusicVideoType.OMV),
+        )
+        whenever(searchExecutor.search(any(), any())).thenReturn(candidates)
+        whenever(trackDao.updateYoutubeIdIfUnclaimed(any(), any())).thenReturn(1)
+        whenever(trackDao.getById(514L)).thenReturn(TrackEntity(id = 514, title = "Smooth Criminal (Official Video)", artist = "Michael Jackson"))
+        val edits = SongEdits(MemoryPreferencesStore())
+        edits.put(514, SongEdit("Smooth Criminal (Official Video)", "Michael Jackson", "", "", cover = "/kept/mine.jpg", named = false))
+        val track = Track(
+            id = 514, title = "Smooth Criminal (Official Video)", artist = "Michael Jackson", durationMs = 566_000,
+            source = MusicSource.YOUTUBE, youtubeId = "h_D3VFfhvs4",
+        )
+
+        YtLibraryCanonicalizer(searchExecutor, MatchScorer(TrackMatcher()), trackDao, TrackMatcher(), mock(), edits).canonicalize(track, "h_D3VFfhvs4")
+
+        verify(trackDao).updateCanonicalMetadata(
+            trackId = eq(514L), title = eq("Smooth Criminal"), canonicalTitle = any(), canonicalArtist = any(),
+            album = anyOrNull(), albumArtUrl = anyOrNull(), durationMs = any(),
+        )
+        assertEquals("Smooth Criminal", edits.of(514)?.title)
     }
 
     @Test

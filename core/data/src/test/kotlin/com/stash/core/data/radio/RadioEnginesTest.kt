@@ -1,7 +1,11 @@
 package com.stash.core.data.radio
 
+import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.library.RenamedSongs
 import com.stash.core.data.prefs.RadioEnginePreference
 import com.stash.core.model.Track
+import io.mockk.coEvery
+import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -41,6 +45,75 @@ class RadioEnginesTest {
     }
 
     private fun track(videoId: String) = Track(id = 1L, title = videoId, artist = "A", youtubeId = videoId)
+
+    /** "Starlings" by Elbow, which the listener calls "Birds Test" by Nobody Test. */
+    private val renamedRow = TrackEntity(id = 7, title = "Birds Test", artist = "Nobody Test", albumArtUrl = "https://art/mine")
+    private val renamed = mockk<RenamedSongs> {
+        coEvery { all() } returns listOf(RenamedSongs.Renamed(renamedRow, cameAs = renamedRow.copy(title = "Starlings", artist = "Elbow")))
+    }
+
+    /** An engine that keeps what it was asked for, and finds [songs] for a song by Elbow only. */
+    private fun knowsElbow(asked: MutableList<RadioSeed>, songs: List<Track>, after: List<Track> = emptyList()) = object : RadioEngine, RadioPreviewer {
+        override val id = RadioEngineId.STASH
+        override suspend fun start(seed: RadioSeed): Pair<RadioStation, List<Track>> {
+            asked += seed
+            val first = (seed as? RadioSeed.Many)?.first() ?: seed
+            return object : RadioStation {
+                override suspend fun nextBatch(): List<Track> = after
+            } to if ((first as RadioSeed.Song).artist == "Elbow") songs else emptyList()
+        }
+        override suspend fun preview(seed: RadioSeed): RadioPreview {
+            asked += seed
+            return RadioPreview(emptyList(), emptyList())
+        }
+    }
+
+    /**
+     * Pixel 5, Dec 28: "Starlings" by Elbow, renamed "Birds Test" by Nobody Test, was followed by Nigerian pop. The engines
+     * are asked by the names it came with, and the song itself comes back as the library has it.
+     */
+    @Test
+    fun `a renamed song starts the station of the song it came as`() = runTest {
+        val asked = mutableListOf<RadioSeed>()
+        val itself = Track(id = 99, title = "Starlings", artist = "Elbow", youtubeId = "yt1")
+        val next = Track(id = 100, title = "Grounds for Divorce", artist = "Elbow", youtubeId = "yt2")
+        val engines = RadioEngines(setOf(knowsElbow(asked, listOf(itself, next), after = listOf(itself))), preference(RadioEngineId.STASH), renamed)
+
+        val seed = RadioSeed.Song("Birds Test", "Nobody Test")
+        engines.preview(seed)
+        val (station, songs) = engines.start(seed)
+
+        // The sheet's preview and the start ask for one seed, or the station shown isn't the one that plays.
+        assertEquals(listOf(RadioSeed.Song("Starlings", "Elbow"), RadioSeed.Song("Starlings", "Elbow")), asked)
+        assertEquals(listOf(7L to "Birds Test", 100L to "Grounds for Divorce"), songs.map { it.id to it.title })
+        assertEquals("Nobody Test", songs.first().artist)
+        assertEquals("https://art/mine", songs.first().albumArtUrl)
+        assertEquals(listOf(7L), station.nextBatch().map { it.id })
+    }
+
+    @Test
+    fun `a renamed song among several seeds is asked for as it came, the others as they are`() = runTest {
+        val asked = mutableListOf<RadioSeed>()
+        val engines = RadioEngines(setOf(knowsElbow(asked, listOf(track("yt2")))), preference(RadioEngineId.STASH), renamed)
+        val many = RadioSeed.Many(listOf(RadioSeed.Song("birds test", "nobody test"), RadioSeed.Song("T", "A")), label = "Mine")
+
+        engines.start(many)
+        assertEquals(listOf<RadioSeed>(many.copy(songs = listOf(RadioSeed.Song("Starlings", "Elbow"), RadioSeed.Song("T", "A")))), asked)
+    }
+
+    /** "Song (Official Video)" by some channel, put right by the listener: when the first names lead nowhere, theirs may. */
+    @Test
+    fun `the listener's names are asked when the first ones find nothing`() = runTest {
+        val asked = mutableListOf<RadioSeed>()
+        val row = TrackEntity(id = 8, title = "Starlings", artist = "Elbow")
+        val putRight = mockk<RenamedSongs> {
+            coEvery { all() } returns listOf(RenamedSongs.Renamed(row, cameAs = row.copy(title = "starlings hq", artist = "somechannel")))
+        }
+        val engines = RadioEngines(setOf(knowsElbow(asked, listOf(track("yt2")))), preference(RadioEngineId.STASH), putRight)
+
+        assertEquals(listOf("yt2"), engines.start(RadioSeed.Song("Starlings", "Elbow")).second.map { it.youtubeId })
+        assertEquals(listOf<RadioSeed>(RadioSeed.Song("starlings hq", "somechannel"), RadioSeed.Song("Starlings", "Elbow")), asked)
+    }
 
     /**
      * A dead cookie is only discovered by asking: `available()` said yes, the start came back

@@ -10,6 +10,8 @@ import com.stash.core.data.db.entity.ListeningEventEntity
 import com.stash.core.data.db.entity.PlaylistEntity
 import com.stash.core.data.db.entity.PlaylistTrackCrossRef
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.library.FirstNames
+import com.stash.core.data.library.SongEdit
 import com.stash.core.data.repository.MusicRepository.CascadeRemovalSummary
 import com.stash.core.data.sync.TrackMatcher
 import com.stash.core.model.MusicSource
@@ -51,7 +53,10 @@ class MusicRepositoryBlockWithPlaylistTest {
         gym = playlist("Gym", PlaylistType.CUSTOM)
     }
 
-    @After fun tearDown() = db.close()
+    @After fun tearDown() {
+        FirstNames.keep(emptyMap())
+        db.close()
+    }
 
     @Test fun `songs in Liked Songs or another playlist stay with their downloads and aren't blocked`() = runTest {
         val only = song("Only here", trip)
@@ -80,6 +85,21 @@ class MusicRepositoryBlockWithPlaylistTest {
 
         assertEquals(CascadeRemovalSummary(deleted = 1, keptProtected = 0, keptElsewhere = 0, blacklisted = 0), summary)
         assertNull(db.trackDao().getById(here))
+        assertStays(fromYouTube, "Karma Police", liked)
+        assertEquals(emptyList<String>(), db.trackBlocklistDao().getAllKeys())
+    }
+
+    /** The block goes by the names the song came with, so that is how its other row is found too. */
+    @Test fun `a renamed song whose other row is in Liked Songs is deleted but not blocked`() = runTest {
+        val here = song("Karma Police", trip)
+        val row = checkNotNull(db.trackDao().getById(here))
+        db.trackDao().update(row.copy(title = "Porch song", artist = "Grandpa"))
+        FirstNames.keep(mapOf(here to SongEdit("Karma Police", ARTIST, "", "")))
+        val fromYouTube = song("Karma Police", liked, source = MusicSource.YOUTUBE)
+
+        val summary = repo().deletePlaylistWithCascade(trip, alsoBlacklist = true)
+
+        assertEquals(CascadeRemovalSummary(deleted = 1, keptProtected = 0, keptElsewhere = 0, blacklisted = 0), summary)
         assertStays(fromYouTube, "Karma Police", liked)
         assertEquals(emptyList<String>(), db.trackBlocklistDao().getAllKeys())
     }

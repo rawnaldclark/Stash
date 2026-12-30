@@ -444,6 +444,24 @@ class LibraryViewModel @Inject constructor(
             }
     } ?: flowOf(null)
 
+    /** Every artist seen in the Genre order without an answer from Last.fm; null until it was first shown. */
+    private var artistsSeenUnasked: Set<String>? = null
+
+    /**
+     * An artist nobody has asked about turns up while the Genre order is on screen, most often one the
+     * listener just typed for a song (Edit details): asks for the genre now, so the song moves while the
+     * page stays open and not only when the Library is opened again (Pixel 5, Dec 30). The artists there
+     * from the start are [onGenreSortOpened]'s to ask for, and each one is asked for once here, so an
+     * artist whose request fails is not asked for over and over.
+     */
+    private fun askAboutNewArtists(tracks: List<Track>, genres: ArtistGenreIndex) {
+        val unasked = artistsNotAskedAbout(tracks, genres)
+        val seen = artistsSeenUnasked
+        if (seen != null && seen.containsAll(unasked)) return
+        artistsSeenUnasked = seen.orEmpty() + unasked
+        if (seen != null) artistGenreRepository?.requestRefresh(unmeteredOnly = false)
+    }
+
     /**
      * Combined UI state that reacts to both data changes and user interactions.
      */
@@ -554,6 +572,7 @@ class LibraryViewModel @Inject constructor(
         if (libraryState.sorts.songs != SortOrder.GENRE || genres == null) {
             libraryState
         } else {
+            askAboutNewArtists(libraryState.tracks, genres)
             val sections = groupTracksByGenre(libraryState.tracks, genres)
             libraryState.copy(tracks = sections.flatMap { it.tracks }, genreSections = sections)
         }
@@ -980,7 +999,7 @@ class LibraryViewModel @Inject constructor(
      * a fix for the v0.9.13 complaint that per-playlist shuffle queues felt
      * like the same 30 songs on repeat with 1700+ tracks downloaded.
      */
-    fun shuffleLibrary() {
+    private fun shuffleLibrary() {
         viewModelScope.launch {
             if (!playerRepository.shuffleLibrary()) {
                 _userMessages.tryEmit(context.getString(R.string.library_shuffle_empty))
@@ -988,11 +1007,20 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    /** Shuffle exactly what Songs shows (Stream-only mode, where the list includes online rows). */
-    fun shuffleVisible(tracks: List<Track>) {
+    /**
+     * The header's Shuffle on Songs, and on the pages with no song list of their own: the songs Songs shows in
+     * [state], its search and filter included. Download mode used to shuffle every downloaded song whatever Songs
+     * was narrowed to. With nothing narrowing it, or on a page that doesn't show the filter, it still does
+     * ([shuffleLibrary]).
+     */
+    fun shuffleSongs(state: LibraryUiState) {
+        val narrowed = state.activeTab == LibraryTab.TRACKS &&
+            (state.searchQuery.isNotBlank() || state.sourceFilter != SourceFilter.ALL)
+        if (!state.streamingMode && !narrowed) return shuffleLibrary()
+        // Songs itself says why it's empty.
+        if (state.tracks.isEmpty()) return
         viewModelScope.launch {
-            if (tracks.isEmpty()) return@launch
-            playerRepository.setQueue(tracks.shuffled(), 0, source = com.stash.core.model.PlaybackSource.Library)
+            playerRepository.setQueue(state.tracks.shuffled(), 0, source = com.stash.core.model.PlaybackSource.Library)
         }
     }
 

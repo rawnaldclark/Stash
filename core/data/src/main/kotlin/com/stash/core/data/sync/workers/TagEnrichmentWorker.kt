@@ -56,6 +56,7 @@ class TagEnrichmentWorker @AssistedInject constructor(
     private val credentials: LastFmCredentials,
     private val backoff: LastFmEnrichmentBackoff,
     private val streamingPreference: com.stash.core.data.prefs.StreamingPreference,
+    private val songEdits: com.stash.core.data.library.SongEdits? = null,
 ) : CoroutineWorker(appContext, params) {
 
     companion object {
@@ -139,7 +140,12 @@ class TagEnrichmentWorker @AssistedInject constructor(
             val track = trackDao.getById(trackId) ?: continue
             if (track.artist.isBlank() || track.title.isBlank()) continue
 
-            val tags = fetchTagsWithFallback(track.artist, track.title)
+            // A song the listener renamed: by the names it came with, then by theirs when nobody tagged those.
+            var tags: List<TaggedResult>? = emptyList()
+            for (called in songEdits?.lookUpAs(track) ?: listOf(track)) {
+                tags = fetchTagsWithFallback(called.artist, called.title)
+                if (tags == null || tags.isNotEmpty()) break
+            }
             if (tags == null) {
                 // Last.fm couldn't be asked (network drop, 5xx, 429, all keys
                 // throttled), or keeps failing on this track. Write NOTHING: the

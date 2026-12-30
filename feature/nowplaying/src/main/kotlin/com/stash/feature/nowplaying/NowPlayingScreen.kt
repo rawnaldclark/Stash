@@ -1770,6 +1770,10 @@ fun NowPlayingScreen(
             } else {
                 null
             },
+            // Not in a room, whose songs are the room's, nor while a computer plays its own queue.
+            onEditSong = com.stash.core.ui.components.LocalEditSong.current
+                ?.takeIf { room == null && playOn.computer == null && com.stash.core.ui.components.canEditSong(track) }
+                ?.let { edit -> { showOptionsSheet = false; edit(track) } },
         )
     }
 }
