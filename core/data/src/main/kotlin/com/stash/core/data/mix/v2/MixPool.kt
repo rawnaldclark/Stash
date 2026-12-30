@@ -389,7 +389,7 @@ class MixPool @Inject constructor(
                 if (moodOnly && fits.count { it.mood >= 0.5f } >= (if (moods.isEmpty()) 0 else MOOD_WANT)) break
                 // Songs that hardly ever fit are read only once there is nobody left to ask for better ones.
                 val some = likeliest(moodOnly)
-                val good = some.filter { chance(it.first) >= LIKELY }
+                val good = some.filter { (a, c) -> chance(a) * tagged(c) >= LIKELY }
                 if (good.size < CHUNK / 2 && widen(moodOnly)) continue
                 val next = good.ifEmpty { some }
                 if (next.isEmpty()) break
@@ -457,6 +457,9 @@ class MixPool @Inject constructor(
             return if (n > 0) (a.fits + first) / (n + 1) else if (a.guess == Guess.Read) (first * (.3f + 1.4f * a.least)).coerceAtLeast(LIKELY) else first
         }
 
+        /** How likely a song has tags of its own to judge it by, by its play count where that is known: hardly anyone tags a song few play. */
+        private fun tagged(c: Cand): Float = if (c.plays == 0) 1f else FEW_PLAYS + (1 - FEW_PLAYS) * (c.plays / KNOWN_PLAYS.toFloat()).coerceAtMost(1f)
+
         /** The next songs to read: a chunk of the likeliest, at most two of an artist, and none of one who has their few already. */
         private fun likeliest(moodOnly: Boolean): List<Pair<Act, Cand>> = acts.values
             .filter { it.fits < PER_ACT && it.waiting.isNotEmpty() }
@@ -466,7 +469,7 @@ class MixPool @Inject constructor(
                 fun listed(c: Cand) = SongKey.of(c.artist, c.title) in moodSongs
                 a.waiting.filter { !moodOnly || ofMood || listed(it) }.sortedByDescending { listed(it) }.take(minOf(2, PER_ACT - a.fits)).mapIndexed { n, c ->
                     val mood = if (listed(c)) 1.4f else if (ofMood) 1.2f else 1f
-                    Triple(a, c, likely * mood + NEAR_FIRST * (nearOf[SongKey.of(c.artist, c.title)] ?: 0f) - n * .05f - a.at * .0003f)
+                    Triple(a, c, likely * tagged(c) * mood + NEAR_FIRST * (nearOf[SongKey.of(c.artist, c.title)] ?: 0f) - n * .05f - a.at * .0003f)
                 }
             }
             .sortedByDescending { it.third }.take(CHUNK).map { it.first to it.second }
@@ -538,6 +541,8 @@ class MixPool @Inject constructor(
                 // A song whose own tags name other years is not asked about, unless MusicBrainz has it from these.
                 val fit = if (counts(c, own) && (span == null || c.inside || !MixFit.datedOutside(own, span))) MixFit.fit(read, gates) else 0f
                 reads[a.guess.ordinal]++
+                // Nobody tagged this one, so nobody tagged the ones of theirs that are played less.
+                if (c.plays > 0 && !counts(c, own)) a.waiting.removeAll { it.plays in 1..c.plays }
                 if (fit <= 0f) { a.misses++; return@forEachIndexed }
                 // The mood, by the song's own tags; failing that by its artist's, which says less.
                 val mood = moods.maxOfOrNull { m ->
@@ -818,6 +823,7 @@ class MixPool @Inject constructor(
         /** Songs likelier than this to fit are read before the search widens. */
         const val LIKELY = 0.35f
         const val WIDEN = 6
+        const val FEW_PLAYS = 0.4f
 
         /** Artists on a mood's lists whose songs are asked for, and the chunks in a row that say the lists have run dry. */
         const val MOOD_ACTS = 24

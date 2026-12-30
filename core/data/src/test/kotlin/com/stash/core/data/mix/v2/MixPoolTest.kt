@@ -371,6 +371,21 @@ class MixPoolTest {
     }
 
     @Test
+    fun `below a song nobody tagged, an artist's lesser played ones aren't asked about`() = runTest {
+        nothingElse()
+        coEvery { lastFm.getTagTopArtists("shoegaze", any()) } returns Result.success(listOf(LastFmTopArtist("Quiet Band", 0)))
+        coEvery { lastFm.getArtistTopTags("Quiet Band") } returns Result.success(shoegaze)
+        coEvery { lastFm.getArtistTopTracks("Quiet Band", any()) } returns
+            Result.success((1..12).map { LastFmTopTrack("Quiet Band", "Song $it", 40_000 / it) })
+        val read = reading { emptyList() }
+
+        val built = pool.build(MixPicks(genres = listOf("shoegaze")))
+
+        assertEquals(0, built.fitting)
+        assertEquals(listOf("Quiet Band - Song 1", "Quiet Band - Song 2"), read)
+    }
+
+    @Test
     fun `a search asks Last fm no more than it may`() = runTest {
         nothingElse()
         var clock = 0L
