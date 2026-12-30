@@ -1048,10 +1048,11 @@ class PlayerRepositoryImpl @Inject constructor(
         play: Boolean = true,
         restore: Boolean = false,
         songTap: Boolean = false,
+        ownModes: Boolean = restore,
     ) {
         queueBuildsInFlight.incrementAndGet()
         try {
-            setQueueBuilding(tracks, startIndex, startPositionMs, source, play, restore, songTap)
+            setQueueBuilding(tracks, startIndex, startPositionMs, source, play, restore, songTap, ownModes)
         } finally {
             queueBuildsInFlight.decrementAndGet()
         }
@@ -1067,6 +1068,8 @@ class PlayerRepositoryImpl @Inject constructor(
         /** A saved session coming back ([loadPlan], [loadGhost]): the only queue that may take a window back. */
         restore: Boolean,
         songTap: Boolean,
+        /** The caller has set shuffle and repeat for this queue; any other keeps what's on ([takeOverGhostModes]). */
+        ownModes: Boolean,
     ) {
         // Any explicit setQueue (playlist tap, single-song play, etc.) leaves
         // library-shuffle mode behind. Snapshot is cleared so a stale Track
@@ -1088,6 +1091,7 @@ class PlayerRepositoryImpl @Inject constructor(
 
         val controller = ensureController() ?: return
         if (requested.isEmpty()) return
+        if (!ownModes) takeOverGhostModes(controller)
         // Read on the main thread (MediaController is main-thread only): a big queue is shuffled
         // over its whole order here, not by Media3 over the window.
         val shuffleOn = controller.shuffleModeEnabled
@@ -1204,7 +1208,7 @@ class PlayerRepositoryImpl @Inject constructor(
         // The first songs play in order; the real shuffle order comes with the rest, once the whole timeline is in.
         controller.shuffleModeEnabled = false
         controller.repeatMode = plan.repeat.toPlayerRepeatMode()
-        setQueueInternal(plan.first, startIndex = 0, startPositionMs = plan.positionMs, source = plan.source, play = true)
+        setQueueInternal(plan.first, startIndex = 0, startPositionMs = plan.positionMs, source = plan.source, play = true, ownModes = true)
         if (currentSource !== plan.source) return false
         val mine = currentQueueTracks
         scope.launch {
@@ -1345,7 +1349,10 @@ class PlayerRepositoryImpl @Inject constructor(
         }
     }
 
-    /** Loads a persisted [plan] into the player with its shuffle, repeat and source, starting at [startIndex]. */
+    /**
+     * Loads a persisted [plan] into the player with its shuffle, repeat and source, starting at [startIndex]. Shuffle and
+     * repeat are the ones on screen while the ghost shows it: one just pressed there may still be on its way to the store.
+     */
     private suspend fun loadPlan(
         plan: PlaybackResumer.ResumePlan,
         startIndex: Int,
@@ -1353,9 +1360,10 @@ class PlayerRepositoryImpl @Inject constructor(
         play: Boolean,
     ) {
         val tracks = plan.tracks.map { it.toDomain() }
+        val shown = _playerState.value.takeIf { ghostQueueActive() }
         val controller = ensureController()
-        controller?.shuffleModeEnabled = plan.isShuffled
-        controller?.repeatMode = plan.repeatMode.toPlayerRepeatMode()
+        controller?.shuffleModeEnabled = shown?.isShuffleEnabled ?: plan.isShuffled
+        controller?.repeatMode = (shown?.repeatMode ?: plan.repeatMode).toPlayerRepeatMode()
         setQueueInternal(tracks, startIndex, startPositionMs, plan.source, play, restore = true)
     }
 
@@ -2174,6 +2182,7 @@ class PlayerRepositoryImpl @Inject constructor(
         } else {
             // Fresh station (artist radio, song ⋮ menu on a non-playing row):
             // replace the queue and start from the top.
+            takeOverGhostModes(controller)
             currentQueueTracks = firstBatch
             resetPlayHistory()
             cascadeGuard.onUserTransport() // a new queue, as in setQueueBuilding
@@ -3211,6 +3220,7 @@ class PlayerRepositoryImpl @Inject constructor(
 
     override suspend fun toggleShuffle() {
         if (computer?.toggleShuffle() == true) return
+        if (ghostQueueActive()) return changeGhostModes { it.copy(isShuffleEnabled = !it.isShuffleEnabled) }
         val controller = ensureController() ?: return
         controller.sendCustomCommand(
             SessionCommand(StashPlaybackService.COMMAND_TOGGLE_SHUFFLE, Bundle.EMPTY),
@@ -3220,6 +3230,18 @@ class PlayerRepositoryImpl @Inject constructor(
 
     override suspend fun cycleRepeatMode() {
         if (computer?.cycleRepeat() == true) return
+        if (ghostQueueActive()) {
+            // The service's own cycle (COMMAND_CYCLE_REPEAT).
+            return changeGhostModes {
+                it.copy(
+                    repeatMode = when (it.repeatMode) {
+                        RepeatMode.OFF -> RepeatMode.ALL
+                        RepeatMode.ALL -> RepeatMode.ONE
+                        RepeatMode.ONE -> RepeatMode.OFF
+                    },
+                )
+            }
+        }
         val controller = ensureController() ?: return
         controller.sendCustomCommand(
             SessionCommand(StashPlaybackService.COMMAND_CYCLE_REPEAT, Bundle.EMPTY),
@@ -3678,6 +3700,48 @@ class PlayerRepositoryImpl @Inject constructor(
         }
     }
 
+    /**
+     * Gives the empty player the shuffle and repeat the ghost shows, before a new queue starts over it. The player behind
+     * a ghost is a new one with both off: a playlist's Play All after a fresh start turned off the two the screen showed
+     * lit, and saved them as off. Nothing to do on a live queue, whose player has them.
+     */
+    private fun takeOverGhostModes(controller: MediaController) {
+        if (!ghostQueueActive()) return
+        val ghost = _playerState.value
+        controller.shuffleModeEnabled = ghost.isShuffleEnabled
+        controller.repeatMode = ghost.repeatMode.toPlayerRepeatMode()
+    }
+
+    /**
+     * Shuffle or repeat pressed on the ghost: on screen and in the saved session, for whatever loads next ([loadPlan],
+     * [takeOverGhostModes]). The service's own toggle turned a mode of the empty player that nothing showed or kept.
+     */
+    private suspend fun changeGhostModes(change: (PlayerState) -> PlayerState) {
+        _playerState.value = change(_playerState.value)
+        persistGhost { saved ->
+            val ghost = _playerState.value // as it is now: two quick presses both count
+            if (!ghost.isShuffleEnabled) unshuffleGhost(saved.queueTrackIds)
+            saved.copy(isShuffled = ghost.isShuffleEnabled, repeatMode = ghost.repeatMode)
+        }
+    }
+
+    /**
+     * The ghost's rows back in the queue's own order, which is how it is saved ([savedIds]): one kept from a stopped
+     * service lists Media3's shuffle walk (#468). Left alone when they aren't the same songs (a radio's, say).
+     */
+    private fun unshuffleGhost(savedIds: List<Long>) {
+        val ghost = _playerState.value
+        val shownIds = ghost.queue.map { it.id }
+        val playing = shownIds.getOrNull(ghost.currentIndex) ?: return
+        if (shownIds == savedIds || shownIds.sorted() != savedIds.sorted()) return
+        val rows = ghost.queue.associateBy { it.id }
+        _playerState.value = ghost.copy(
+            queue = savedIds.map(rows::getValue),
+            currentIndex = savedIds.indexOf(playing),
+            shuffleTimelineSlots = null,
+        )
+    }
+
     /** Position of the [copy]-th (0-based) occurrence of [id] in these ids, or null when there are fewer copies. */
     private fun List<Long>.indexOfCopy(id: Long, copy: Int): Int? =
         withIndex().filter { it.value == id }.getOrNull(copy)?.index
@@ -3749,30 +3813,37 @@ class PlayerRepositoryImpl @Inject constructor(
         persistGhostQueue { queue.map { it.id } }
     }
 
+    /** Rewrites the persisted queue's ids through [edit], keeping its shuffle, repeat and source ([persistGhost]). */
+    private suspend fun persistGhostQueue(edit: (List<Long>) -> List<Long>) = persistGhost { saved ->
+        edit(saved.queueTrackIds).takeIf { it.isNotEmpty() }?.let { saved.copy(queueTrackIds = it) } ?: saved
+    }
+
     /**
-     * Rewrites the persisted queue's ids through [edit], keeping its shuffle, repeat and source.
-     * Not cancellable by the screen: the edit is on screen already. Skipped once the ghost has
-     * retired, when the live queue's own saves own the store.
+     * Rewrites the persisted queue, shuffle and repeat through [edit]. Not cancellable by the
+     * screen: the edit is on screen already. Skipped once the ghost has retired, when the live
+     * queue's own saves own the store.
      */
-    private suspend fun persistGhostQueue(edit: (List<Long>) -> List<Long>) {
+    private suspend fun persistGhost(edit: (SavedPlaybackState) -> SavedPlaybackState) {
         try {
             withContext(NonCancellable) {
                 restoreMutex.withLock {
                     if (!ghostQueueActive()) return@withLock
                     val saved = playbackStateStore.getLastPlaybackState() ?: return@withLock
                     if (!ghostQueueActive()) return@withLock // it retired during the read
-                    val ids = edit(saved.queueTrackIds)
-                    if (ids.isEmpty() || ids == saved.queueTrackIds) return@withLock
-                    playbackStateStore.saveQueue(ids, saved.isShuffled, saved.repeatMode, saved.source)
+                    val edited = edit(saved)
+                    if (edited == saved) return@withLock
+                    playbackStateStore.saveQueue(edited.queueTrackIds, edited.isShuffled, edited.repeatMode, edited.source)
                     // updateState's "already saved" check must compare against what is stored now.
-                    lastSavedQueueIds = ids
+                    lastSavedQueueIds = edited.queueTrackIds
+                    lastSavedShuffle = edited.isShuffled
+                    lastSavedRepeatMode = edited.repeatMode
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // The edit is on screen already; failing to keep it must not crash the swipe.
-            Log.w(TAG, "ghost queue: saving the edited queue failed", e)
+            // The edit is on screen already; failing to keep it must not crash the swipe or the press.
+            Log.w(TAG, "ghost queue: saving the edit failed", e)
         }
     }
 
@@ -4220,6 +4291,7 @@ class PlayerRepositoryImpl @Inject constructor(
         _radioSeedLabel.value = null
         autoplayTriedTrackId = null // a new queue, as in setQueueBuilding
         val controller = ensureController() ?: return
+        takeOverGhostModes(controller)
         val tapRadio = autoplayRadioPreference.songTapRadio.first() && !listenTogetherOwnsQueue
         dropWindow("a single song replaced the queue")
         resetPlayHistory()

@@ -19,6 +19,7 @@ import com.stash.core.data.radio.RadioSession
 import com.stash.core.data.radio.RadioStationGenerator
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.sync.TrackIdentityEvents
+import com.stash.core.media.handoff.HandoffQueuePlan
 import com.stash.core.media.listen.ListenTogetherController
 import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_TRACK_ID
 import com.stash.core.media.streaming.StreamUrlCache
@@ -721,6 +722,163 @@ class PlayerRepositoryGhostQueueTest {
 
         assertThat(repo.playerState.value).isEqualTo(before)
         assertThat(stored?.queueTrackIds).containsExactly(1L, 2L, 3L, 4L).inOrder()
+    }
+
+    // ---- Shuffle and repeat ----
+    // The screen shows the last session's, but the player behind it is new and has both off.
+
+    private val another = PlaybackSource.Playlist(8L, "Kid A")
+
+    @Test
+    fun `Play All on another playlist keeps the shuffle and repeat a cold start shows`() = runTest {
+        val repo = coldStartGhost(shuffled = true)
+
+        repo.setQueue(listOf(4L, 1L).map { library.getValue(it).toDomain() }, startIndex = 0, source = another)
+
+        verifyOrder {
+            controller.shuffleModeEnabled = true
+            controller.repeatMode = Player.REPEAT_MODE_ALL
+            controller.setMediaItems(match<List<MediaItem>> { ids(it) == listOf(4L, 1L) }, 0, 0L)
+            controller.play()
+        }
+    }
+
+    @Test
+    fun `Play All after the service stopped keeps shuffle and repeat too`() = runTest {
+        val repo = serviceStopGhost(shuffled = true)
+
+        repo.setQueue(listOf(4L, 1L).map { library.getValue(it).toDomain() }, startIndex = 0, source = another)
+
+        verifyOrder {
+            controller.shuffleModeEnabled = true
+            controller.repeatMode = Player.REPEAT_MODE_ALL
+            controller.setMediaItems(match<List<MediaItem>> { ids(it) == listOf(4L, 1L) }, 0, 0L)
+        }
+    }
+
+    @Test
+    fun `a radio started over the ghost keeps its shuffle and repeat`() = runTest {
+        val repo = coldStartGhost(shuffled = true)
+
+        repo.startRadio(RadioSeed.Artist("Radiohead"), keepCurrent = false)
+
+        verifyOrder {
+            controller.shuffleModeEnabled = true
+            controller.repeatMode = Player.REPEAT_MODE_ALL
+            controller.setMediaItems(match<List<MediaItem>> { ids(it) == (101L..106L).toList() }, 0, 0L)
+        }
+    }
+
+    @Test
+    fun `a queue started over a live one leaves the player's shuffle and repeat alone`() = runTest {
+        livePlayer()
+        val repo = build() // nothing saved: no ghost
+        repo.setQueue((1L..4L).map { library.getValue(it).toDomain() }, startIndex = 1, source = source)
+
+        repo.setQueue(listOf(4L, 1L).map { library.getValue(it).toDomain() }, startIndex = 0, source = another)
+
+        verify(exactly = 0) { controller.shuffleModeEnabled = any() }
+        verify(exactly = 0) { controller.repeatMode = any() }
+    }
+
+    @Test
+    fun `a queue handed over from another device brings its own shuffle and repeat, not the ghost's`() = runTest {
+        val repo = coldStartGhost(shuffled = true)
+
+        repo.restoreHandoff(
+            HandoffQueuePlan(
+                first = listOf(4L, 1L).map { library.getValue(it).toDomain() },
+                positionMs = 0L,
+                source = PlaybackSource.Handoff("a computer"),
+                repeat = RepeatMode.OFF,
+                rest = { null },
+            ),
+        )
+
+        verify(exactly = 1) { controller.shuffleModeEnabled = false }
+        verify(exactly = 0) { controller.shuffleModeEnabled = true }
+        verify(exactly = 1) { controller.repeatMode = Player.REPEAT_MODE_OFF }
+        verify(exactly = 0) { controller.repeatMode = Player.REPEAT_MODE_ALL }
+    }
+
+    @Test
+    fun `shuffle and repeat pressed on the ghost show, are saved, and hold when it plays`() = runTest {
+        val repo = coldStartGhost(shuffled = false, repeat = RepeatMode.OFF)
+
+        repo.toggleShuffle()
+        repo.cycleRepeatMode()
+        assertThat(repo.playerState.value.repeatMode).isEqualTo(RepeatMode.ALL)
+        repo.cycleRepeatMode()
+
+        assertThat(repo.playerState.value.isShuffleEnabled).isTrue()
+        assertThat(repo.playerState.value.repeatMode).isEqualTo(RepeatMode.ONE)
+        assertThat(repo.playerState.value.currentTrack?.id).isEqualTo(2L)
+        assertThat(stored?.isShuffled).isTrue()
+        assertThat(stored?.repeatMode).isEqualTo(RepeatMode.ONE)
+        assertThat(stored?.queueTrackIds).containsExactly(1L, 2L, 3L, 4L).inOrder()
+        verifyNothingLoaded()
+        verify(exactly = 0) { controller.sendCustomCommand(any(), any()) } // the empty player has nothing to toggle
+
+        repo.play()
+        idleMain()
+        verifyOrder {
+            controller.shuffleModeEnabled = true
+            controller.repeatMode = Player.REPEAT_MODE_ONE
+            controller.setMediaItems(match<List<MediaItem>> { ids(it) == listOf(1L, 2L, 3L, 4L) }, 1, 44_000L)
+            controller.play()
+        }
+    }
+
+    @Test
+    fun `repeat pressed on a ghost that repeats one song turns it off`() = runTest {
+        val repo = coldStartGhost(repeat = RepeatMode.ONE)
+
+        repo.cycleRepeatMode()
+
+        assertThat(repo.playerState.value.repeatMode).isEqualTo(RepeatMode.OFF)
+        assertThat(stored?.repeatMode).isEqualTo(RepeatMode.OFF)
+    }
+
+    @Test
+    fun `shuffle turned off on a stopped service's ghost lists the queue in its own order again`() = runTest {
+        val repo = serviceStopGhost(shuffled = true)
+        assertThat(repo.playerState.value.queue.map { it.id }).containsExactly(3L, 1L, 4L, 2L).inOrder()
+
+        repo.toggleShuffle()
+
+        val state = repo.playerState.value
+        assertThat(state.isShuffleEnabled).isFalse()
+        assertThat(state.queue.map { it.id }).containsExactly(1L, 2L, 3L, 4L).inOrder()
+        assertThat(state.currentIndex).isEqualTo(2) // still Nude
+        assertThat(state.currentTrack?.id).isEqualTo(3L)
+        assertThat(stored?.isShuffled).isFalse()
+        verifyNothingLoaded()
+
+        repo.skipToQueueIndex(3) // Weird Fishes, where the row now is
+        verifyOrder {
+            controller.shuffleModeEnabled = false
+            controller.setMediaItems(match<List<MediaItem>> { ids(it) == listOf(1L, 2L, 3L, 4L) }, 3, 0L)
+        }
+    }
+
+    @Test
+    fun `Play pressed before shuffle's press is saved still plays shuffled`() = runTest {
+        val repo = coldStartGhost(shuffled = false)
+        val gate = CompletableDeferred<Unit>().also { readGate = it }
+
+        repo.play() // reads the saved session first, with shuffle still off there
+        shadowOf(Looper.getMainLooper()).idle()
+        val press = launch { repo.toggleShuffle() }
+        runCurrent()
+        gate.complete(Unit)
+        idleMain() // Play loads the session; the press's save waited for it
+        press.join()
+
+        verifyOrder {
+            controller.shuffleModeEnabled = true
+            controller.setMediaItems(match<List<MediaItem>> { ids(it) == listOf(1L, 2L, 3L, 4L) }, 1, 44_000L)
+        }
+        verify(exactly = 0) { controller.shuffleModeEnabled = false }
     }
 
     // ---- Play next and Add to queue ----
