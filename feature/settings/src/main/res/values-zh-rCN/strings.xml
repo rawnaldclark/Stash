@@ -213,7 +213,7 @@
     <string name="settings_account_connecting">正在连接…</string>
     <string name="settings_summary_cellular_on">移动网络已开启</string>
     <string name="settings_summary_cellular_off">移动网络已关闭</string>
-    <string name="settings_summary_lossless">无损 · %1$s</string>
+    <string name="settings_summary_lossless">Lossless · %1$s</string>
     <string name="settings_summary_connected_count">已连接 %1$d 个</string>
     <string name="settings_theme_follow_system">跟随系统</string>
     <string name="settings_summary_pure_black">纯黑</string>
@@ -432,7 +432,7 @@
     <string name="settings_disconnect">断开连接</string>
     <string name="settings_qobuz_email_label">Qobuz 邮箱</string>
     <string name="settings_hires_needs_android_14">需要 Android 14 或更高版本。</string>
-    <string name="settings_hires_mode_bit_perfect">比特完美 USB</string>
+    <string name="settings_hires_mode_bit_perfect">Bit-perfect USB</string>
     <string name="settings_hires_mode_bit_perfect_desc">音频原样传输。均衡器、标准化和淡入淡出会关闭；音量由你的 DAC 决定。</string>
     <string name="settings_hires_footer_note">适用于 USB DAC 和 USB-C 转接器。蓝牙、外放音箱和耳机孔始终会经过 Android 的混音器。</string>
     <string name="settings_supporter_remove_from_device">从这台设备移除</string>
@@ -472,7 +472,7 @@
     <string name="settings_streaming_unavailable">此版本不支持串流。</string>
     <string name="settings_autoplay_radio_title">自动播放电台</string>
     <string name="settings_autoplay_radio_desc">队列播完后电台继续播放</string>
-    <string name="settings_crossfade_title">淡入淡出</string>
+    <string name="settings_crossfade_title">Crossfade</string>
     <string name="settings_search_battery_saver">省电模式</string>
     <string name="settings_lyrics_recheck_dialog_body">Stash 会向歌词服务查询每首还没有逐字歌词的歌曲，每隔几秒查一首，因此大曲库可能需要几小时。它只在 Wi-Fi 下且电量充足时运行，你随时可以取消。查不到的歌曲会保留原有歌词。</string>
     <string name="settings_library_health_title">曲库健康度</string>
@@ -730,9 +730,9 @@
     <string name="settings_tidal_aac_fallback_subtitle">没有 FLAC 时使用 Tidal 的 320 kbps AAC</string>
     <string name="settings_lossless_sources_title">无损来源</string>
     <string name="settings_lossless_sources_needs_setup">尚未设置</string>
-    <string name="settings_hires_value_bit_perfect">比特完美</string>
+    <string name="settings_hires_value_bit_perfect">Bit-perfect</string>
     <string name="settings_lossless_tier_max_short">最高</string>
-    <string name="settings_lossless_tier_hires_short">高解析度</string>
+    <string name="settings_lossless_tier_hires_short">Hi-Res</string>
     <string name="settings_on_wifi">在 Wi-Fi 下</string>
     <string name="settings_on_cellular">在移动网络下</string>
     <string name="settings_prefer_cloud_copies_title">优先播放云端副本</string>
@@ -1167,7 +1167,7 @@
     <string name="settings_flac_quality_title">FLAC 音质</string>
     <string name="settings_youtube_quality_title">YouTube 音质</string>
     <string name="settings_save_data_title">省流量模式</string>
-    <string name="settings_lossless_title">无损</string>
+    <string name="settings_lossless_title">Lossless</string>
     <string name="settings_addons_tidal_use_stash_body">Stash 会忘记你的服务器和它的令牌，Tidal 回到 Stash 自带的来源。要再次使用你的服务器，需要从它的插件链接添加。没有插件链接的服务器在此版本中无法重新添加。</string>
     <string name="settings_addons_sheet_runs_on">%1$s 运行在 %2$s 上。Stash 不会运行它，也不会检查它。</string>
     <string name="settings_addons_sheet_sees_label">它的服务器会看到</string>
@@ -1230,7 +1230,7 @@
     <string name="settings_addons_blocked_broken">Stash 已关闭这个插件。它被举报为无法正常工作。</string>
     <string name="settings_addons_blocked_impersonation">Stash 已关闭这个插件。它被举报为仿冒。</string>
     <string name="settings_addons_use_plays">播放歌曲</string>
-    <string name="settings_addons_use_lossless">无损</string>
+    <string name="settings_addons_use_lossless">Lossless</string>
     <string name="settings_addons_use_downloads">下载</string>
     <string name="settings_addons_use_lyrics">歌词</string>
     <string name="settings_addons_version">版本 %1$s</string>
@@ -1343,4 +1343,29 @@
     <string name="settings_reset">重置</string>
     <string name="settings_hires_value_match_rate">匹配 DAC</string>
     <string name="soundcloud_public_profile">或使用公开主页</string>
+    <string name="sound_band_khz">%1$s kHz</string>
+    <string name="sound_bit_perfect">Bit-perfect</string>
+    <string name="settings_web_link_unlink_everything_desc">所有已链接的浏览器和电脑会一次性解除链接。不会删除任何曲库中的内容。</string>
+    <string name="settings_sources_check_again">重新检查</string>
+    <string name="source_state_off">关闭</string>
+    <string name="source_state_not_answering">没有响应</string>
+    <string name="source_state_paused">已暂停</string>
+    <string name="source_state_limit_reached">已达上限</string>
+    <string name="settings_send_computer_preparing">正在准备歌曲…</string>
+    <string name="settings_send_computer_copying_keeps">正在复制到你的电脑可以访问的位置。即使你离开此页面或屏幕关闭，也会继续。</string>
+    <string name="settings_send_computer_cancelling">正在取消…</string>
+    <string name="settings_send_computer_cancelling_desc">正在删除副本。你的下载内容会保留。</string>
+    <string name="settings_web_link_section_link_browser">链接浏览器或电脑</string>
+    <string name="settings_web_link_not_linked_instructions">打开 play.stashfm.app，或在电脑上打开 Stash，› 设置 › 你的手机</string>
+    <string name="settings_web_link_link_another_browser">再链接一个浏览器或电脑</string>
+    <string name="settings_web_link_confirm_body_after_code_computer">。之后这台手机就可以当作遥控器：Stash 在那边播放时，你在这里也能看到，点击的内容会在那边播放。</string>
+    <string name="settings_web_link_linked_desc_computer">已链接。在那边打开 Stash 并播放内容，这台手机就成了它的遥控器。在「电脑」中播放会把你的音乐移到那边。</string>
+    <plurals name="settings_mirror_playlist_songs">
+        <item quantity="one">1 song</item>
+        <item quantity="other">%d 首</item>
+    </plurals>
+    <string name="settings_qobuz_use_token">改用令牌</string>
+    <string name="settings_qobuz_token_label">用户授权令牌</string>
+    <string name="settings_qobuz_token_hint">来自 play.qobuz.com 或 open.qobuz.com（user_auth_token）</string>
+    <string name="source_state_ready">就绪</string>
 </resources>
