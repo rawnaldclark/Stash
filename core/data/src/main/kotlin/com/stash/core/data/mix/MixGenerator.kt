@@ -123,6 +123,9 @@ class MixGenerator @Inject constructor(
     companion object {
         private const val TAG = "StashMixRefresh"
 
+        /** How long a song found for a mix isn't offered to it again. */
+        const val FOUND_TTL_MS = 30L * 24 * 60 * 60 * 1000
+
         /** Recency window for affinity. Decay half-life is what controls "current"-ness. */
         private const val AFFINITY_WINDOW_MS = 180L * 24 * 60 * 60 * 1000
 
@@ -724,7 +727,7 @@ class MixGenerator @Inject constructor(
             // v0.9.16: 30-day TTL on dedup so candidates that failed download
             // or were skipped/blocked previously can re-enter the funnel after
             // a month — keeps the discovery surface fresh.
-            val dedupSinceMs = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+            val dedupSinceMs = System.currentTimeMillis() - FOUND_TTL_MS
             val exists = discoveryQueueDao.existsForRecipeSince(
                 recipe.id, cand.artist, cand.title, dedupSinceMs,
             )

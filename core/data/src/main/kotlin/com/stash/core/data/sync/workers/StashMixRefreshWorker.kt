@@ -37,10 +37,17 @@ import com.stash.core.data.mix.LastFmRecommendationSource
 import com.stash.core.data.mix.RecipeTagResolver
 import com.stash.core.data.mix.StashMixDefaults
 import com.stash.core.data.mix.TagPoolBuilder
+import com.stash.core.data.mix.v2.MixFit
+import com.stash.core.data.mix.v2.MixPicks
+import com.stash.core.data.mix.v2.MixPool
+import com.stash.core.data.mix.v2.MixSearches
+import com.stash.core.data.mix.v2.MixStock
 import com.stash.core.data.prefs.DataSaverSnapshot
 import com.stash.core.data.prefs.DownloadNetworkPreference
 import com.stash.core.data.record.MixTaste
 import com.stash.core.data.record.RecordMixTaste
+import com.stash.core.data.recs.ArtistKey
+import com.stash.core.data.recs.SongKey
 import com.stash.core.data.sync.TrackMatcher
 import com.stash.core.data.sync.enqueueUniquePeriodicWorkReviving
 import com.stash.core.model.MusicSource
@@ -1171,38 +1178,67 @@ class StashMixRefreshWorker @AssistedInject constructor(
     }
 
     /**
-     * A v2 mix's new songs ([com.stash.core.data.mix.v2.MixPool]): only songs whose own tags carry every pick, and
-     * inside the years when the mix has them. Nothing is relaxed when few fit: the mix is shorter, never padded
-     * with songs that don't fit.
+     * A v2 mix's new songs ([MixPool]): only songs whose own tags carry every pick, and inside the years when the mix has them.
+     * Nothing is relaxed when few fit: the mix is shorter, never padded with songs that don't fit.
+     *
+     * Every mix comes by here each day, but it only looks for more once the finds its listener hasn't heard run low ([MixStock]).
+     * It used to read its genres' lists again from the top every week, some 600 questions to Last.fm, for the songs it already had.
      */
     private suspend fun queueFittingDiscovery(recipe: StashMixRecipeEntity, taste: MixTaste? = null, after: Deferred<Unit>? = null, making: Long? = null) {
-        val picks = com.stash.core.data.mix.v2.MixPicks.of(recipe)
-        val libraryKeys = trackDao.getLibraryCanonicalKeys().toHashSet()
-        val skipBannedKeys = trackSkipEventDao.getEarlySkipBannedCanonicalKeys(
+        val picks = MixPicks.of(recipe)
+        // How many finds it can hold: any place, when none of the listener's own songs fit.
+        val stock = MixStock(MixSlots.of(recipe).let { if (recipe.keepsItsLength) it.findsBeside(0) else it.discovery })
+        val unheard = unheardFinds(recipe, taste)
+        val searches = MixSearches(applicationContext)
+        if (stock.enough(unheard) || searches.rests(recipe.id, picks.key, byHand = after != null)) {
+            Log.i(TAG, "'${recipe.name}': $unheard finds not heard yet for ${stock.places} places, nothing more to look for today")
+            return
+        }
+        // What the mix has or had is no find: the search goes on past it, so another one brings other songs.
+        val known = trackDao.getLibraryCanonicalKeys().toHashSet()
+        known += trackSkipEventDao.getEarlySkipBannedCanonicalKeys(
             minSkips = DISCOVERY_SKIP_BAN_MIN_COUNT,
             sinceMs = System.currentTimeMillis() - DISCOVERY_SKIP_BAN_WINDOW_MS,
             maxPositionMs = DISCOVERY_SKIP_BAN_MAX_POSITION_MS,
-        ).toHashSet()
+        )
+        val before = discoveryQueueDao.foundForRecipeSince(recipe.id, System.currentTimeMillis() - MixGenerator.FOUND_TTL_MS)
+        before.forEach { known += SongKey.of(it.artist, it.title) }
         // Best first, and no artist crowding the queue: a few songs each across the days the pool lasts.
-        suspend fun queue(built: com.stash.core.data.mix.v2.MixPool.Built, pass: String) {
-            val pool = com.stash.core.data.mix.v2.MixFit
-                .spread(built.songs, { com.stash.core.data.recs.ArtistKey.of(it.artist) }, built.songs.size, perArtist = 4)
-                .filter { val key = canonicalKey(it.artist, it.title); key !in libraryKeys && key !in skipBannedKeys }
+        suspend fun queue(built: MixPool.Built, pass: String): Int {
+            val pool = MixFit.spread(built.songs, { ArtistKey.of(it.artist) }, built.songs.size, perArtist = MixPool.PER_ACT)
+                .filter { SongKey.of(it.artist, it.title) !in known }
                 .map { MixGenerator.DiscoveryCandidate(it.artist, it.title, "mix:v2") }
             Log.i(TAG, "'${recipe.name}' $pass: ${built.fitting} songs fit of ${built.looked} read, ${built.withMood} with the mood; queueing ${pool.size}")
             mixGenerator.queueDiscoveryCandidates(recipe, pool, taste)
+            return pool.size
         }
-        // The first songs in seconds, and found at once (nobody watches a mix build for minutes); then the full
-        // build, whose songs the drain at the end of the refresh picks up.
+        // The first songs in seconds, and found at once (nobody watches a mix build for minutes); then the search, whose songs come
+        // a few at a time until the mix has a find for every place, and all together after that, by the drain at the end of the refresh.
         // Only for a mix made or refreshed by hand ([after]): a background refresh of every mix has nobody waiting.
-        if (after != null) mixPool.firstFew(picks, note = { Log.i(TAG, "'${recipe.name}' $it") }) { few ->
-            queue(few, "first songs")
-            after.await()
+        suspend fun bring(few: MixPool.Built, pass: String) {
+            queue(few, pass)
+            after?.await()
             runCatching {
                 StashDiscoveryWorker.enqueueOneTime(applicationContext, downloadNetworkPreference.current(), expedited = true, making = making)
             }
         }
-        queue(mixPool.build(picks), "full build")
+        if (after != null) mixPool.firstFew(picks, note = { Log.i(TAG, "'${recipe.name}' $it") }, known = known) { bring(it, "first songs") }
+        val missing = if (after != null) (stock.places - unheard).coerceAtLeast(0) else 0
+        val built = mixPool.build(picks, want = stock.want, soon = missing, known = known, had = before.mapTo(HashSet()) { ArtistKey.of(it.artist) }) { bring(it, "more songs") }
+        val found = queue(built, "search")
+        if (built.answered) searches.searched(recipe.id, picks.key, poor = found < stock.want / 2)
+    }
+
+    /** The songs found for [recipe] that its listener hasn't heard: in it, waiting for their turn, or still to be looked up. */
+    private suspend fun unheardFinds(recipe: StashMixRecipeEntity, taste: MixTaste?): Int {
+        val found = playlistDao.getStreamableOrDoneTrackIdsForRecipe(recipe.id).distinct()
+        val unheard = if (found.isEmpty()) found else found - listeningEventDao.getPlayedTrackIdsAmong(found).toSet()
+        // The ones the mix leaves out don't count: an artist left out since, or a song your record keeps out.
+        val leftOut = com.stash.core.data.mix.LeftOut.of(recipe)
+        val left = if (unheard.isEmpty() || (leftOut.isEmpty && taste?.avoid.isNullOrEmpty())) unheard.size else {
+            trackDao.getByIds(unheard).count { it.artist !in leftOut && taste?.avoids(it.title, it.artist) != true }
+        }
+        return left + discoveryQueueDao.countPendingForRecipe(recipe.id)
     }
 
     /**

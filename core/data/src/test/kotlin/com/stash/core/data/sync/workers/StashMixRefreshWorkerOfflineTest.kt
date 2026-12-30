@@ -70,7 +70,7 @@ class StashMixRefreshWorkerOfflineTest {
         coEvery { playlistDao.replaceMixMembership(any(), capture(linked), any(), any()) } returns Unit
         coEvery { playlistDao.getStreamableOrDoneTrackIdsForRecipe(any()) } returns emptyList()
         coEvery { playlistDao.getOrderedTrackIdsForPlaylist(any()) } returns emptyList()
-        coEvery { pool.build(any()) } returns MixPool.Built(emptyList(), 0)
+        coEvery { pool.build(any(), any(), any(), any(), any(), any(), any()) } returns MixPool.Built(emptyList(), 0)
     }
 
     @After fun tearDown() { WorkManagerTestInitHelper.closeWorkDatabase() }
@@ -109,7 +109,7 @@ class StashMixRefreshWorkerOfflineTest {
 
         assertThat(linked.captured).containsExactlyElementsIn(1L..15L).inOrder()
         coVerify { generator.generate(any(), any(), any(), offline = true) }
-        coVerify(exactly = 0) { pool.build(any()) }
+        coVerify(exactly = 0) { pool.build(any(), any(), any(), any(), any(), any(), any()) }
         assertThat(waiting(later).single().constraints.requiredNetworkType).isEqualTo(NetworkType.CONNECTED)
         assertThat(works(StashDiscoveryWorker.ONE_SHOT_WORK_NAME)).isEmpty()
     }
@@ -119,7 +119,7 @@ class StashMixRefreshWorkerOfflineTest {
 
         assertThat(linked.captured).containsExactlyElementsIn(1L..7L).inOrder()
         coVerify { generator.generate(any(), any(), any(), offline = false) }
-        coVerify { pool.build(any()) }
+        coVerify { pool.build(any(), any(), any(), any(), any(), any(), any()) }
         assertThat(works(later)).isEmpty()
         assertThat(waiting(StashDiscoveryWorker.ONE_SHOT_WORK_NAME)).hasSize(1)
     }
@@ -128,7 +128,7 @@ class StashMixRefreshWorkerOfflineTest {
         run(workDataOf(StashMixRefreshWorker.KEY_RECIPE_ID to 1L, StashMixRefreshWorker.KEY_MAKING to 1L, StashMixRefreshWorker.KEY_LATER to true), online = true)
 
         assertThat(linked.captured).containsExactlyElementsIn(1L..15L).inOrder()
-        coVerify { pool.build(any()) }
+        coVerify { pool.build(any(), any(), any(), any(), any(), any(), any()) }
         assertThat(works(later)).isEmpty()
         assertThat(waiting(StashDiscoveryWorker.ONE_SHOT_WORK_NAME)).hasSize(1)
     }

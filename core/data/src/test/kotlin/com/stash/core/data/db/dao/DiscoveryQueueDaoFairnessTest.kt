@@ -180,6 +180,33 @@ class DiscoveryQueueDaoFairnessTest {
         assertEquals(DiscoveryQueueEntity.STATUS_PENDING, pending.single().status)
     }
 
+    // ── what a mix has already ──────────────────────────────────────────
+
+    @Test fun `countPendingForRecipe counts what is still to be looked up, for that mix alone`() = runTest {
+        db.trackDao().insert(streamOnlyStub(id = 1L))
+        dao.insertIfNew(doneRow(recipeA, trackId = 1L, completedAt = 1L))
+        dao.insertIfNew(pendingRow(recipeA, trackId = null, queuedAt = 2L))
+        dao.insertIfNew(pendingRow(recipeA, trackId = null, queuedAt = 3L))
+        dao.insertIfNew(pendingRow(recipeB, trackId = null, queuedAt = 3L))
+
+        assertEquals(2, dao.countPendingForRecipe(recipeA))
+        assertEquals(0, dao.countPendingForRecipe(recipeC))
+    }
+
+    @Test fun `foundForRecipeSince lists a mix's finds of the last month, whatever became of them`() = runTest {
+        fun find(recipe: Long, title: String, at: Long, status: String) =
+            DiscoveryQueueEntity(recipeId = recipe, artist = "Slowdive", title = title, seedArtist = "x", queuedAt = at, status = status)
+        dao.insertIfNew(find(recipeA, "Alison", 100L, DiscoveryQueueEntity.STATUS_FAILED))
+        dao.insertIfNew(find(recipeA, "Machine Gun", 200L, DiscoveryQueueEntity.STATUS_PENDING))
+        dao.insertIfNew(find(recipeA, "Celia's Dream", 50L, DiscoveryQueueEntity.STATUS_DONE))
+        dao.insertIfNew(find(recipeB, "When the Sun Hits", 200L, DiscoveryQueueEntity.STATUS_PENDING))
+
+        assertEquals(
+            setOf(DiscoveryQueueDao.FoundSong("Slowdive", "Alison"), DiscoveryQueueDao.FoundSong("Slowdive", "Machine Gun")),
+            dao.foundForRecipeSince(recipeA, sinceMs = 100L).toSet(),
+        )
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────
 
     private fun streamOnlyStub(id: Long) = TrackEntity(
