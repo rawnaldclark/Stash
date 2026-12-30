@@ -978,7 +978,7 @@ class LibraryViewModel @Inject constructor(
      * a fix for the v0.9.13 complaint that per-playlist shuffle queues felt
      * like the same 30 songs on repeat with 1700+ tracks downloaded.
      */
-    fun shuffleLibrary() {
+    private fun shuffleLibrary() {
         viewModelScope.launch {
             if (!playerRepository.shuffleLibrary()) {
                 _userMessages.tryEmit("Nothing downloaded to shuffle yet — download some songs first.")
@@ -986,11 +986,20 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    /** Shuffle exactly what Songs shows (Stream-only mode, where the list includes online rows). */
-    fun shuffleVisible(tracks: List<Track>) {
+    /**
+     * The header's Shuffle on Songs, and on the pages with no song list of their own: the songs Songs shows in
+     * [state], its search and filter included. Download mode used to shuffle every downloaded song whatever Songs
+     * was narrowed to. With nothing narrowing it, or on a page that doesn't show the filter, it still does
+     * ([shuffleLibrary]).
+     */
+    fun shuffleSongs(state: LibraryUiState) {
+        val narrowed = state.activeTab == LibraryTab.TRACKS &&
+            (state.searchQuery.isNotBlank() || state.sourceFilter != SourceFilter.ALL)
+        if (!state.streamingMode && !narrowed) return shuffleLibrary()
+        // Songs itself says why it's empty.
+        if (state.tracks.isEmpty()) return
         viewModelScope.launch {
-            if (tracks.isEmpty()) return@launch
-            playerRepository.setQueue(tracks.shuffled(), 0, source = com.stash.core.model.PlaybackSource.Library)
+            playerRepository.setQueue(state.tracks.shuffled(), 0, source = com.stash.core.model.PlaybackSource.Library)
         }
     }
 
