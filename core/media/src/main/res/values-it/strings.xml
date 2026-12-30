@@ -67,4 +67,5 @@
     <string name="session_ended">La sessione è terminata</string>
     <string name="session_off_air">Questa stazione non è più in onda</string>
     <string name="shuffle_play">Riproduzione casuale</string>
+    <string name="auto_live_channel">Le tue stazioni</string>
 </resources>
