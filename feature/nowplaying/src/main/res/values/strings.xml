@@ -658,4 +658,112 @@
     <string name="tidal_sheet_crossfade">Crossfade</string>
     <string name="tidal_sheet_off">Off for Tidal songs</string>
     <string name="tidal_sheet_stop">Stop using my Tidal</string>
+
+    <!-- Cast sheet -->
+    <string name="cast_cancel">Cancel</string>
+    <string name="cast_audio_effects_note">While casting, the speaker plays the music itself, so the equalizer, crossfade, loudness levelling and playback speed don\'t apply.</string>
+    <string name="cast_looking_for_speakers">Looking for speakers…</string>
+    <string name="cast_same_wifi_note">Your phone and the speaker need to be on the same Wi-Fi.</string>
+    <string name="cast_speaker_volume">Speaker volume</string>
+    <string name="cast_stop">Stop casting</string>
+
+    <!-- Handoff card -->
+    <string name="handoff_close">Close</string>
+    <string name="handoff_cd_continue_from">Continue %1$s from %2$s</string>
+    <string name="handoff_playing_now_on">Playing now on </string>
+    <string name="handoff_continue_from">Continue from </string>
+    <string name="handoff_cd_continue_here">Continue here</string>
+    <string name="handoff_cd_dismiss">Dismiss Continue from %1$s</string>
+
+    <!-- Remote card & sheet -->
+    <string name="remote_cd_card">%1$s by %2$s. %3$s. Open the remote</string>
+    <string name="remote_cd_pause_on">Pause on %1$s</string>
+    <string name="remote_cd_play_on">Play on %1$s</string>
+    <string name="remote_cd_next_on">Next song on %1$s</string>
+    <string name="remote_paused_on">Paused on %1$s</string>
+    <string name="remote_needs_gesture">%1$s: browsers only start music in a tab you\'ve touched.</string>
+    <string name="remote_cd_prev">Previous song</string>
+    <string name="remote_cd_pause">Pause</string>
+    <string name="remote_cd_play">Play</string>
+    <string name="remote_cd_next">Next song</string>
+    <string name="remote_cd_position">Position in %1$s</string>
+    <string name="remote_cd_volume">Volume on %1$s</string>
+
+    <!-- Listen Together -->
+    <string name="listen_back">Back</string>
+    <string name="listen_session_full_title">This session is full</string>
+    <string name="listen_session_full_body">Up to 10 people can listen together. Try again when someone leaves.</string>
+    <string name="listen_session_ended_title">This session has ended</string>
+    <string name="listen_session_ended_body">Ask your friend for a new invite.</string>
+    <string name="listen_session_rate_limited_title">Too many tries</string>
+    <string name="listen_session_rate_limited_body">Wait a minute, then try again.</string>
+    <string name="listen_session_failed_title">Couldn\'t reach the session</string>
+    <string name="listen_session_failed_body">Check your connection and try again.</string>
+    <string name="listen_try_again">Try again</string>
+    <string name="listen_friend">a friend</string>
+    <string name="listen_you_are_in_session">You\'re in %1$s\'s session</string>
+    <string name="listen_join_session">Join %1$s\'s session</string>
+    <plurals name="listen_listening_now">
+        <item quantity="one">%d listening now</item>
+        <item quantity="other">%d listening now</item>
+    </plurals>
+    <string name="listen_now_playing_label">NOW PLAYING</string>
+    <string name="listen_show_my_name_as">Show my name as</string>
+    <string name="listen_joining">Joining…</string>
+    <string name="listen_open_session">Open the session</string>
+    <string name="listen_join">Join</string>
+    <string name="listen_join_note_hosting">You\'re hosting another session. Joining this one hands yours to someone else.</string>
+    <string name="listen_join_note_in_other">You\'ll leave your current session.</string>
+    <string name="listen_join_note_queue">Your own queue is set aside and comes back when you leave.</string>
+    <string name="listen_dialog_title">Listen together</string>
+    <string name="listen_dialog_body">Friends who open your invite hear what you play, in time with you. You stay in control and can hand it over.</string>
+    <string name="listen_start">Start</string>
+    <string name="listen_share_text">Listen with me on Stash: %1$s</string>
+    <string name="listen_invite_friends">Invite friends</string>
+    <string name="listen_clipboard_label">Stash invite</string>
+    <string name="listen_link_copied">Link copied</string>
+    <string name="listen_cd_react">React</string>
+    <string name="listen_event_joined">%1$s joined</string>
+    <string name="listen_event_left">%1$s left</string>
+    <string name="listen_event_skipped">%1$s skipped</string>
+    <string name="listen_event_went_back">%1$s went back</string>
+    <string name="listen_event_paused">%1$s paused</string>
+    <string name="listen_event_resumed">%1$s resumed</string>
+    <string name="listen_event_hosting_you">You\'re hosting now</string>
+    <string name="listen_event_hosting_other">%1$s is hosting now</string>
+    <string name="listen_status_unavailable">can\'t play this song</string>
+    <string name="listen_status_catching_up">catching up</string>
+    <string name="listen_starting_session">Starting your session…</string>
+    <string name="listen_sheet_title">Listening together</string>
+    <string name="listen_the_host">the host</string>
+    <plurals name="listen_room_count_you_hosting">
+        <item quantity="one">%d person · you\'re hosting</item>
+        <item quantity="other">%d people · you\'re hosting</item>
+    </plurals>
+    <plurals name="listen_room_count_other_hosting">
+        <item quantity="one">%1$d person · %2$s is hosting</item>
+        <item quantity="other">%1$d people · %2$s is hosting</item>
+    </plurals>
+    <string name="listen_suggestions_header">SUGGESTIONS · %1$d</string>
+    <string name="listen_suggestion_from">from %1$s</string>
+    <string name="listen_dismiss">Dismiss</string>
+    <string name="listen_play_next">Play next</string>
+    <string name="listen_your_suggestions_header">YOUR SUGGESTIONS</string>
+    <string name="listen_waiting_for_host">Waiting for %1$s</string>
+    <string name="listen_cd_room_code">Room code %1$s</string>
+    <string name="listen_copy_link">Copy link</string>
+    <string name="listen_share">Share</string>
+    <string name="listen_end_session">End session</string>
+    <string name="listen_leave">Leave</string>
+    <string name="listen_end_for_everyone">End for everyone</string>
+    <string name="listen_member_you">%1$s (you)</string>
+    <string name="listen_make_host">Make host</string>
+    <string name="listen_member_host">host</string>
+    <string name="listen_make_member_host">Make %1$s the host</string>
+    <string name="listen_them">them</string>
+    <string name="listen_up_next_header">UP NEXT</string>
+    <string name="listen_nothing_queued">Nothing queued yet</string>
+    <string name="listen_up_next_more">+%1$d more</string>
+    <string name="listen_a11y_move_up">Move up</string>
+    <string name="listen_a11y_move_down">Move down</string>
 </resources>

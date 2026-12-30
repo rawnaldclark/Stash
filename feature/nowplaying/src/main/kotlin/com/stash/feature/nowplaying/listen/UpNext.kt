@@ -260,9 +260,9 @@ internal fun rememberUpNextState(
 
 /** UP NEXT with its rows, which the host can edit (and a guest can swipe away their own), then "+N more". */
 internal fun LazyListScope.upNextItems(room: ListenTogetherState.InRoom, upNext: UpNextState) {
-    item { SectionLabel("UP NEXT") }
+    item { SectionLabel(stringResource(R.string.listen_up_next_header)) }
     if (upNext.rows.isEmpty()) {
-        item { Text("Nothing queued yet", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Text(stringResource(R.string.listen_nothing_queued), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
     items(upNext.rows, key = { it.uid }) { entry ->
         val face: @Composable () -> Unit = { entry.track.addedBy?.let { PersonAvatar(it, room.nameOf(it), 22.dp) } }
@@ -273,7 +273,7 @@ internal fun LazyListScope.upNextItems(room: ListenTogetherState.InRoom, upNext:
         }
     }
     if (room.queue.size > MAX_UP_NEXT) {
-        item { Text("+${room.queue.size - MAX_UP_NEXT} more", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Text(stringResource(R.string.listen_up_next_more, room.queue.size - MAX_UP_NEXT), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
@@ -281,6 +281,8 @@ internal fun LazyListScope.upNextItems(room: ListenTogetherState.InRoom, upNext:
 @Composable
 private fun LazyItemScope.EditableRow(entry: UpNextEntry, upNext: UpNextState, face: @Composable () -> Unit, ownOnly: Boolean = false) {
     val removeLabel = stringResource(R.string.listen_remove_from_up_next)
+    val moveUpLabel = stringResource(R.string.listen_a11y_move_up)
+    val moveDownLabel = stringResource(R.string.listen_a11y_move_down)
     val remove = { if (ownOnly) upNext.removeOwn(entry.uid) else upNext.remove(entry.uid) }
     val isDragging = upNext.rows.getOrNull(upNext.draggedIdx)?.uid == entry.uid
     var swipeX by remember { mutableFloatStateOf(0f) }
@@ -323,8 +325,8 @@ private fun LazyItemScope.EditableRow(entry: UpNextEntry, upNext: UpNextState, f
                     val removeAction = CustomAccessibilityAction(removeLabel) { remove(); true }
                     customActions = if (ownOnly) listOf(removeAction) else listOf(
                         removeAction,
-                        CustomAccessibilityAction("Move up") { upNext.move(entry.uid, -1) },
-                        CustomAccessibilityAction("Move down") { upNext.move(entry.uid, 1) },
+                        CustomAccessibilityAction(moveUpLabel) { upNext.move(entry.uid, -1) },
+                        CustomAccessibilityAction(moveDownLabel) { upNext.move(entry.uid, 1) },
                     )
                 },
         ) {

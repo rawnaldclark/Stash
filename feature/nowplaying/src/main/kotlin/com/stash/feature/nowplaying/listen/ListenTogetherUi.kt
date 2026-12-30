@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.ui.res.stringResource
+import com.stash.feature.nowplaying.R
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -57,38 +59,38 @@ import kotlinx.coroutines.flow.SharedFlow
 fun ListenTogetherStartDialog(name: String, onNameChange: (String) -> Unit, onStart: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Listen together") },
+        title = { Text(stringResource(R.string.listen_dialog_title)) },
         text = {
             Column {
                 Text(
-                    "Friends who open your invite hear what you play, in time with you. You stay in control and can hand it over.",
+                    stringResource(R.string.listen_dialog_body),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
                     value = name,
                     onValueChange = onNameChange,
-                    label = { Text("Show my name as") },
+                    label = { Text(stringResource(R.string.listen_show_my_name_as)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onStart) { Text("Start") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onStart) { Text(stringResource(R.string.listen_start)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cast_cancel)) } },
     )
 }
 
 /** The Android share sheet with the invite link (`https://…/l/{code}`, an App Link). */
 fun shareInvite(context: Context, url: String) {
-    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Listen with me on Stash: $url")
-    context.startActivity(Intent.createChooser(send, "Invite friends").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, context.getString(R.string.listen_share_text, url))
+    context.startActivity(Intent.createChooser(send, context.getString(R.string.listen_invite_friends)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 /** Copies the invite link. Android 13+ shows its own clipboard confirmation; older versions get a toast. */
 fun copyInvite(context: Context, url: String) {
-    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Stash invite", url))
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.listen_clipboard_label), url))
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, context.getString(R.string.listen_link_copied), Toast.LENGTH_SHORT).show()
 }
 
 /** The six reactions. The picker stays open for quick repeat taps; tapping outside closes it. */
@@ -100,7 +102,7 @@ fun ReactionButton(onReact: (String) -> Unit) {
         // Now Playing's ink, like Previous and Next beside it. With no tint it took the content colour, which is black
         // under the player sheet in every theme.
         IconButton(onClick = { open = true }) {
-            Icon(Icons.Default.AddReaction, contentDescription = "React", tint = npInk())
+            Icon(Icons.Default.AddReaction, contentDescription = stringResource(R.string.listen_cd_react), tint = npInk())
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             Row(Modifier.padding(horizontal = 4.dp)) {
