@@ -75,7 +75,7 @@ No Stash account, no analytics, your logins stay encrypted on your phone. Free a
     <td width="50%" valign="top">
 
 ####  Social
-- Listen Together, in sync with friends
+- Private sessions, in sync with friends
 - Last.fm and ListenBrainz scrobbling, and ListenBrainz's Weekly Jams and Weekly Exploration playlists
 - Discord status (what you're playing, with the art)
 
@@ -267,6 +267,7 @@ Stash is free and always will be. If it's earned a spot on your phone and you wa
       <br><sub>co-dev, makes the beta builds</sub>
       <br><br>
       <a href="https://www.paypal.com/paypalme/Paraliyzedevo"><img src="https://img.shields.io/badge/PayPal-donate-00457C?style=for-the-badge&logo=paypal&logoColor=white" alt="Donate to Evo on PayPal"></a>
+      <a href="https://github.com/sponsors/Paraliyzedevo"><img src="https://img.shields.io/badge/GitHub_Sponsors-monthly-db61a2?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor Paraliyzed_evo on GitHub"></a>
     </td>
   </tr>
 </table>

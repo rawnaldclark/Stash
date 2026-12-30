@@ -25,7 +25,13 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
                     sourceCompatibility = org.gradle.api.JavaVersion.VERSION_17
                     targetCompatibility = org.gradle.api.JavaVersion.VERSION_17
                 }
+
+                // Lets kotlinx.coroutines find :core:testing's main thread, below.
+                testOptions.unitTests.all { it.systemProperty("kotlinx.coroutines.fast.service.loader", "false") }
             }
+
+            // One test's leftover work doesn't fail the next one (MainBetweenTests.kt).
+            if (path != ":core:testing") dependencies.add("testRuntimeOnly", project(":core:testing"))
 
             extensions.configure<KotlinAndroidProjectExtension> {
                 compilerOptions {

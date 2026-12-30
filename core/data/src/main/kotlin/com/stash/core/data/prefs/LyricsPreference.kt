@@ -53,6 +53,8 @@ class LyricsPreference @Inject constructor(
 ) {
     private val liveBarKey = booleanPreferencesKey("live_bar_enabled")
     private val sourceKey = stringPreferencesKey("lyrics_source_preference")
+    private val translateKey = booleanPreferencesKey("translate_lyrics")
+    private val translateIntoKey = stringPreferencesKey("translate_lyrics_into")
     private val bulkFetchCursorKey = longPreferencesKey("bulk_fetch_cursor")
     private val ttmlUpgradeCursorKey = longPreferencesKey("ttml_upgrade_cursor")
     private val recheckCursorKey = longPreferencesKey("library_recheck_cursor")
@@ -74,6 +76,22 @@ class LyricsPreference @Inject constructor(
 
     suspend fun setSourcePreference(value: LyricsSourcePreference) {
         context.lyricsDataStore.edit { it[sourceKey] = value.name }
+    }
+
+    /** Whether lyrics in another language show their translation under each line. Off until someone turns it on. */
+    val translateLyrics: Flow<Boolean> = context.lyricsDataStore.data.map { it[translateKey] ?: false }.distinctUntilChanged()
+
+    suspend fun setTranslateLyrics(value: Boolean) {
+        context.lyricsDataStore.edit { it[translateKey] = value }
+    }
+
+    /** The language lyrics are translated into, as the translation models name it; null follows the phone's language. */
+    val translateInto: Flow<String?> = context.lyricsDataStore.data.map { it[translateIntoKey] }.distinctUntilChanged()
+
+    suspend fun setTranslateInto(language: String?) {
+        context.lyricsDataStore.edit { prefs ->
+            if (language == null) prefs.remove(translateIntoKey) else prefs[translateIntoKey] = language
+        }
     }
 
     /**

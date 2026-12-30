@@ -32,6 +32,19 @@ class MornyeQualityTest {
         assertThat(MornyeQuality.pick(qobuz, StreamRequest(Tier.LOSSLESS, Tier.LOSSLESS))).isEqualTo("FLAC_16")
     }
 
+    @Test fun `a song kept is a FLAC option where there is one, and ALAC only where there is no other`() {
+        val apple = options(
+            """[{"id":"ALAC_LOSSLESS","label":"ALAC Lossless (Beta)","description":"Apple Lossless, still in testing","kind":"lossless"},
+            {"id":"DOLBY_ATMOS","label":"Dolby Atmos","kind":"spatial"},{"id":"AAC_256","label":"AAC 256 kbps","kind":"lossy"}]""",
+        )
+        val request = StreamRequest(Tier.HIRES, Tier.LOSSLESS)
+        assertThat(MornyeQuality.pick(apple, request, forKeeping = true)).isEqualTo("ALAC_LOSSLESS")
+        assertThat(MornyeQuality.pick(apple, request)).isEqualTo("ALAC_LOSSLESS")
+        val both = options("""[{"id":"ALAC_24","kind":"lossless","label":"ALAC 24-bit"},{"id":"FLAC_16","kind":"lossless","label":"FLAC 16-bit"}]""")
+        assertThat(MornyeQuality.pick(both, request, forKeeping = true)).isEqualTo("FLAC_16")
+        assertThat(MornyeQuality.pick(both, request)).isEqualTo("ALAC_24")
+    }
+
     @Test fun `an extension with no option in the range gets none picked`() {
         assertThat(MornyeQuality.pick(jio, StreamRequest(Tier.LOSSLESS, Tier.LOSSLESS))).isNull()
         assertThat(MornyeQuality.pick(jio, StreamRequest(Tier.HIGH, Tier.HIGH))).isEqualTo("AAC_320")

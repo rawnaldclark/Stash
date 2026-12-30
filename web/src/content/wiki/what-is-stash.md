@@ -32,9 +32,9 @@ No. Home has one moving line with the names of supporters and news from Stash. T
 | Device | What you get |
 | --- | --- |
 | **Android 8.0 or newer** | The full app. This wiki is mostly about it. See [Install and update](/wiki/install). |
-| **Windows, Mac and Linux** | A desktop app, in beta. See [Stash on your computer](/wiki/desktop). |
+| **Windows, Mac and Linux** | A desktop app. See [Stash on your computer](/wiki/desktop). |
 | **Any browser** | The web player, in early access. See [Web player](/wiki/web-player). |
-| **iPhone, iOS 17 or newer** | A first beta that you install yourself. See [Stash for iPhone](/wiki/iphone). |
+| **iPhone, iOS 17 or newer** | An app that you install yourself, with less in it than on Android so far. See [Stash for iPhone](/wiki/iphone). |
 
 ## Do I need Spotify Premium?
 
@@ -54,7 +54,7 @@ That's also why a song can now and then be the wrong version. [Fix a wrong song]
 
 ## Why isn't Stash on the Play Store or the App Store?
 
-Google Play doesn't allow apps that save audio from YouTube, so Stash is published on GitHub instead. The iPhone beta isn't in the App Store either.
+Google Play doesn't allow apps that save audio from YouTube, so Stash is published on GitHub instead. The iPhone app isn't in the App Store either.
 
 ## Who makes Stash?
 
