@@ -717,6 +717,150 @@ class PlaylistDetailViewModelTest {
     }
 
     // ------------------------------------------------------------------
+    // Sort, name, and a playlist with nothing in it
+    // ------------------------------------------------------------------
+
+    private val mine = com.stash.core.model.Playlist(
+        id = 1L, name = "Road trip", source = com.stash.core.model.MusicSource.BOTH, sourceId = "custom_1",
+    )
+
+    /** In the playlist's own order. */
+    private val songs = listOf(
+        Track(id = 3L, title = "Charlie", artist = "Zed", playCount = 1, isDownloaded = true),
+        Track(id = 1L, title = "alpha", artist = "ABBA", playCount = 7),
+        Track(id = 2L, title = "Bravo", artist = "Drake", isDownloaded = true),
+    )
+
+    private fun libraryWith(tracks: List<Track>, playlist: com.stash.core.model.Playlist = mine) = musicRepoMock().stub {
+        on { getSongsByPlaylist(any()) } doReturn flowOf(tracks)
+        on { observePlaylist(any()) } doReturn flowOf(playlist)
+        onBlocking { getPlaylistWithTracks(1L) } doReturn playlist
+    }
+
+    private fun orderDaoMock(): com.stash.core.data.db.dao.PlaylistOrderDao = mock {
+        on { observeIsCustom(any()) } doReturn flowOf(false)
+        on { observeWhenAdded(1L) } doReturn flowOf(
+            listOf(3L, 1L, 2L).mapIndexed { i, id -> com.stash.core.data.db.dao.PlaylistSongAdded(id, addedAt = 100L + i, position = i) },
+        )
+    }
+
+    private fun sortStore(saved: SortOrder? = null): LibraryPreferencesStore = mock {
+        onBlocking { getPlaylistSort("custom_1") } doReturn saved
+    }
+
+    private fun PlaylistDetailViewModel.shownIds() = uiState.value.tracks.map { it.id }
+
+    @Test
+    fun the_page_lists_and_plays_in_the_order_picked_and_saves_it() = runTest {
+        val store = sortStore()
+        val player = playerRepoMock()
+        val vm = buildVm(playerRepository = player, musicRepository = libraryWith(songs), orderDao = orderDaoMock(), libraryPreferencesStore = store)
+        backgroundScope.launch { vm.uiState.collect {} }
+        runCurrent()
+        assertEquals(SortOrder.PLAYLIST_ORDER, vm.uiState.value.sortOrder)
+        assertEquals(listOf(3L, 1L, 2L), vm.shownIds())
+
+        for ((order, ids) in mapOf(
+            SortOrder.ALPHABETICAL to listOf(1L, 2L, 3L),
+            SortOrder.MOST_PLAYED to listOf(1L, 3L, 2L),
+            SortOrder.RECENT to listOf(2L, 1L, 3L),
+            SortOrder.PLAYLIST_ORDER to listOf(3L, 1L, 2L),
+            SortOrder.ARTIST to listOf(1L, 2L, 3L),
+        )) {
+            vm.setSortOrder(order)
+            runCurrent()
+            assertEquals("$order", order, vm.uiState.value.sortOrder)
+            assertEquals("$order", ids, vm.shownIds())
+            org.mockito.kotlin.verifyBlocking(store) { setPlaylistSort("custom_1", order) }
+        }
+
+        vm.playAll()
+        runCurrent()
+        val queued = org.mockito.kotlin.argumentCaptor<List<Track>>()
+        org.mockito.kotlin.verifyBlocking(player) { setQueue(queued.capture(), eq(0), any()) }
+        assertEquals(listOf(1L, 2L, 3L), queued.firstValue.map { it.id })
+    }
+
+    @Test
+    fun the_page_opens_in_the_saved_order_never_showing_another_first() = runTest {
+        val vm = buildVm(
+            musicRepository = libraryWith(songs), orderDao = orderDaoMock(), libraryPreferencesStore = sortStore(SortOrder.RECENT),
+        )
+        val seen = mutableListOf<List<Long>>()
+        backgroundScope.launch { vm.uiState.collect { if (!it.isLoading) seen += it.tracks.map { t -> t.id } } }
+        runCurrent()
+        assertEquals(listOf(listOf(2L, 1L, 3L)), seen.distinct())
+    }
+
+    @Test
+    fun an_unreadable_sort_opens_the_page_in_the_playlists_own_order() = runTest {
+        val store = mock<LibraryPreferencesStore> { onBlocking { getPlaylistSort(any()) } doThrow IllegalStateException("corrupt") }
+        val vm = buildVm(musicRepository = libraryWith(songs), libraryPreferencesStore = store)
+        backgroundScope.launch { vm.uiState.collect {} }
+        runCurrent()
+        assertEquals(listOf(3L, 1L, 2L), vm.shownIds())
+    }
+
+    @Test
+    fun edit_order_goes_back_to_the_playlists_own_order() = runTest {
+        val store = sortStore(SortOrder.ALPHABETICAL)
+        val vm = buildVm(musicRepository = libraryWith(songs), libraryPreferencesStore = store)
+        backgroundScope.launch { vm.uiState.collect {} }
+        runCurrent()
+        assertEquals(listOf(1L, 2L, 3L), vm.shownIds())
+        vm.startEditOrder()
+        runCurrent()
+        assertEquals(true, vm.editingOrder.value)
+        assertEquals(listOf(3L, 1L, 2L), vm.shownIds())
+        org.mockito.kotlin.verifyBlocking(store) { setPlaylistSort("custom_1", SortOrder.PLAYLIST_ORDER) }
+    }
+
+    @Test
+    fun a_saved_album_keeps_its_own_order_whatever_was_saved() = runTest {
+        val album = mine.copy(sourceId = "album:qobuz:1")
+        val store = mock<LibraryPreferencesStore> { onBlocking { getPlaylistSort(any()) } doReturn SortOrder.ALPHABETICAL }
+        val vm = buildVm(musicRepository = libraryWith(songs, album), libraryPreferencesStore = store)
+        backgroundScope.launch { vm.uiState.collect {} }
+        runCurrent()
+        assertEquals(listOf(3L, 1L, 2L), vm.shownIds())
+    }
+
+    @Test
+    fun no_songs_means_the_playlist_is_empty_not_that_download_mode_hides_them() = runTest {
+        val empty = buildVm(musicRepository = libraryWith(emptyList()))
+        backgroundScope.launch { empty.uiState.collect {} }
+        val hidden = buildVm(
+            musicRepository = libraryWith(listOf(track(1L))),
+            streamingPreference = mock {
+                onBlocking { current() } doReturn false
+                on { enabled } doReturn flowOf(false)
+            },
+        )
+        backgroundScope.launch { hidden.uiState.collect {} }
+        runCurrent()
+        assertEquals(true, empty.uiState.value.noSongs)
+        assertEquals(emptyList<Long>(), hidden.shownIds())
+        assertEquals(false, hidden.uiState.value.noSongs)
+    }
+
+    @Test
+    fun a_rename_goes_to_the_library_and_a_refusal_says_so() = runTest {
+        val music = libraryWith(songs).stub {
+            onBlocking { renamePlaylist(1L, "Summer") } doReturn true
+            onBlocking { renamePlaylist(1L, "Nope") } doReturn false
+        }
+        val vm = buildVm(musicRepository = music)
+        val messages = collectMessages(vm)
+        vm.renamePlaylist("Summer")
+        runCurrent()
+        org.mockito.kotlin.verifyBlocking(music) { renamePlaylist(1L, "Summer") }
+        assertEquals(emptyList<String>(), messages)
+        vm.renamePlaylist("Nope")
+        runCurrent()
+        assertEquals(listOf("Couldn't rename this playlist. Try again."), messages)
+    }
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
 
@@ -802,6 +946,8 @@ class PlaylistDetailViewModelTest {
             on { observeGivenUpTrackIds(any()) } doReturn flowOf(emptyList())
             on { observeHasQueuedSongs(any()) } doReturn flowOf(true)
         },
+        orderDao: com.stash.core.data.db.dao.PlaylistOrderDao = mock { on { observeIsCustom(any()) } doReturn flowOf(false) },
+        libraryPreferencesStore: LibraryPreferencesStore? = null,
     ): PlaylistDetailViewModel = PlaylistDetailViewModel(
         savedStateHandle = savedStateHandle,
         musicRepository = musicRepository,
@@ -813,6 +959,7 @@ class PlaylistDetailViewModelTest {
         discoveryQueueDao = discoveryQueueDao,
         sharedMixRepository = sharedMixRepository,
         downloadQueueDao = downloadQueueDao,
-        orderDao = mock { on { observeIsCustom(any()) } doReturn flowOf(false) },
-    )
+        orderDao = orderDao,
+        libraryPreferencesStore = libraryPreferencesStore,
+    ).apply { sortDispatcher = dispatcher }
 }

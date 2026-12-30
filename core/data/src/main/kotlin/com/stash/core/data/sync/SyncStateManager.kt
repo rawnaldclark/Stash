@@ -1,9 +1,11 @@
 package com.stash.core.data.sync
 
+import android.content.Context
+import android.content.SharedPreferences
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,7 +28,7 @@ data class AuthExpiryState(
 }
 
 /**
- * Centralized, in-memory manager for the current sync phase.
+ * Centralized, in-memory manager for the current sync phase. Only [authExpiry] outlives the process.
  *
  * All sync workers and UI components observe [phase] to render progress.
  * Only sync infrastructure should call the mutation methods.
@@ -40,7 +42,12 @@ data class AuthExpiryState(
  * - Finalizing       :  5%
  */
 @Singleton
-class SyncStateManager @Inject constructor() {
+class SyncStateManager(
+    /** Where [authExpiry] is kept. Null only in tests that don't need it. */
+    private val expiryPrefs: SharedPreferences? = null,
+) {
+    @Inject constructor(@ApplicationContext context: Context) :
+        this(context.getSharedPreferences(EXPIRY_PREFS, Context.MODE_PRIVATE))
 
     private val _phase = MutableStateFlow<SyncPhase>(SyncPhase.Idle)
 
@@ -53,7 +60,15 @@ class SyncStateManager @Inject constructor() {
             _phase.value !is SyncPhase.Completed &&
             _phase.value !is SyncPhase.Error
 
-    private val _authExpiry = MutableStateFlow(AuthExpiryState(false, false))
+    /** Lazy: this object is built at app start, and the first read of the file waits for the disk. */
+    private val _authExpiry by lazy {
+        MutableStateFlow(
+            AuthExpiryState(
+                spotifyExpired = expiryPrefs?.getBoolean(KEY_SPOTIFY, false) ?: false,
+                youtubeExpired = expiryPrefs?.getBoolean(KEY_YOUTUBE, false) ?: false,
+            ),
+        )
+    }
 
     /**
      * Per-source auth expiry state. The Sync tab's AuthExpiredBanner
@@ -61,13 +76,14 @@ class SyncStateManager @Inject constructor() {
      * CTA when either Spotify or YouTube returns expired credentials.
      * Updated by PlaylistFetchWorker at the head of each sync after
      * running the AuthHealthProbe pair.
+     *
+     * Kept until the next sync's probe or a new sign-in, over a restart too: the daily sync finds a dead
+     * sign-in while nobody is looking, and with its process gone the app said nothing about it.
      */
-    val authExpiry: StateFlow<AuthExpiryState> = _authExpiry.asStateFlow()
+    val authExpiry: StateFlow<AuthExpiryState> by lazy { _authExpiry.asStateFlow() }
 
     /** Probed at sync start by PlaylistFetchWorker. */
-    fun onAuthExpiryProbed(state: AuthExpiryState) {
-        _authExpiry.value = state
-    }
+    fun onAuthExpiryProbed(state: AuthExpiryState) = setAuthExpiry { state }
 
     /**
      * A fresh sign-in (or a disconnect) of a source settles its expired flag
@@ -75,8 +91,18 @@ class SyncStateManager @Inject constructor() {
      * Sync tab kept asking to re-authenticate, and Accounts kept offering
      * Reconnect, for a session the user had just renewed, until the next sync.
      */
-    fun clearAuthExpiry(spotify: Boolean = false, youtube: Boolean = false) {
-        _authExpiry.update { it.cleared(spotify = spotify, youtube = youtube) }
+    fun clearAuthExpiry(spotify: Boolean = false, youtube: Boolean = false) =
+        setAuthExpiry { it.cleared(spotify = spotify, youtube = youtube) }
+
+    /** Synchronized: what is kept must be the last change, also when a sign-in lands during a sync's probe. */
+    @Synchronized
+    private fun setAuthExpiry(change: (AuthExpiryState) -> AuthExpiryState) {
+        val state = change(_authExpiry.value)
+        _authExpiry.value = state
+        expiryPrefs?.edit()
+            ?.putBoolean(KEY_SPOTIFY, state.spotifyExpired)
+            ?.putBoolean(KEY_YOUTUBE, state.youtubeExpired)
+            ?.apply()
     }
 
     /** Transition to [SyncPhase.WaitingForNetwork]: a "Sync now" queued until a network returns. */
@@ -158,5 +184,11 @@ class SyncStateManager @Inject constructor() {
     /** Reset back to [SyncPhase.Idle]. */
     fun reset() {
         _phase.value = SyncPhase.Idle
+    }
+
+    private companion object {
+        const val EXPIRY_PREFS = "auth_expiry"
+        const val KEY_SPOTIFY = "spotify"
+        const val KEY_YOUTUBE = "youtube"
     }
 }

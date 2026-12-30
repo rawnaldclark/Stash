@@ -168,4 +168,15 @@ class PlaylistOrderDaoTest {
         )
         assertEquals(listOf("B", "C", "A"), shown())
     }
+
+    @Test fun `when each song was added is read for the songs in the playlist now`() = runTest {
+        seed("A", "B", "C")
+        db.openHelper.writableDatabase.execSQL(
+            "UPDATE playlist_tracks SET removed_at = 1 WHERE playlist_id = $playlist AND track_id = ${ids.getValue("B")}",
+        )
+        assertEquals(
+            setOf(PlaylistSongAdded(ids.getValue("A"), addedAt = 0, position = 0), PlaylistSongAdded(ids.getValue("C"), addedAt = 2_000, position = 2)),
+            order.observeWhenAdded(playlist).first().toSet(),
+        )
+    }
 }

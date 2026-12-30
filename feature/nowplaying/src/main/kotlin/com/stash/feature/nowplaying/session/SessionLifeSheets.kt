@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -26,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.stash.core.model.listen.SongStats
 import com.stash.feature.nowplaying.R
+import com.stash.feature.nowplaying.listen.eventText
 
 /*
  * The room's life, drawn: a feed line's words and a song's crowd line. The React tray that used to live here is
@@ -63,7 +65,7 @@ internal fun feedWords(line: FeedLine): FeedWords? {
         }
         is FeedLine.Reacted -> faceText(line.face)?.let { face ->
             val who = line.name ?: someone
-            val named = faceName(line.face).drop(1)
+            val named = faceSpoken(line.face)
             if (line.count > 1) {
                 FeedWords(
                     text = stringResource(R.string.life_reacted_many, who, face, line.count),
@@ -76,6 +78,7 @@ internal fun feedWords(line: FeedLine): FeedWords? {
         }
         is FeedLine.Favourite -> FeedWords(stringResource(R.string.life_favourite_line, line.title), null)
         is FeedLine.Back -> (line.name ?: someone).let { who -> FeedWords(stringResource(R.string.life_back, who), who) }
+        is FeedLine.Did -> FeedWords(eventText(line.event, line.event.memberId.takeIf { line.mine }, LocalContext.current.resources), line.event.name ?: someone)
         FeedLine.LastSong -> FeedWords(stringResource(R.string.life_last_song), null)
         is FeedLine.OffDecks -> (line.name ?: someone).let { who -> FeedWords(stringResource(R.string.decks_feed_off, who), who) }
     }

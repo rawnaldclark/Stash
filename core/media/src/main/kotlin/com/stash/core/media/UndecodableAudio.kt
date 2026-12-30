@@ -73,6 +73,26 @@ internal object UnplayableMessages {
     }
 
     /**
+     * A song skipped because only YouTube could have it, and YouTube refuses this phone's searches just now. Android shows
+     * two lines of a toast (about 37 letters each on a Pixel 5) and cuts off the rest: the reason fills one, the song the other.
+     */
+    fun searchRefused(title: String?): String {
+        val song = title?.trim()?.takeIf { it.isNotEmpty() }?.let { "“${shortTitle(it)}”" } ?: "a song"
+        return "YouTube isn't answering searches. Skipped $song."
+    }
+
+    private fun shortTitle(title: String): String {
+        if (title.length <= TITLE_MOST) return title
+        val cut = title.take(TITLE_MOST - 1)
+        return (if (cut.last().isHighSurrogate()) cut.dropLast(1) else cut).trimEnd() + "…"
+    }
+
+    private const val TITLE_MOST = 24
+
+    /** Playback stopped for that reason: several songs in a row, or the last one of the queue. Two lines, as above. */
+    const val SEARCH_REFUSED_STOPPED = "YouTube isn't answering searches. Try again in a few minutes."
+
+    /**
      * Playback paused after [run] songs in a row couldn't play: the whole queue ([queueSize]), or a
      * run long enough that skipping on would only race through the queue. [codec] names the last
      * one's format when the phone can't decode that format at all.
