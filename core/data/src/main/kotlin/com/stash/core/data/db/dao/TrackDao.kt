@@ -1584,6 +1584,12 @@ interface TrackDao {
     )
     suspend fun setFileSize(trackId: Long, sizeBytes: Long)
 
+    /** [setFileSize] for many songs at once (id to size), so what shows the library hears of it once. */
+    @Transaction
+    suspend fun setFileSizes(sizes: Map<Long, Long>) {
+        for ((trackId, sizeBytes) in sizes) setFileSize(trackId, sizeBytes)
+    }
+
     /**
      * Returns up to [limit] downloaded lossless tracks after row [afterId], in
      * row order, whose `bits_per_sample` or `sample_rate_hz` is still NULL.
@@ -2607,6 +2613,18 @@ interface TrackDao {
         """
     )
     suspend fun getSizeOutside(treeDocuments: String?, folderDocuments: String?): DownloadsSize
+
+    /** The songs [getSizeOutside] counts whose size was never saved: they add nothing to it until it is ([setFileSizes]). */
+    @Query(
+        """
+        SELECT id, file_path AS filePath FROM tracks
+        WHERE is_downloaded = 1 AND file_path IS NOT NULL AND file_path != '' AND file_size_bytes <= 0
+          AND INSTR(file_path, '/files/music/') = 0
+          AND (:treeDocuments IS NULL OR INSTR(file_path, :treeDocuments) != 1)
+          AND (:folderDocuments IS NULL OR INSTR(file_path, :folderDocuments) = 0)
+        """
+    )
+    suspend fun getUnsizedOutside(treeDocuments: String?, folderDocuments: String?): List<TrackBackfillRow>
 
     /** Sum of all downloaded track file sizes in bytes (reactive). */
     @Query("SELECT COALESCE(SUM(file_size_bytes), 0) FROM tracks WHERE is_downloaded = 1")

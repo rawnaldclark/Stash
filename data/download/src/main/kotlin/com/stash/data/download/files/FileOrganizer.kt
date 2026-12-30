@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.data.files.LocalFileOps
 import com.stash.core.data.library.SongEdits
 import com.stash.core.data.prefs.LibraryLayout
 import com.stash.core.data.prefs.StoragePreference
@@ -18,6 +19,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -50,6 +52,7 @@ class FileOrganizer @Inject constructor(
     private val storagePreference: StoragePreference,
     private val trackDao: TrackDao,
     private val songEdits: SongEdits? = null,
+    private val localFileOps: LocalFileOps = LocalFileOps(context),
 ) {
     /** Root directory for all internally-stored downloaded music files. */
     private val musicDir: File get() = File(context.filesDir, "music").also { it.mkdirs() }
@@ -452,10 +455,10 @@ class FileOrganizer @Inject constructor(
         val externalUri = storagePreference.externalTreeUri.first()
         val internal = walkInternalDir()
         val folder = externalUri?.let(::walkSafTree)
-        val elsewhere = trackDao.getSizeOutside(
-            treeDocuments = externalUri?.let { "$it/document/" },
-            folderDocuments = externalUri?.let { documentsUnder(rootDocumentId(it)) },
-        )
+        val treeDocuments = externalUri?.let { "$it/document/" }
+        val folderDocuments = externalUri?.let { documentsUnder(rootDocumentId(it)) }
+        sizeSongsElsewhere(treeDocuments, folderDocuments)
+        val elsewhere = trackDao.getSizeOutside(treeDocuments, folderDocuments)
         return LibrarySizeBreakdown(
             totalBytes = internal.totalBytes + (folder?.totalBytes ?: 0) + elsewhere.totalBytes,
             losslessBytes = internal.losslessBytes + (folder?.losslessBytes ?: 0) + elsewhere.losslessBytes,
@@ -463,6 +466,24 @@ class FileOrganizer @Inject constructor(
             inStashBytes = internal.totalBytes,
         )
     }
+
+    /**
+     * Saves the size of the songs elsewhere that have none: a sync's downloads into a picked folder were saved with 0 up to
+     * 0.9.130, so they vanished from "Storage used" once another place was picked. Stash keeps its leave to read a folder
+     * it was given, so the file still says it. One that doesn't (a card that's out, a file that's gone) is asked again
+     * after the next start, not at every walk.
+     */
+    private suspend fun sizeSongsElsewhere(treeDocuments: String?, folderDocuments: String?) {
+        val unsized = trackDao.getUnsizedOutside(treeDocuments, folderDocuments).filterNot { it.id in unsizable }
+        if (unsized.isEmpty()) return
+        val sizes = unsized.associate { it.id to localFileOps.sizeBytes(it.filePath) }
+        unsizable += sizes.filterValues { it <= 0 }.keys
+        val known = sizes.filterValues { it > 0 }
+        if (known.isNotEmpty()) trackDao.setFileSizes(known)
+    }
+
+    /** The songs whose file didn't say its size ([sizeSongsElsewhere]). */
+    private val unsizable: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
     private fun walkInternalDir(): LibrarySizeBreakdown {
         var total = 0L
