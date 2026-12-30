@@ -60,10 +60,17 @@ class NowPlayingActionTest {
 
     @Test fun `every action saved before View Artist existed still reads back`() {
         val before = listOf(
-            "CAST", "RADIO", "LYRICS", "QUEUE", "LISTEN_TOGETHER", "GO_LIVE", "SAVE_TO_PLAYLIST", "SHARE",
+            "CAST", "RADIO", "LYRICS", "QUEUE", "LISTEN_TOGETHER", "SAVE_TO_PLAYLIST", "SHARE",
             "POST_TO_COMMUNITY", "VIEW_ALBUM", "PLAYBACK_SPEED", "STREAM_QUALITY", "DOWNLOAD", "FLAG_WRONG_MATCH",
         )
         before.forEach { name -> assertEquals(name, NowPlayingAction.parsePins(setOf(name)).single().name) }
+    }
+
+    // ── Start a session (Listen together and Go live, until 2026-12-26) ──────────────────────
+
+    @Test fun `a saved Go live pin is the session pin now, once even with Listen together beside it`() {
+        assertEquals(setOf(NowPlayingAction.LISTEN_TOGETHER, NowPlayingAction.SHARE), NowPlayingAction.parsePins(setOf("GO_LIVE", "SHARE")))
+        assertEquals(setOf(NowPlayingAction.LISTEN_TOGETHER), NowPlayingAction.parsePins(setOf("GO_LIVE", "LISTEN_TOGETHER")))
     }
 
     @Test fun `Cast pins like any action and counts toward the cap`() {

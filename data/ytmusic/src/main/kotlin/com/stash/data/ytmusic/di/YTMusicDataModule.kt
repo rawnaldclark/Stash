@@ -6,6 +6,7 @@ import com.stash.data.ytmusic.InnerTubeClient
 import com.stash.data.ytmusic.potoken.BotGuardPoTokenMinter
 import com.stash.data.ytmusic.potoken.PoTokenMinter
 import com.stash.data.ytmusic.YTMusicApiClient
+import com.stash.data.ytmusic.YouTubeSearchGate
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -30,7 +31,8 @@ object YTMusicDataModule {
         tokenManager: TokenManager,
         cookieHelper: YouTubeCookieHelper,
         poTokenMinter: PoTokenMinter,
-    ): InnerTubeClient = InnerTubeClient(okHttpClient, tokenManager, cookieHelper, poTokenMinter)
+        searchGate: YouTubeSearchGate,
+    ): InnerTubeClient = InnerTubeClient(okHttpClient, tokenManager, cookieHelper, poTokenMinter, searchGate)
 
     /** BotGuard in a headless WebView; every failure is a null token, never an error. */
     @Provides

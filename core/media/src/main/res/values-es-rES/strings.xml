@@ -23,7 +23,7 @@
     </plurals>
     <string name="lt_queue_full">La cola de la sesión está llena</string>
     <string name="lt_stopped_cant_play_more">Sesión en pausa: no puedes reproducir %1$s. Toca Reproducir para probar con la siguiente canción.</string>
-    <string name="session_end_private_first">Termina primero «Escuchar juntos»</string>
+    <string name="session_end_private_first">Termina primero tu sesión privada</string>
     <string name="session_request_passed_unnamed">El anfitrión pasó por alto %1$s</string>
     <string name="session_ended_named">La sesión de %1$s ha terminado</string>
     <string name="session_ended">La sesión ha terminado</string>

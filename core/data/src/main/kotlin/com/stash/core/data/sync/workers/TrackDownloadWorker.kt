@@ -32,6 +32,7 @@ import com.stash.core.data.db.dao.DownloadQueueDao
 import com.stash.core.data.db.dao.SyncHistoryDao
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.DownloadQueueEntity
+import com.stash.core.data.library.FirstNames
 import com.stash.core.data.library.LibraryReconciliationUseCase
 import com.stash.core.data.mapper.toDomain
 import com.stash.core.data.sync.ClaimedQueueRow
@@ -331,6 +332,11 @@ class TrackDownloadWorker @AssistedInject constructor(
                         "filesMissing=${result.filesMissing} requeued=${result.unqueuedRequeued} " +
                         "adopted=${result.filesAdopted}",
                 )
+                // A recognised file came with no sample rate or bit depth: read them from the file.
+                if (result.filesAdopted > 0) {
+                    runCatching { QualityInfoBackfillWorker.enqueue(applicationContext) }
+                        .onFailure { Log.w(TAG, "Could not ask for the quality sweep", it) }
+                }
             } else {
                 // v0.9.30: Download Mode = Online (streaming index only). Pre-toggle
                 // PENDING rows must NOT drain here — falling through to the collect
@@ -850,8 +856,8 @@ class TrackDownloadWorker @AssistedInject constructor(
                             // sees it. If it's blocked, drop the queue entry
                             // and skip — never download a blocked identity.
                             if (blocklistGuard.isBlocked(
-                                    artist = trackEntity.artist,
-                                    title = trackEntity.title,
+                                    artist = FirstNames.artistOf(trackEntity),
+                                    title = FirstNames.titleOf(trackEntity),
                                     spotifyUri = trackEntity.spotifyUri,
                                     youtubeId = trackEntity.youtubeId,
                                 )) {

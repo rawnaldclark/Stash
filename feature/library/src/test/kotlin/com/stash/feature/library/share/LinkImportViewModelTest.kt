@@ -26,9 +26,15 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /** Issue #61: a playlist file picked from Library's "+" opens the link's preview and is added as a link's playlist is. */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class LinkImportViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private val importer = mockk<LinkImporter>()
@@ -49,7 +55,7 @@ class LinkImportViewModelTest {
     @After fun tearDown() { Dispatchers.resetMain() }
 
     private fun vm(route: Map<String, String> = mapOf("file" to document)) =
-        LinkImportViewModel(SavedStateHandle(route), importer, files)
+        LinkImportViewModel(SavedStateHandle(route), importer, files, RuntimeEnvironment.getApplication())
 
     @Test fun `a playlist file opens its preview, with the playlist an earlier import of it made`() = runTest(dispatcher) {
         coEvery { files.load(document) } returns PlaylistFileLoad.Ok(preview)

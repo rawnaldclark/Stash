@@ -148,7 +148,7 @@ class FailedMatchesViewModel @Inject constructor(
     private val trackIdentityEvents: TrackIdentityEvents,
     private val albumMatchExecutor: AlbumMatchExecutor,
     private val ytMusicApi: YTMusicApiClient,
-    @param:ApplicationContext private val context: Context? = null,
+    @param:ApplicationContext private val context: Context,
     /** Keeps an approved download's cover as the song's cover on the phone. */
     private val downloadedArt: com.stash.data.download.files.DownloadedArtRecorder? = null,
 ) : ViewModel() {
@@ -165,9 +165,6 @@ class FailedMatchesViewModel @Inject constructor(
         /** Max concurrent speculative InnerTube-only preview extractions. */
         private const val PRE_EXTRACT_CONCURRENCY = 2
 
-        private const val PREVIEW_FAILURE_MESSAGE =
-            "Couldn't load that preview. Try again, or approve to hear the full track."
-
         /**
          * How many results "find it yourself" asks all of YouTube for, listed
          * after YouTube Music's own. yt-dlp answers a whole results page in one
@@ -181,9 +178,6 @@ class FailedMatchesViewModel @Inject constructor(
          * bounds a song that never arrives, which then opens nothing.
          */
         internal const val FOCUS_WAIT_MS = 5_000L
-
-        /** Said when [openFinderFor]'s song never reached the lists. */
-        internal const val FOCUS_NOT_FOUND_MESSAGE = "Couldn't find that song in Failed matches"
 
         private val BRACKETED = Regex("""[\(\[][^)\]]*[\)\]]""")
         private val NOT_A_WORD = Regex("""[^\p{L}\p{N}]+""")
@@ -464,22 +458,14 @@ class FailedMatchesViewModel @Inject constructor(
             // indistinguishable from a button that did nothing. Always report
             // the outcome so the user knows the pass actually ran.
             val found = _resyncCandidates.value.size
-            val msg = if (context != null) {
-                if (found == 0) {
-                    context.getString(R.string.sync_failed_matches_msg_no_new_matches)
-                } else {
-                    context.resources.getQuantityString(
-                        R.plurals.sync_failed_matches_msg_found_replacements,
-                        found,
-                        found,
-                    )
-                }
+            val msg = if (found == 0) {
+                context.getString(R.string.sync_failed_matches_msg_no_new_matches)
             } else {
-                when (found) {
-                    0 -> "No new matches found."
-                    1 -> "Found 1 replacement."
-                    else -> "Found $found replacements."
-                }
+                context.resources.getQuantityString(
+                    R.plurals.sync_failed_matches_msg_found_replacements,
+                    found,
+                    found,
+                )
             }
             _userMessages.trySend(msg)
 
@@ -660,10 +646,7 @@ class FailedMatchesViewModel @Inject constructor(
             // without the YouTube video-id shape goes no further.
             val url = YouTubeVideoId.watchUrl(candidate.videoId) ?: run {
                 Log.w(TAG, "approve: candidate for trackId=$trackId isn't a YouTube video id")
-                _userMessages.trySend(
-                    context?.getString(R.string.sync_failed_matches_msg_invalid_video)
-                        ?: "Can't approve — this match isn't a valid YouTube video."
-                )
+                _userMessages.trySend(context.getString(R.string.sync_failed_matches_msg_invalid_video))
                 return@launch
             }
 
@@ -671,23 +654,19 @@ class FailedMatchesViewModel @Inject constructor(
             // for a track the user already blocked would re-mark it
             // downloaded and resurrect the file.
             if (blocklistGuard.isBlockedByTrackId(trackId)) {
-                _userMessages.trySend(
-                    context?.getString(R.string.sync_failed_matches_msg_blocked)
-                        ?: "Can't approve — this track is on your blocklist."
-                )
+                _userMessages.trySend(context.getString(R.string.sync_failed_matches_msg_blocked))
                 return@launch
             }
 
             val existing = trackDao.findByYoutubeId(candidate.videoId)
             if (existing != null && existing.id != trackId) {
                 _userMessages.trySend(
-                    context?.getString(
+                    context.getString(
                         R.string.sync_failed_matches_msg_already_linked,
                         candidate.title,
                         existing.artist,
                         existing.title,
-                    ) ?: ("Can't approve \u2014 '${candidate.title}' is already linked to " +
-                        "${existing.artist} \u2014 ${existing.title}. Try Dismiss instead.")
+                    ),
                 )
                 return@launch
             }
@@ -708,10 +687,7 @@ class FailedMatchesViewModel @Inject constructor(
                 _resyncCandidates.update { it - trackId }
             } catch (e: Exception) {
                 Log.e(TAG, "Approve failed for trackId=$trackId", e)
-                _userMessages.trySend(
-                    context?.getString(R.string.sync_failed_matches_msg_approve_error)
-                        ?: "Couldn't approve this match. Please try again."
-                )
+                _userMessages.trySend(context.getString(R.string.sync_failed_matches_msg_approve_error))
                 return@launch
             }
 
@@ -748,13 +724,12 @@ class FailedMatchesViewModel @Inject constructor(
                             Log.w(TAG, "Couldn't put ${candidate.title} back in Failed Matches", e)
                         }
                         _userMessages.trySend(
-                            context?.getString(R.string.sync_failed_matches_msg_download_error, candidate.title)
-                                ?: "Couldn't download '${candidate.title}'. It's back in the list to try again."
+                            context.getString(R.string.sync_failed_matches_msg_download_error, candidate.title),
                         )
                     }
                 } finally {
                     val after = approvedDownloadsState.updateAndGet { it.finished(downloaded) }
-                    approvedDownloadsFinishedMessage(after, context)?.let { _userMessages.trySend(it) }
+                    approvedDownloadsFinishedMessage(after, context.resources)?.let { _userMessages.trySend(it) }
                 }
             }
         }
@@ -851,10 +826,7 @@ class FailedMatchesViewModel @Inject constructor(
                 // Defense in depth: candidates normally pass the resync exclusion
                 // above, but stale UI state or an external caller must not self-swap.
                 if (candidate.videoId == row.currentYoutubeId) {
-                    _userMessages.trySend(
-                        context?.getString(R.string.sync_flagged_msg_choose_different)
-                            ?: "Choose a different replacement for this track."
-                    )
+                    _userMessages.trySend(context.getString(R.string.sync_flagged_msg_choose_different))
                     return@launch
                 }
 
@@ -901,19 +873,27 @@ class FailedMatchesViewModel @Inject constructor(
         // swap per track, so any pending entry for the track is done either way.
         val candidate = _pendingSwaps.value[outcome.trackId]?.takeIf { it.videoId == outcome.newVideoId }
         _pendingSwaps.update { it - outcome.trackId }
-        val song = outcome.title.ifBlank { null }?.let { " for '$it'" } ?: ""
+        val title = outcome.title.ifBlank { null }
         val message = when (outcome) {
             is SwapOutcome.Swapped -> {
                 _resyncCandidates.update { it - outcome.trackId }
-                "Swapped — '${outcome.title}' now plays the version you picked."
+                context.getString(R.string.sync_flagged_msg_swapped, outcome.title)
             }
             is SwapOutcome.DownloadFailed -> {
                 keepCandidate(outcome.trackId, candidate)
-                "Couldn't download the replacement$song — try again."
+                if (title != null) {
+                    context.getString(R.string.sync_flagged_msg_download_failed_song, title)
+                } else {
+                    context.getString(R.string.sync_flagged_msg_download_failed)
+                }
             }
             is SwapOutcome.SaveFailed -> {
                 keepCandidate(outcome.trackId, candidate)
-                "Couldn't save the replacement$song — check your storage, then try again."
+                if (title != null) {
+                    context.getString(R.string.sync_flagged_msg_save_failed_song, title)
+                } else {
+                    context.getString(R.string.sync_flagged_msg_save_failed)
+                }
             }
             is SwapOutcome.AlreadyLinked -> {
                 _resyncCandidates.update { it - outcome.trackId }
@@ -926,8 +906,7 @@ class FailedMatchesViewModel @Inject constructor(
             }
             is SwapOutcome.Blocked -> {
                 _resyncCandidates.update { it - outcome.trackId }
-                context?.getString(R.string.sync_flagged_msg_blocked)
-                    ?: "Can't swap — this song is on your blocklist."
+                context.getString(R.string.sync_flagged_msg_blocked)
             }
         }
         _userMessages.trySend(message)
@@ -961,8 +940,7 @@ class FailedMatchesViewModel @Inject constructor(
         } else {
             "$ownerArtist — $ownerTitle ($ownerAlbum)"
         }
-        return context?.getString(R.string.sync_flagged_msg_already_linked, candidateTitle, owner)
-            ?: "Can't swap — '$candidateTitle' is already linked to $owner."
+        return context.getString(R.string.sync_flagged_msg_already_linked, candidateTitle, owner)
     }
 
     /**
@@ -1038,10 +1016,7 @@ class FailedMatchesViewModel @Inject constructor(
             } ?: run {
                 Log.w(TAG, "find it yourself: trackId=$trackId never reached Failed Matches; nothing opened")
                 // Said, not just logged: the listener came here for this song.
-                _userMessages.trySend(
-                    context?.getString(R.string.sync_failed_matches_msg_focus_not_found)
-                        ?: FOCUS_NOT_FOUND_MESSAGE
-                )
+                _userMessages.trySend(context.getString(R.string.sync_failed_matches_msg_focus_not_found))
                 return@launch
             }
             if (_manualSearch.value != null) return@launch
@@ -1392,10 +1367,7 @@ class FailedMatchesViewModel @Inject constructor(
         activePreviewAttemptId = null
         if (_previewLoading.value == videoId) _previewLoading.value = null
         previewPlayer.stopIfCurrent(ownedAttemptId)
-        _userMessages.trySend(
-            context?.getString(R.string.sync_failed_matches_msg_preview_failed)
-                ?: PREVIEW_FAILURE_MESSAGE
-        )
+        _userMessages.trySend(context.getString(R.string.sync_failed_matches_msg_preview_failed))
     }
 
     private fun isIoError(error: PlaybackException): Boolean =

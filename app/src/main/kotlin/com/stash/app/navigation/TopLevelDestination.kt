@@ -74,7 +74,8 @@ enum class TopLevelDestination(val selectedIcon: ImageVector, val unselectedIcon
 @Serializable data class LinkImportRoute(val link: String)
 /** Library "+" › Import a playlist file: the picked document's content address, read into the same preview a link opens. */
 @Serializable data class PlaylistFileRoute(val file: String)
-@Serializable data class ListenJoinRoute(val code: String)
+/** [typed]: someone typed the code, so one that opens nothing may be a slip; a link's is a session that ended. */
+@Serializable data class ListenJoinRoute(val code: String, val typed: Boolean = false)
 /**
  * Settings › Library & Storage › Your Stash, the link's page (it was "Link Stash on the web"; owner decision D21); [link] is a
  * pairing link opened from outside (spec 2026-10-10 link-sync §2.2).

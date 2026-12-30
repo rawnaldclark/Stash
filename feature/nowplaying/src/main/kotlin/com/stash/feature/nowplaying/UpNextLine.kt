@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,9 +30,9 @@ import com.stash.feature.nowplaying.ui.npInk
 
 /**
  * "Up next · Title — Artist" under Now Playing's transport, one line, quiet ink. A tap opens the
- * queue sheet, or the Session sheet in a Listen Together room (its Up next lives there). Empty,
- * but still holding its height, when nothing is coming ([peek] null); see [upNextPeek] and
- * [roomUpNextPeek] for what counts as next under shuffle, repeat, radio and a room.
+ * queue sheet. Empty, but still holding its height, when nothing is coming ([peek] null); see
+ * [upNextPeek] for what counts as next under shuffle, repeat and radio. Not in a session, whose Up
+ * next is in its room.
  *
  * Centred whatever the title's alignment, as the View lyrics bar is: it belongs to the controls
  * above it, not to the title block.
@@ -40,7 +42,6 @@ import com.stash.feature.nowplaying.ui.npInk
 @Composable
 internal fun UpNextLine(
     peek: UpNextPeek?,
-    inRoom: Boolean,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -53,7 +54,8 @@ internal fun UpNextLine(
         Box(modifier = modifier.fillMaxWidth().height(height))
         return
     }
-    val description = upNextDescription(peek, inRoom)
+    val resources = LocalResources.current
+    val description = upNextDescription(peek, resources)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -66,9 +68,9 @@ internal fun UpNextLine(
     ) {
         Text(
             text = buildAnnotatedString {
-                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("Up next") }
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(stringResource(R.string.np_up_next_prefix)) }
                 append(" · ")
-                append(upNextDetail(peek))
+                append(upNextDetail(peek, resources))
             },
             style = MaterialTheme.typography.labelMedium,
             color = npInk().copy(alpha = 0.6f),

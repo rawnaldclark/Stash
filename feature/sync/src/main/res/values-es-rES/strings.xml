@@ -53,7 +53,7 @@
     <string name="sync_arrival_stream_title">Transmitir todo</string>
     <string name="sync_downloads_msg_history_cleared">Historial borrado</string>
     <string name="sync_flagged_swapping">Cambiando…</string>
-    <string name="sync_schedule_prefix">"Sincronizar "</string>
+    <string name="sync_schedule_summary">Sincronizar %1$s a las %2$s en %3$s</string>
     <plurals name="sync_failed_downloads_retry_tracks">
         <item quantity="one">Reintentar %d pista</item>
         <item quantity="many">Reintentar %d pistas</item>
@@ -178,7 +178,6 @@
     <string name="sync_auth_expired_youtube_body">Vuelve a iniciar sesión para incluir tu biblioteca de YouTube en la sincronización.</string>
     <string name="sync_auth_expired_youtube_btn">Volver a iniciar sesión en YouTube</string>
     <string name="sync_schedule_not_scheduled">Sin programar: elige al menos un día</string>
-    <string name="sync_schedule_at_time">" a las "</string>
     <string name="sync_hero_download_off">Desactivado: las playlists activadas se reproducen en línea</string>
     <string name="sync_hero_btn_stream">Actualizar el índice de streaming</string>
     <string name="sync_downloads_waiting_reset">En espera del reinicio diario</string>
@@ -386,7 +385,6 @@
     <string name="sync_failed_matches_msg_focus_not_found">No se encontró esa canción en Coincidencias fallidas</string>
     <string name="sync_failed_matches_msg_preview_failed">No se pudo cargar esa vista previa. Inténtalo de nuevo o aprueba para escuchar la pista completa.</string>
     <string name="sync_auth_expired_both_body">Spotify y YouTube necesitan volver a iniciar sesión para reanudar la sincronización.</string>
-    <string name="sync_schedule_on_network">" en "</string>
     <string name="sync_schedule_wifi_only">Solo Wi-Fi</string>
     <string name="sync_schedule_any_network">cualquier red</string>
     <string name="sync_schedule_tap_hint">Toca cualquier opción para cambiarla</string>

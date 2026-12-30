@@ -3,7 +3,7 @@ package com.stash.core.data.link
 import java.net.URI
 import java.net.URLDecoder
 
-/** A Spotify or YouTube link a listener pasted or shared, as far as the link alone says what it is. */
+/** A Spotify, YouTube, Deezer or other music link a listener pasted or shared, as far as the link alone says what it is. */
 sealed interface MusicLink {
     data class SoundCloud(val url: String) : MusicLink
     data class SpotifyPlaylist(val id: String) : MusicLink
@@ -33,11 +33,19 @@ sealed interface MusicLink {
 
     /** A ListenBrainz playlist (`listenbrainz.org/playlist/<mbid>`): Weekly Jams, Weekly Exploration, or anyone's (issue #1113). */
     data class ListenBrainzPlaylist(val mbid: String) : MusicLink
+
+    /** A public Deezer playlist (`deezer.com/playlist/<id>`), album or song. */
+    data class DeezerPlaylist(val id: String) : MusicLink
+    data class DeezerAlbum(val id: String) : MusicLink
+    data class DeezerTrack(val id: String) : MusicLink
+
+    /** A `link.deezer.com` short link, what Deezer's app shares: what it is shows once it is followed. */
+    data class DeezerShort(val url: String) : MusicLink
 }
 
 /**
  * Finds a music link in pasted or shared text ("Check this out https://open.spotify.com/playlist/…?si=…"): the first URL in it
- * that is a Spotify playlist, album or track, a YouTube (Music) playlist, album or song, or a ListenBrainz playlist. Pure, so it can be tested off-device.
+ * that is a Spotify playlist, album or track, a YouTube (Music) or Deezer playlist, album or song, or a ListenBrainz playlist. Pure, so it can be tested off-device.
  */
 object MusicLinks {
 
@@ -75,6 +83,8 @@ object MusicLinks {
             "youtube.com", "music.youtube.com" -> youtube(segments, query)
             "youtu.be" -> segments.firstOrNull()?.takeIf { VIDEO_ID.matches(it) }?.let { MusicLink.YouTubeSong(it, importableList(query["list"])) }
             "listenbrainz.org", "beta.listenbrainz.org" -> listenBrainz(uri, segments)
+            "deezer.com" -> deezer(segments)
+            "link.deezer.com" -> if (segments.isNotEmpty()) MusicLink.DeezerShort("https://$host${uri.rawPath}") else null
             else -> null
         }
     }
@@ -112,6 +122,18 @@ object MusicLinks {
         if (uri.scheme?.lowercase() != "https" || uri.userInfo != null || uri.port != -1) return null
         if (segments.size != 2 || segments[0] != "playlist") return null
         return segments[1].takeIf { MBID.matches(it) }?.let { MusicLink.ListenBrainzPlaylist(it.lowercase()) }
+    }
+
+    /** `deezer.com/us/playlist/<id>`: a language or country may sit in front of the kind. */
+    private fun deezer(segments: List<String>): MusicLink? {
+        val s = if (segments.firstOrNull()?.let { LOCALE.matches(it) } == true) segments.drop(1) else segments
+        val id = s.getOrNull(1)?.takeIf { DEEZER_ID.matches(it) } ?: return null
+        return when (s[0]) {
+            "playlist" -> MusicLink.DeezerPlaylist(id)
+            "album" -> MusicLink.DeezerAlbum(id)
+            "track" -> MusicLink.DeezerTrack(id)
+            else -> null
+        }
     }
 
     private fun spotify(kind: String, id: String): MusicLink? {
@@ -155,6 +177,7 @@ object MusicLinks {
     private val LOCALE = Regex("""[A-Za-z]{2}(-[A-Za-z]{2})?""")
     private val DIGITS = Regex("""[0-9]+""")
     private val TIDAL_ID = Regex("""[1-9][0-9]{0,9}""")
+    private val DEEZER_ID = Regex("""[1-9][0-9]{0,18}""")
     private const val MAX_TEXT = 4_000
     private val URL = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
     private val SPOTIFY_URI = Regex("""spotify:(playlist|album|track):([A-Za-z0-9]{22})""")

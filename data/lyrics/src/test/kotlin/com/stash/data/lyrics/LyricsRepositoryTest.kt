@@ -4,6 +4,8 @@ import com.stash.core.common.Clock
 import com.stash.core.data.db.dao.LyricsDao
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.LyricsEntity
+import com.stash.core.data.library.SongEdit
+import com.stash.core.data.library.SongEdits
 import com.stash.core.data.prefs.LyricsPreference
 import com.stash.core.data.prefs.LyricsSourcePreference
 import com.stash.data.lyrics.sidecar.LyricsSidecarWriter
@@ -76,6 +78,33 @@ class LyricsRepositoryTest {
         val capture = slot<LyricsEntity>()
         coVerify { lyricsDao.upsert(capture(capture)) }
         assertEquals(-1_500L, capture.captured.syncOffsetMs)
+    }
+
+    @Test fun `a renamed song's lyrics are looked up by its first names, then by the listener's`() = runTest {
+        val asked = mutableListOf<LyricsQuery>()
+        var known = "Paper Lanterns"
+        val source = object : LyricsSource {
+            override val id = "lrclib"
+            override val displayName = "lrclib"
+            override suspend fun resolve(query: LyricsQuery): LyricsResult? {
+                asked += query
+                return if (query.title == known) LyricsResult("lrclib", "words", null, false, null, "42") else null
+            }
+        }
+        val edits = mockk<SongEdits> { coEvery { of(1L) } returns SongEdit("Paper Lanterns", "Mira Okafor", "", "") }
+        fun repo() = LyricsRepository(
+            listOf(source), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), clock, appleEnabledPreference(), edits,
+        )
+        val renamed = query(1L).copy(title = "Lanterns", artist = "Mira", album = "Mine")
+
+        assertEquals("words", repo().resolveTransient(renamed)?.plainText)
+        assertEquals(listOf(renamed.copy(title = "Paper Lanterns", artist = "Mira Okafor", album = null)), asked)
+
+        // The title it came with has no lyrics, the corrected one has.
+        asked.clear()
+        known = "Lanterns"
+        assertEquals("words", repo().resolveTransient(renamed)?.plainText)
+        assertEquals(listOf("Paper Lanterns", "Lanterns"), asked.map { it.title })
     }
 
     @Test fun `instrumental path - writes row, stamps, does NOT invoke sidecar`() = runTest {

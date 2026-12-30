@@ -11,6 +11,7 @@ import com.stash.core.data.db.entity.ScanFolderEntity
 import com.stash.core.media.PlayerRepository
 import com.stash.core.model.PlaybackSource
 import com.stash.core.model.Track
+import com.stash.feature.library.R
 import com.stash.feature.library.SortOrder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -38,7 +40,17 @@ class AllSongsViewModel @Inject constructor(
     private val scanner: AllSongsScanner,
     private val player: PlayerRepository,
     private val covers: ScannedCoverStore,
+    /** "Play my own files first" (null in tests that don't need it). */
+    private val ownFiles: com.stash.core.data.prefs.OwnFilesPreference? = null,
 ) : ViewModel() {
+
+    /** Playlists play these files in place of a stream or a download. The same switch as in Settings › Audio & Quality. */
+    val playOwnFilesFirst: StateFlow<Boolean> = (ownFiles?.playFirst ?: flowOf(false))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun setPlayOwnFilesFirst(on: Boolean) {
+        viewModelScope.launch { ownFiles?.setPlayFirst(on) }
+    }
 
     val folders: StateFlow<List<ScanFolderEntity>> = dao.observeFolders()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -99,20 +111,24 @@ class AllSongsViewModel @Inject constructor(
     fun addFolder(uri: Uri) {
         viewModelScope.launch {
             if (!takeGrant(uri)) {
-                _status.value = "Couldn't get access to that folder"
+                _status.value = context.getString(R.string.allsongs_msg_no_access)
                 return@launch
             }
             // Picked again (typically after access was lost: the SD card was out, or Android dropped
             // the grant). The grant just taken is fresh, so scan it now instead of refusing it.
             if (dao.getFolderByTreeUri(uri.toString()) != null) {
-                _status.value = "Already added. Scanning it again."
+                _status.value = context.getString(R.string.allsongs_msg_already_added_rescan)
                 scanAll()
                 return@launch
             }
             val folders = dao.getFolders()
             scanner.conflictFor(uri, folders)?.let { conflict ->
                 releaseGrant(uri, folders)
-                _status.value = conflict.message
+                _status.value = when (conflict) {
+                    FolderConflict.DownloadFolder -> context.getString(R.string.allsongs_conflict_download_folder)
+                    is FolderConflict.InsideAdded -> context.getString(R.string.allsongs_conflict_inside_added, conflict.name)
+                    is FolderConflict.ContainsAdded -> context.getString(R.string.allsongs_conflict_contains_added, conflict.name)
+                }
                 return@launch
             }
             val id = dao.insertFolder(
@@ -123,7 +139,7 @@ class AllSongsViewModel @Inject constructor(
                 ),
             )
             if (id == -1L) {
-                _status.value = "That folder is already added"
+                _status.value = context.getString(R.string.allsongs_msg_already_added)
                 return@launch
             }
             scanAll()
@@ -204,14 +220,14 @@ class AllSongsViewModel @Inject constructor(
         if (tracks.isEmpty()) return
         viewModelScope.launch {
             val queued = tracks.asReversed().count { player.addNext(it) }
-            if (queued > 0) _status.value = "Playing $queued next"
+            if (queued > 0) _status.value = context.getString(R.string.allsongs_msg_playing_next, queued)
         }
     }
 
     fun addToQueue(tracks: List<Track>) {
         if (tracks.isEmpty()) return
         viewModelScope.launch {
-            if (player.addToQueue(tracks)) _status.value = "Added ${tracks.size} to the queue"
+            if (player.addToQueue(tracks)) _status.value = context.getString(R.string.allsongs_msg_added_to_queue, tracks.size)
         }
     }
 
@@ -224,7 +240,7 @@ class AllSongsViewModel @Inject constructor(
     fun deleteSongs(tracks: List<Track>) {
         if (tracks.isEmpty()) return
         viewModelScope.launch {
-            _status.value = "Deleting ${tracks.size}..."
+            _status.value = context.getString(R.string.allsongs_msg_deleting, tracks.size)
             val gone = ArrayList<Track>()
             var failed = 0
             scanMutex.withLock {
@@ -245,9 +261,9 @@ class AllSongsViewModel @Inject constructor(
             }
             player.evictFromQueue(gone.mapTo(HashSet()) { it.id })
             _status.value = if (failed > 0) {
-                "Deleted ${gone.size}. Couldn't delete $failed (add the folder again to allow deleting)."
+                context.getString(R.string.allsongs_msg_deleted_with_failed, gone.size, failed)
             } else {
-                "Deleted ${gone.size}"
+                context.getString(R.string.allsongs_msg_deleted, gone.size)
             }
             scanMutex.withLock { scanner.sweepArt() }
         }
@@ -283,9 +299,9 @@ class AllSongsViewModel @Inject constructor(
             _scanning.value = false
         }
         _status.value = when {
-            failed > 0 -> "$failed folder(s) couldn't be read (moved, or access lost?). Add it again to restore access."
-            incomplete > 0 -> "Some subfolders couldn't be read; their songs were kept."
-            added + updated + removed > 0 -> "Added $added, updated $updated, removed $removed"
+            failed > 0 -> context.resources.getQuantityString(R.plurals.allsongs_scan_failed_folders, failed, failed)
+            incomplete > 0 -> context.getString(R.string.allsongs_scan_incomplete)
+            added + updated + removed > 0 -> context.getString(R.string.allsongs_scan_summary, added, updated, removed)
             else -> null
         }
     }

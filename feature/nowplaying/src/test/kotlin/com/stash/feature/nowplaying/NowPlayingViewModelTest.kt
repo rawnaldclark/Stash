@@ -42,6 +42,10 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /**
  * v0.9.18 Task 3 — first tests in :feature:nowplaying.
@@ -63,18 +67,22 @@ import org.junit.Test
  * `awaitItem()` parks on the channel between emits and gives us the
  * full transcript.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class NowPlayingViewModelSnackbarCopyTest {
 
+    private val resources: android.content.res.Resources by lazy { RuntimeEnvironment.getApplication().resources }
+
     @Test fun `Upgraded maps to "Upgraded to FLAC"`() {
-        assertEquals("Upgraded to FLAC", snackbarCopyFor(UpgradeResult.Upgraded))
+        assertEquals("Upgraded to FLAC", snackbarCopyFor(UpgradeResult.Upgraded, resources))
     }
 
     @Test fun `NoMatch maps to "No lossless match found"`() {
-        assertEquals("No lossless match found", snackbarCopyFor(UpgradeResult.NoMatch))
+        assertEquals("No lossless match found", snackbarCopyFor(UpgradeResult.NoMatch, resources))
     }
 
     @Test fun `Error maps to "Couldn't check lossless sources"`() {
-        assertEquals("Couldn't check lossless sources", snackbarCopyFor(UpgradeResult.Error))
+        assertEquals("Couldn't check lossless sources", snackbarCopyFor(UpgradeResult.Error, resources))
     }
 }
 
@@ -267,6 +275,8 @@ class NowPlayingCodecOverlayTest {
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class NowPlayingViewModelFindInFlacTest {
 
     private val dispatcher = UnconfinedTestDispatcher()
@@ -295,7 +305,7 @@ class NowPlayingViewModelFindInFlacTest {
     // These tests don't exercise either surface, so a relaxed mock for
     // both is enough to satisfy the constructor.
     private val lyricsRepository: LyricsRepository = mockk(relaxed = true)
-    private val appContext: Context = mockk(relaxed = true)
+    private val appContext: Context get() = RuntimeEnvironment.getApplication()
 
     private fun newViewModel(
         nowPlayingPreference: NowPlayingPreference = mockk(relaxed = true),
@@ -453,6 +463,7 @@ class NowPlayingViewModelFindInFlacTest {
  * v0.9.52: the heart routes through LikeCoordinator (local + optional
  * external mirroring) instead of the local-only repository.
  */
+@RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class NowPlayingViewModelLikeRoutingTest {
 
@@ -477,7 +488,7 @@ class NowPlayingViewModelLikeRoutingTest {
     }
     private val upgrader: LosslessUpgrader = mockk(relaxed = true)
     private val lyricsRepository: LyricsRepository = mockk(relaxed = true)
-    private val appContext: Context = mockk(relaxed = true)
+    private val appContext: Context get() = RuntimeEnvironment.getApplication()
 
     private fun newViewModel(): NowPlayingViewModel = NowPlayingViewModel(
         playerRepository = playerRepository,
@@ -529,6 +540,8 @@ class NowPlayingViewModelLikeRoutingTest {
  * nothing is playing.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class NowPlayingViewModelTrackTapTest {
 
     private val dispatcher = UnconfinedTestDispatcher()
@@ -552,7 +565,7 @@ class NowPlayingViewModelTrackTapTest {
     }
     private val upgrader: LosslessUpgrader = mockk(relaxed = true)
     private val lyricsRepository: LyricsRepository = mockk(relaxed = true)
-    private val appContext: Context = mockk(relaxed = true)
+    private val appContext: Context get() = RuntimeEnvironment.getApplication()
 
     private fun newViewModel(api: YTMusicApiClient): NowPlayingViewModel = NowPlayingViewModel(
         playerRepository = playerRepository,
@@ -762,6 +775,8 @@ class NowPlayingViewModelTrackTapTest {
  * own snackbar, Started stays silent, and [NowPlayingViewModel.radioTuning]
  * gates re-entrant taps while the station build is in flight.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class NowPlayingViewModelRadioTest {
 
     private val dispatcher = UnconfinedTestDispatcher()
@@ -786,12 +801,7 @@ class NowPlayingViewModelRadioTest {
         every { mirrorFailures } returns MutableSharedFlow()
     }
 
-    /** Resolves the shared radio failure lines (core:media's strings, the Library's too). */
-    private val appContext: Context = mockk(relaxed = true) {
-        every { getString(com.stash.core.media.R.string.radio_failed_player_not_ready) } returns "not ready"
-        every { getString(com.stash.core.media.R.string.radio_failed_no_station) } returns "no station"
-        every { getString(com.stash.core.media.R.string.radio_failed_download_mode) } returns "download mode"
-    }
+    private val appContext: Context get() = RuntimeEnvironment.getApplication()
 
     /** VM with a youtubeId-bearing track already playing. */
     private fun playingVm(): NowPlayingViewModel {
@@ -823,19 +833,28 @@ class NowPlayingViewModelRadioTest {
                     RadioStartResult.PlayerNotReady
                 vm.startRadioFromCurrent()
                 advanceUntilIdle()
-                assertEquals("not ready", awaitItem())
+                assertEquals(
+                    appContext.getString(com.stash.core.media.R.string.radio_failed_player_not_ready),
+                    awaitItem(),
+                )
 
                 coEvery { playerRepository.startRadio(any(), any()) } returns
                     RadioStartResult.NoStation
                 vm.startRadioFromCurrent()
                 advanceUntilIdle()
-                assertEquals("no station", awaitItem())
+                assertEquals(
+                    appContext.getString(com.stash.core.media.R.string.radio_failed_no_station),
+                    awaitItem(),
+                )
 
                 coEvery { playerRepository.startRadio(any(), any()) } returns
                     RadioStartResult.DownloadMode
                 vm.startRadioFromCurrent()
                 advanceUntilIdle()
-                assertEquals("download mode", awaitItem())
+                assertEquals(
+                    appContext.getString(com.stash.core.media.R.string.radio_failed_download_mode),
+                    awaitItem(),
+                )
 
                 coEvery { playerRepository.startRadio(any(), any()) } returns
                     RadioStartResult.Started
@@ -870,6 +889,7 @@ class NowPlayingViewModelRadioTest {
  * Media3 reports isPlaying=false with playWhenReady=true, and a toggle on isPlaying sent the tap
  * to play() — a no-op — so a stalled stream could not be paused.
  */
+@RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class NowPlayingViewModelPlayPauseTest {
 
@@ -898,7 +918,7 @@ class NowPlayingViewModelPlayPauseTest {
         lyricsPreference = mockk(relaxed = true),
         nowPlayingPreference = mockk(relaxed = true),
         lyricsSidecarWriter = mockk(relaxed = true),
-        appContext = mockk(relaxed = true),
+        appContext = RuntimeEnvironment.getApplication(),
         sleepTimerController = mockk(relaxed = true),
         ytMusicApiClient = mockk(relaxed = true),
     )
@@ -939,6 +959,8 @@ class NowPlayingViewModelPlayPauseTest {
  * Download do), and a delete with nothing to delete says so.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class NowPlayingViewModelTransientTrackTest {
 
     private val dispatcher = UnconfinedTestDispatcher()
@@ -970,7 +992,7 @@ class NowPlayingViewModelTransientTrackTest {
         lyricsPreference = mockk(relaxed = true),
         nowPlayingPreference = mockk(relaxed = true),
         lyricsSidecarWriter = mockk(relaxed = true),
-        appContext = mockk(relaxed = true),
+        appContext = RuntimeEnvironment.getApplication(),
         sleepTimerController = mockk(relaxed = true),
         ytMusicApiClient = mockk(relaxed = true),
     )
@@ -1089,6 +1111,7 @@ class NowPlayingViewModelTransientTrackTest {
  * The 250ms position tick lives in its own StateFlow, not in [NowPlayingUiState]: as a uiState
  * field it re-ran all of Now Playing and the app-wide MiniPlayer four times a second.
  */
+@RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class NowPlayingViewModelPositionTest {
 
@@ -1117,7 +1140,7 @@ class NowPlayingViewModelPositionTest {
         lyricsPreference = mockk(relaxed = true),
         nowPlayingPreference = mockk(relaxed = true),
         lyricsSidecarWriter = mockk(relaxed = true),
-        appContext = mockk(relaxed = true),
+        appContext = RuntimeEnvironment.getApplication(),
         sleepTimerController = mockk(relaxed = true),
         ytMusicApiClient = mockk(relaxed = true),
     )
@@ -1148,6 +1171,8 @@ class NowPlayingViewModelPositionTest {
  * back as streams), and never at or before the song that is playing.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class NowPlayingViewModelQueueUndoTest {
 
     private val dispatcher = UnconfinedTestDispatcher()
@@ -1182,7 +1207,7 @@ class NowPlayingViewModelQueueUndoTest {
         lyricsPreference = mockk(relaxed = true),
         nowPlayingPreference = mockk(relaxed = true),
         lyricsSidecarWriter = mockk(relaxed = true),
-        appContext = mockk(relaxed = true),
+        appContext = RuntimeEnvironment.getApplication(),
         sleepTimerController = mockk(relaxed = true),
         ytMusicApiClient = mockk(relaxed = true),
     )
@@ -1239,6 +1264,7 @@ class NowPlayingViewModelQueueUndoTest {
  * After, it turns the stored layout over in one write: two quick taps used to read the same copy
  * and write the same value.
  */
+@RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class NowPlayingViewModelFullArtToggleTest {
 
@@ -1271,7 +1297,7 @@ class NowPlayingViewModelFullArtToggleTest {
         lyricsPreference = mockk(relaxed = true),
         nowPlayingPreference = preference,
         lyricsSidecarWriter = mockk(relaxed = true),
-        appContext = mockk(relaxed = true),
+        appContext = RuntimeEnvironment.getApplication(),
         sleepTimerController = mockk(relaxed = true),
         ytMusicApiClient = mockk(relaxed = true),
     )

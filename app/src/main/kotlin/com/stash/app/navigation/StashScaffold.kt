@@ -378,11 +378,16 @@ fun StashScaffold(
             navController.navigate(CommunityRoute(mine = true)) { if (onSeeAll) popUpTo<CommunityRoute> { inclusive = true } }
         },
     ) {
+    // "Edit details" in every song menu, and its sheet.
+    com.stash.feature.library.edit.EditSongHost {
     // "Save to Google Drive" in every song, album and playlist menu while Drive is connected.
     CloudSaveHost {
     // Sessions: one Go live for the Sessions screen, Your station and Now Playing, with its first-time sheet over
-    // them all. On the air, the player opens on the session.
-    com.stash.feature.nowplaying.session.GoLiveHost(onOpened = { playerSheet.expand() }) {
+    // them all. On the air, the player opens on the session. A code someone types opens the same Join page as its link.
+    com.stash.feature.nowplaying.session.GoLiveHost(
+        onOpened = { playerSheet.expand() },
+        onJoin = { code -> playerSheet.collapse(); navController.navigate(ListenJoinRoute(code, typed = true)) },
+    ) {
     // The Sound sheet (the equalizer), once for the app: Now Playing and Settings open it, over whatever shows.
     com.stash.feature.settings.equalizer.SoundSheetHost {
     // The sheet after leaving a session, and the room's lines, once for the app.
@@ -615,7 +620,8 @@ fun StashScaffold(
     }
     } // SoundSheetHost
     } // GoLiveHost
-    }
+    } // CloudSaveHost
+    } // EditSongHost
     }
     }
 }

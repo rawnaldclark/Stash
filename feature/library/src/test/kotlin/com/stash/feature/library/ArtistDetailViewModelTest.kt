@@ -25,6 +25,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
@@ -40,6 +44,8 @@ import org.mockito.kotlin.whenever
  * Add to playlist / Download.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class ArtistDetailViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -424,6 +430,7 @@ class ArtistDetailViewModelTest {
         libraryPreferencesStore: LibraryPreferencesStore? = null,
     ): ArtistDetailViewModel = ArtistDetailViewModel(
         savedStateHandle = savedStateHandle,
+        context = RuntimeEnvironment.getApplication(),
         musicRepository = musicRepository,
         playerRepository = playerRepository,
         artistImageDao = artistImageDao,

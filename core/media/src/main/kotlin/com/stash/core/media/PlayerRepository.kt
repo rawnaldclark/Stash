@@ -215,6 +215,12 @@ interface PlayerRepository {
     suspend fun learnArtwork(arts: Map<Long, String>) = Unit
 
     /**
+     * The listener edited song [trackId] (Edit details), or put it back: the queue and what is playing show its row as it is
+     * now. [words], [cover]: the row's names, or its cover, are shown in place of a catalog's.
+     */
+    suspend fun showEdited(trackId: Long, words: Boolean, cover: Boolean) = Unit
+
+    /**
      * Restore the last-played queue — full queue, saved current track,
      * saved position, and shuffle state — and start playing. Reuses the
      * normal [setQueue] resolution path, so it works in both offline and
@@ -278,6 +284,14 @@ interface PlayerRepository {
      * Playback continues uninterrupted.
      */
     suspend fun addToQueue(tracks: List<Track>): Boolean
+
+    /**
+     * Whether the queue [setQueue] started from [source] is no longer the one playing: something else was put on since, or
+     * this phone is in someone else's session. For what Stash adds to a queue by itself, once its first songs play (an
+     * artist's albums, the next Community posts): ask this before each add, and stop when it's true. In a session an add goes
+     * to the room, so songs nobody there picked would land in the host's queue.
+     */
+    fun queueReplaced(source: com.stash.core.model.PlaybackSource): Boolean = false
 
     /**
      * Start a radio station seeded from an artist or track. Builds a balanced

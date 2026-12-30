@@ -20,6 +20,7 @@ import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.DownloadQueueEntity
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.files.TrackFileReplacement
+import com.stash.core.data.library.FirstNames
 import com.stash.core.data.mapper.toDomain
 import com.stash.core.data.R
 import com.stash.core.data.sync.DownloadQueueResumer
@@ -194,6 +195,9 @@ class DiscoveryDownloadWorker @AssistedInject constructor(
 
         for ((index, queueItem) in pending.withIndex()) {
             if (stoppedBy != null) break
+            // Cancelled while it waited for its turn: on to the next one. After a Clear queue that is
+            // every song left, and a notification for each kept counting "1,204 of 3,000" long after it.
+            if (downloadQueueDao.getStatusById(queueItem.id) == DownloadStatus.SKIPPED) continue
             safeUpdateForeground(
                 title = notificationTitle,
                 text = applicationContext.getString(R.string.notif_downloads_progress, index + 1, pending.size),
@@ -310,8 +314,8 @@ class DiscoveryDownloadWorker @AssistedInject constructor(
 
                 val trackEntity = trackDao.getById(queueItem.trackId) ?: return@async ItemResult.NOTHING
                 if (blocklistGuard.isBlocked(
-                        artist = trackEntity.artist,
-                        title = trackEntity.title,
+                        artist = FirstNames.artistOf(trackEntity),
+                        title = FirstNames.titleOf(trackEntity),
                         spotifyUri = null,
                         youtubeId = null,
                     )) {

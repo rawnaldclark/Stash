@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SyncAlt
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -119,6 +120,10 @@ internal fun LyricsPane(
     accent: () -> Color,
     light: Boolean,
     modifier: Modifier = Modifier,
+    /** The lines' translations, by the line ([translatedLines]). */
+    translated: Map<String, String> = emptyMap(),
+    /** The translation's own line at the foot of the page, above the lyrics' credit. */
+    translationFoot: (@Composable () -> Unit)? = null,
 ) {
     // Hold the screen on while lyrics are on screen. Restore the previous value rather than
     // forcing false, so we never clear a keep-screen-on set by something else.
@@ -164,7 +169,7 @@ internal fun LyricsPane(
             }
             Crossfade(targetState = body, animationSpec = tween(250), label = "lyrics-body") { b ->
                 when (b) {
-                    LyricsBody.Loading -> LyricsMessage("Looking for lyrics", look, quiet = true)
+                    LyricsBody.Loading -> LyricsMessage(stringResource(R.string.np_lyrics_looking), look, quiet = true)
                     is LyricsBody.Words -> LyricsSyllableRenderer(
                         lyrics = b.lyrics,
                         currentPositionMs = currentPositionMs(),
@@ -173,16 +178,18 @@ internal fun LyricsPane(
                         isPlaying = isPlaying,
                         playbackSpeed = playbackSpeed,
                         selection = selection,
+                        translated = translated,
                     )
                     is LyricsBody.Lines -> LyricsLineRenderer(
                         b.lines, currentPositionMs(), onSeek, look,
                         isPlaying = isPlaying,
                         playbackSpeed = playbackSpeed,
                         selection = selection,
+                        translated = translated,
                     )
-                    is LyricsBody.Plain -> LyricsPlainRenderer(b.text, look, selection = selection)
+                    is LyricsBody.Plain -> LyricsPlainRenderer(b.text, look, selection = selection, translated = translated)
                     is LyricsBody.Message -> LyricsMessage(
-                        text = b.text,
+                        text = stringResource(b.text),
                         look = look,
                         accent = accent,
                         onRetry = if (b.canRetry) onRetry else null,
@@ -190,8 +197,9 @@ internal fun LyricsPane(
                 }
             }
         }
-        if (attribution != null) {
-            LyricsAttributionFooter(attribution, ink, Modifier.align(Alignment.BottomStart))
+        Column(modifier = Modifier.align(Alignment.BottomStart)) {
+            translationFoot?.invoke()
+            if (attribution != null) LyricsAttributionFooter(attribution, ink)
         }
         if (selection != null && selection.active) {
             LyricsSelectionBar(selection, Modifier.align(Alignment.BottomCenter))
@@ -210,7 +218,9 @@ private fun LyricsAttributionFooter(
     val uploadedBy = stringResource(R.string.lyrics_credit_uploaded_by)
     val madeBy = stringResource(R.string.lyrics_credit_made_by)
     val submittedBy = stringResource(R.string.lyrics_credit_submitted_by)
-    val text = remember(attribution, uploadedBy, madeBy, submittedBy, uriHandler) {
+    val providerFrom = attribution.provider?.let { stringResource(R.string.np_lyrics_from_provider, it) }
+        ?: stringResource(R.string.np_lyrics_source_unknown)
+    val text = remember(attribution, uploadedBy, madeBy, submittedBy, providerFrom, uriHandler) {
         // As the Discogs credit does: a phone with no browser for the link does nothing, not crash.
         val openLink = LinkInteractionListener { link ->
             (link as? LinkAnnotation.Url)?.let { runCatching { uriHandler.openUri(it.url) } }
@@ -218,7 +228,7 @@ private fun LyricsAttributionFooter(
         buildAnnotatedString {
             // Spicy Lyrics' attribution, which its terms ask for: kept in English, like the
             // Discogs credit ("Data provided by Discogs"), with the provider's own name.
-            val providerText = attribution.provider?.let { "Lyrics from $it" } ?: "Lyrics source unknown"
+            val providerText = providerFrom
             val providerUrl = attribution.providerUrl
             if (providerUrl != null) {
                 // Unison: the provider itself is the link (to the song's page), so a wrong line can be reported there.
@@ -295,7 +305,7 @@ private fun LyricsMessage(
         )
         if (onRetry != null) {
             TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) {
-                Text("Try again", style = MaterialTheme.typography.labelLarge, color = accent())
+                Text(stringResource(R.string.listen_try_again), style = MaterialTheme.typography.labelLarge, color = accent())
             }
         }
     }
@@ -441,7 +451,7 @@ internal fun CompactCover(
     val request = rememberNpArtRequest(artModel)
     AsyncImage(
         model = request,
-        contentDescription = "Album art, back to the cover",
+        contentDescription = stringResource(R.string.np_cd_back_to_cover),
         contentScale = ContentScale.Crop,
         error = missingArt,
         fallback = missingArt,
@@ -475,6 +485,9 @@ internal fun LyricsMenuButton(
     onGetWordSynced: () -> Unit = {},
     /** The whole lyrics as plain text for "Copy lyrics"; null when there is nothing to copy or the provider's terms bar it. */
     copyText: String? = null,
+    /** "Translate lyrics" and whether it is on; null where there is nothing to translate or the phone can't. */
+    translating: Boolean? = null,
+    onTranslate: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
@@ -493,7 +506,7 @@ internal fun LyricsMenuButton(
     Box {
         IconButton(onClick = { open = true }) {
             // Tune, not a second "more": this is the lyrics' own settings, beside the row's ⋮.
-            Icon(Icons.Default.Tune, contentDescription = "Lyrics options", tint = ink, modifier = Modifier.size(24.dp))
+            Icon(Icons.Default.Tune, contentDescription = stringResource(R.string.np_cd_lyrics_options), tint = ink, modifier = Modifier.size(24.dp))
         }
         DropdownMenu(
             expanded = open,
@@ -503,7 +516,7 @@ internal fun LyricsMenuButton(
         ) {
             if (items.offset) {
                 DropdownMenuItem(
-                    text = { Text("Sync offset") },
+                    text = { Text(stringResource(R.string.np_lyrics_sync_offset)) },
                     leadingIcon = { Icon(Icons.Default.SyncAlt, contentDescription = null) },
                     trailingIcon = {
                         if (heardOffsetMs != 0L) {
@@ -519,7 +532,7 @@ internal fun LyricsMenuButton(
             }
             // The cover view's lyrics bar: the live line, or a quiet "View lyrics" when off.
             DropdownMenuItem(
-                text = { Text("Live line on cover") },
+                text = { Text(stringResource(R.string.np_lyrics_live_line)) },
                 leadingIcon = { Icon(Icons.Default.Subtitles, contentDescription = null) },
                 trailingIcon = {
                     com.stash.core.ui.components.StashSwitch(checked = liveEnabled, onCheckedChange = null)
@@ -531,9 +544,24 @@ internal fun LyricsMenuButton(
                     toggleableState = ToggleableState(liveEnabled)
                 },
             )
+            if (translating != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.np_translate_menu)) },
+                    leadingIcon = { Icon(Icons.Default.Translate, contentDescription = null) },
+                    trailingIcon = {
+                        com.stash.core.ui.components.StashSwitch(checked = translating, onCheckedChange = null)
+                    },
+                    // Closes: what comes of it shows on the page.
+                    onClick = { open = false; onTranslate(!translating) },
+                    modifier = Modifier.semantics {
+                        role = Role.Switch
+                        toggleableState = ToggleableState(translating)
+                    },
+                )
+            }
             if (items.wordSynced) {
                 DropdownMenuItem(
-                    text = { Text(if (gettingWordSynced) "Looking\u2026" else "Get word-synced lyrics") },
+                    text = { Text(stringResource(if (gettingWordSynced) R.string.np_lyrics_getting_word_synced else R.string.np_lyrics_get_word_synced)) },
                     leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
                     enabled = !gettingWordSynced,
                     onClick = { open = false; onGetWordSynced() },
@@ -561,7 +589,7 @@ internal fun LyricsMenuButton(
             }
             if (items.saveToFile) {
                 DropdownMenuItem(
-                    text = { Text(if (savingToFile) "Saving…" else "Save with song file") },
+                    text = { Text(stringResource(if (savingToFile) R.string.np_lyrics_saving_file else R.string.np_lyrics_save_file)) },
                     leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
                     enabled = !savingToFile,
                     onClick = { open = false; onSaveToFile() },
@@ -616,11 +644,11 @@ private fun OffsetAdjustDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Adjust sync") },
+        title = { Text(stringResource(R.string.np_lyrics_adjust_sync_title)) },
         text = {
             Column {
                 Text(
-                    text = "Positive delays lyrics, negative shows them earlier.",
+                    text = stringResource(R.string.np_lyrics_adjust_sync_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -636,7 +664,7 @@ private fun OffsetAdjustDialog(
                                 .padding(vertical = 8.dp),
                         ) {
                             Text(
-                                text = "Apply to all songs on ${output.output.name}",
+                                text = stringResource(R.string.np_lyrics_apply_all_output, output.output.name),
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
                             )
@@ -645,7 +673,7 @@ private fun OffsetAdjustDialog(
                         }
                     } else {
                         Text(
-                            text = "For all songs on ${output.output.name}",
+                            text = stringResource(R.string.np_lyrics_for_all_output, output.output.name),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(vertical = 8.dp),
                         )
@@ -671,9 +699,9 @@ private fun OffsetAdjustDialog(
                 // (The device name is never a format string: it can hold a "%".)
                 val otherNote = when {
                     toOutput -> currentOffsetMs?.takeIf { it != 0L }
-                        ?.let { "This song adds ${signedSeconds(it)} of its own." }
+                        ?.let { stringResource(R.string.np_lyrics_song_adds_offset, signedSeconds(it)) }
                     output != null && output.offsetMs != 0L ->
-                        "${output.output.name} adds ${signedSeconds(output.offsetMs)} to every song."
+                        stringResource(R.string.np_lyrics_output_adds_offset, output.output.name, signedSeconds(output.offsetMs))
                     else -> null
                 }
                 if (otherNote != null) {
@@ -685,7 +713,7 @@ private fun OffsetAdjustDialog(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Further out:",
+                    text = stringResource(R.string.np_lyrics_further_out),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -695,7 +723,7 @@ private fun OffsetAdjustDialog(
                         onValueChange = { customText = it },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        label = { Text("Seconds") },
+                        label = { Text(stringResource(R.string.np_lyrics_seconds_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
                     Spacer(Modifier.width(8.dp))
@@ -707,16 +735,16 @@ private fun OffsetAdjustDialog(
                         val v = customText.replace(',', '.').toFloatOrNull() ?: return@TextButton
                         sliderSeconds = v.coerceIn(-OFFSET_SLIDER_RANGE_S, OFFSET_SLIDER_RANGE_S)
                         apply(v)
-                    }) { Text("Set") }
+                    }) { Text(stringResource(R.string.np_tuning_set)) }
                 }
                 TextButton(onClick = {
                     sliderSeconds = 0f
                     customText = "0.0"
                     apply(0f)
-                }) { Text("Reset to 0") }
+                }) { Text(stringResource(R.string.np_lyrics_reset_zero)) }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.np_done)) } },
     )
 }
 

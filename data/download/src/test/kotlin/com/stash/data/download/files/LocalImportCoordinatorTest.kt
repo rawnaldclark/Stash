@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.data.audio.AudioDurationExtractor
+import com.stash.core.data.audio.AudioMetadata
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.prefs.LibraryLayout
 import com.stash.core.data.prefs.StoragePreference
@@ -57,6 +59,7 @@ class LocalImportCoordinatorTest {
     private val storagePreference = mockk<StoragePreference>()
     private val trackDao = mockk<TrackDao>(relaxed = true)
     private val musicRepository = mockk<MusicRepository>(relaxed = true)
+    private val audioExtractor = mockk<AudioDurationExtractor> { every { extract(any()) } returns null }
     private val inserted = slot<Track>()
     private val source = mockk<Uri>()
     private lateinit var musicDir: File
@@ -109,6 +112,19 @@ class LocalImportCoordinatorTest {
         assertThat(importedPath).isNotEqualTo(canonicalFile.absolutePath)
         assertThat(importedPath).isEqualTo(File(canonicalFile.parentFile, "killing-me-softly-with-his-song-2.flac").absolutePath)
         assertThat(File(importedPath).readBytes()).isEqualTo(IMPORTED)
+    }
+
+    /** Read before the file is moved: the FLAC badge and the Library's sample rate filter need them. */
+    @Test
+    fun `an import records the file's own sample rate and bit depth`() {
+        every { storagePreference.externalTreeUri } returns flowOf(null)
+        every { audioExtractor.extract(match { it.contains("import_") }) } returns
+            AudioMetadata(durationMs = 1L, bitrateKbps = 0, format = "flac", bitsPerSample = 24, sampleRateHz = 192_000)
+
+        importOne()
+
+        assertThat(inserted.captured.sampleRateHz).isEqualTo(192_000)
+        assertThat(inserted.captured.bitsPerSample).isEqualTo(24)
     }
 
     /** A file nobody records (a leftover) is still never written over. */
@@ -311,7 +327,9 @@ class LocalImportCoordinatorTest {
     }
 
     private fun coordinator() =
-        LocalImportCoordinator(context, FileOrganizer(context, storagePreference, trackDao), musicRepository)
+        LocalImportCoordinator(
+            context, FileOrganizer(context, storagePreference, trackDao), musicRepository, audioExtractor = audioExtractor,
+        )
 
     private fun importOne() = runBlocking {
         val coordinator = coordinator()

@@ -23,6 +23,10 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
@@ -35,6 +39,8 @@ import org.mockito.kotlin.verify
  * albums, the Playlists tab leaves them out, and a card plays and removes its own album.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class LibraryViewModelAlbumsTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -120,8 +126,9 @@ class LibraryViewModelAlbumsTest {
     }
 
     @Test fun `the empty Albums tab says how to fill it`() {
-        assertThat(albumsEmptyMessage(downloadMode = false)).contains("Tap Save on any album")
-        assertThat(albumsEmptyMessage(downloadMode = true)).contains("once every song is on your phone")
+        val resources = RuntimeEnvironment.getApplication().resources
+        assertThat(resources.getString(albumsEmptyMessage(downloadMode = false))).contains("Tap Save on any album")
+        assertThat(resources.getString(albumsEmptyMessage(downloadMode = true))).contains("once every song is on your phone")
     }
 
     // ── harness ─────────────────────────────────────────────────────────
@@ -167,5 +174,6 @@ class LibraryViewModelAlbumsTest {
         libraryDeepLinkController = com.stash.core.data.navigation.LibraryDeepLinkController(),
         artistImageDao = mock { on { observeAll() } doReturn flowOf(emptyList()) },
         sharedMixRepository = mock { on { observeActiveFollowedIds() } doReturn flowOf(emptyList()) },
+        context = RuntimeEnvironment.getApplication(),
     )
 }

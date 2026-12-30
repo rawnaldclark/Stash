@@ -36,6 +36,7 @@ import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verifyBlocking
 
 /**
@@ -52,6 +53,9 @@ import org.mockito.kotlin.verifyBlocking
 class HomeViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
+
+    /** The library of the last [buildVm]. */
+    private lateinit var musicRepo: MusicRepository
 
     @Before fun setUp() { Dispatchers.setMain(dispatcher) }
     @After fun tearDown() { Dispatchers.resetMain() }
@@ -466,7 +470,7 @@ class HomeViewModelTest {
         shownSongs: com.stash.core.data.home.HomeShownSongs = com.stash.core.data.home.HomeShownSongs(),
         visibleSections: List<com.stash.core.data.prefs.HomeSection> = com.stash.core.data.prefs.HomeSection.entries.toList(),
     ): HomeViewModel {
-        val musicRepo = mock<MusicRepository> {
+        musicRepo = mock<MusicRepository> {
             on { getAllPlaylists() } doReturn flowOf(playlists)
             on { getTracksByPlaylist(any()) } doReturn flowOf(heroTracks)
             on { getShownTracksByPlaylist(any()) } doReturn flowOf(heroTracks)
@@ -572,6 +576,22 @@ class HomeViewModelTest {
         on { enabled } doReturn flowOf(losslessEnabled)
         on { bannerDismissed } doReturn flowOf(false)
         on { this.losslessOfflineDismissed } doReturn flowOf(losslessOfflineDismissed)
+    }
+
+    // ------------------------------------------------------------------
+    // Delete mix
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `Delete mix deletes the mix, never its songs`() = runTest {
+        val mix = Playlist(id = 9L, name = "Night drive", source = MusicSource.BOTH, type = PlaylistType.STASH_MIX)
+        val vm = buildVm(playlists = listOf(mix))
+
+        vm.deleteCustomMix(9L)
+        runCurrent()
+
+        verifyBlocking(musicRepo) { deleteMix(9L) }
+        verifyBlocking(musicRepo, never()) { deletePlaylistWithCascade(any(), any()) }
     }
 
     // ------------------------------------------------------------------

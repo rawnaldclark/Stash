@@ -2,6 +2,7 @@ package com.stash.core.data.youtube
 
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.library.SongEdits
 import com.stash.data.ytmusic.CanonicalLookup
 import com.stash.data.ytmusic.CanonicalMatch
 import com.stash.data.ytmusic.InnerTubeClient
@@ -134,5 +135,23 @@ class YtCanonicalResolverTest {
         val result = resolver.resolve(track(musicVideoType = null).copy(explicit = false))
 
         assertEquals(found("clean123"), result)
+    }
+
+    @Test
+    fun `a renamed song is searched by the names it came with, then by the listener's`() = runTest {
+        val trackDao = mock<TrackDao>()
+        val innerTube = mock<InnerTubeClient>()
+        val row = track(musicVideoType = null)
+        val edits = mock<SongEdits>()
+        whenever(edits.lookUpAs(row)).thenReturn(listOf(row.copy(title = "Starlings", artist = "Elbow"), row))
+        whenever(innerTube.searchCanonicalLookup("Elbow", "Starlings", null)).thenReturn(found("elbow123"))
+        val resolver = YtCanonicalResolver(trackDao, innerTube, edits)
+
+        assertEquals(found("elbow123"), resolver.resolve(row))
+        verify(innerTube, never()).searchCanonicalLookup("Artist", "Song", null)
+
+        whenever(innerTube.searchCanonicalLookup("Elbow", "Starlings", null)).thenReturn(CanonicalLookup.NoMatch)
+        whenever(innerTube.searchCanonicalLookup("Artist", "Song", null)).thenReturn(found("mine456"))
+        assertEquals(found("mine456"), resolver.resolve(row))
     }
 }

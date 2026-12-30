@@ -2,6 +2,7 @@ package com.stash.core.media.streaming
 
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.library.SongEdits
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.media.diagnostics.PlaybackDiagnosticsLog
 import com.stash.data.download.lossless.LosslessAvailability
@@ -11,6 +12,7 @@ import com.stash.data.download.lossless.qbdlx.QbdlxCredentialStore
 import com.stash.data.download.lossless.quota.LosslessQuota
 import com.stash.data.download.lossless.relay.LosslessConfigFetcher
 import com.stash.data.download.lossless.relay.TidalRelay
+import com.stash.data.ytmusic.YouTubeSearchGate
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
@@ -63,6 +65,71 @@ class StreamSourceRegistryTest {
         coVerify(exactly = 0) { qbdlx.resolve(any()) }
     }
 
+    // ------------------------------------------------------------------------------------- YouTube's search refuses the phone
+
+    private var nowNs = 0L
+
+    private fun registryAsking(gate: YouTubeSearchGate) = StreamSourceRegistry(
+        qbdlx, jiosaavn, youtube, streamingPreference,
+        LosslessSourceHealth(), losslessPrefs, Dispatchers.IO, log, searchGate = gate, nanoTime = { nowNs },
+    )
+
+    /** Nothing has the song: Qobuz and JioSaavn miss, and YouTube can't look for it. */
+    private fun nothingHasIt() {
+        coEvery { streamingPreference.isForceYouTubeFallback() } returns false
+        coEvery { qbdlx.resolve(any()) } returns null
+        coEvery { youtube.resolve(any(), any()) } returns null
+    }
+
+    @Test
+    fun `a song nothing has while YouTube refuses searches is not asked for twice in a play`() = runTest {
+        nothingHasIt()
+        val registry = registryAsking(YouTubeSearchGate().apply { note(403) })
+        val song = stubTrack().copy(youtubeId = null)
+
+        assertThat(registry.searchRefusedFor(song.id)).isFalse()
+        assertThat(registry.resolve(song)).isNull()
+        assertThat(registry.searchRefusedFor(song.id)).isTrue()
+        assertThat(registry.resolve(song)).isNull() // the player opens what it just looked up
+        coVerify(exactly = 1) { qbdlx.resolve(any()) }
+
+        // The next tap, a while later, asks every source again.
+        nowNs += 10_000_000_000L
+        assertThat(registry.searchRefusedFor(song.id)).isFalse()
+        coEvery { qbdlx.resolve(any()) } returns stubStreamUrl("qbdlx")
+        assertThat(registry.resolve(song)!!.origin).isEqualTo("qbdlx")
+    }
+
+    @Test
+    fun `it is asked for again as soon as YouTube answers a search`() = runTest {
+        nothingHasIt()
+        val gate = YouTubeSearchGate().apply { note(429) }
+        val registry = registryAsking(gate)
+        val song = stubTrack().copy(youtubeId = null)
+        assertThat(registry.resolve(song)).isNull()
+
+        gate.note(200)
+        coEvery { youtube.resolve(any(), any()) } returns stubStreamUrl("youtube")
+        assertThat(registry.searchRefusedFor(song.id)).isFalse()
+        assertThat(registry.resolve(song)!!.origin).isEqualTo("youtube")
+    }
+
+    @Test
+    fun `any other miss is not put down to the search - it answers, the song has an id, or it was only a look-ahead`() = runTest {
+        nothingHasIt()
+        val answers = registryAsking(YouTubeSearchGate())
+        val song = stubTrack().copy(youtubeId = null)
+        assertThat(answers.resolve(song)).isNull()
+        assertThat(answers.searchRefusedFor(song.id)).isFalse()
+
+        val refuses = registryAsking(YouTubeSearchGate().apply { note(403) })
+        val known = stubTrack().copy(youtubeId = "abc123def45")
+        assertThat(refuses.resolve(known)).isNull()
+        assertThat(refuses.searchRefusedFor(known.id)).isFalse()
+        assertThat(refuses.resolve(song, speculative = true)).isNull()
+        assertThat(refuses.searchRefusedFor(song.id)).isFalse()
+    }
+
     private fun registryWithTidal(tidal: TidalStreamResolver) = StreamSourceRegistry(
         qbdlx, jiosaavn, youtube, streamingPreference,
         LosslessSourceHealth(), losslessPrefs, Dispatchers.IO, log, tidal,
@@ -76,6 +143,40 @@ class StreamSourceRegistryTest {
             coEvery { dataSaverApplies() } returns false
         },
     )
+
+    /**
+     * Pixel 5, 2026-12-28: "Paper Planes" renamed "Planes Test" by "Mia Test" (Edit details) played Tidal's FLAC until the app
+     * was restarted, and YouTube's AAC from then on.
+     */
+    @Test fun `a renamed song is asked for by the names it came with, everywhere`() = runTest {
+        val asked = mutableListOf<TrackEntity>()
+        coEvery { streamingPreference.isForceYouTubeFallback() } returns false
+        coEvery { qbdlx.resolve(capture(asked)) } returns null
+        coEvery { jiosaavn.resolve(capture(asked)) } returns null
+        coEvery { youtube.resolve(capture(asked), any()) } returns null
+        val tidal: TidalStreamResolver = mockk {
+            coEvery { resolve(capture(asked)) } returns null
+            coEvery { cachedCatalog(capture(asked)) } returns null
+        }
+        val edits = mockk<SongEdits> {
+            coEvery { asItCame(any<TrackEntity>()) } answers { firstArg<TrackEntity>().copy(title = "Paper Planes", artist = "M.I.A.") }
+        }
+        val registry = StreamSourceRegistry(
+            qbdlx, jiosaavn, youtube, streamingPreference,
+            LosslessSourceHealth(), losslessPrefs, StandardTestDispatcher(testScheduler), log, tidal, songEdits = edits,
+        )
+        val renamed = stubTrack().copy(title = "Planes Test", artist = "Mia Test")
+
+        registry.resolve(renamed)
+        registry.resolveYouTubeRefresh(renamed)
+        registry.cachedCatalog(renamed)
+
+        coVerify(exactly = 1) { qbdlx.resolve(any()) }
+        coVerify(exactly = 1) { tidal.resolve(any()) }
+        coVerify(exactly = 1) { tidal.cachedCatalog(any()) }
+        assertThat(asked.map { it.title to it.artist }.distinct()).containsExactly("Paper Planes" to "M.I.A.")
+        assertThat(asked.map { it.id }.distinct()).containsExactly(renamed.id)
+    }
 
     private fun aacStream() = StreamUrl(
         url = "https://example.test/tidal.mp4", expiresAtMs = Long.MAX_VALUE, codec = "aac", bitrateKbps = 320, origin = "tidal",

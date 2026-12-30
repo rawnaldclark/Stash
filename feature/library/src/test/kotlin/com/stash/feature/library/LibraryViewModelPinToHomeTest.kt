@@ -24,6 +24,10 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argThat
@@ -40,6 +44,8 @@ import org.mockito.kotlin.verifyBlocking
  * repository, never a whole-row update, so sync can't clobber it.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class LibraryViewModelPinToHomeTest {
 
     private val dispatcher = StandardTestDispatcher()
@@ -150,6 +156,7 @@ class LibraryViewModelPinToHomeTest {
             libraryDeepLinkController = com.stash.core.data.navigation.LibraryDeepLinkController(),
             artistImageDao = mock { on { observeAll() } doReturn flowOf(emptyList()) },
             sharedMixRepository = sharedMixRepository,
+            context = RuntimeEnvironment.getApplication(),
         )
     }
 }

@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying.ui
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.res.stringResource
+import com.stash.feature.nowplaying.R
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -48,6 +50,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.stash.feature.nowplaying.progressFraction
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
@@ -158,7 +161,14 @@ fun GlowingProgressBar(
         heldProgress != null -> seekTargetMs(heldProgress, totalMs)
         else -> elapsedNow
     }
+    // What a screen reader is told: whole seconds, never the gliding [displayProgress]. Each change of it is an event
+    // to TalkBack, and one a frame buried it: while a song played, a finger on the player's buttons went unheard.
+    val saidProgress = progressFraction(displayMs / 1_000L * 1_000L, totalMs)
 
+    val posDesc = stringResource(R.string.np_cd_playback_position)
+    val posState = stringResource(R.string.np_a11y_playback_position_state, formatTime(displayMs), formatTime(totalMs))
+    val back10Label = stringResource(R.string.np_a11y_back_10s)
+    val forward10Label = stringResource(R.string.np_a11y_forward_10s)
     Column(modifier = modifier.fillMaxWidth()) {
         Canvas(
             modifier = Modifier
@@ -167,16 +177,16 @@ fun GlowingProgressBar(
                 // A bare Canvas was invisible to TalkBack: name it, read the position, and let
                 // accessibility services seek (setProgress, plus ±10 s actions) when seekable.
                 .semantics {
-                    contentDescription = "Playback position"
-                    stateDescription = "${formatTime(displayMs)} of ${formatTime(totalMs)}"
-                    progressBarRangeInfo = ProgressBarRangeInfo(displayProgress.coerceIn(0f, 1f), 0f..1f)
+                    contentDescription = posDesc
+                    stateDescription = posState
+                    progressBarRangeInfo = ProgressBarRangeInfo(saidProgress, 0f..1f)
                     if (seekable && totalMs > 0L) {
                         setProgress { target -> seekTo(target); true }
                         customActions = listOf(
-                            CustomAccessibilityAction("Back 10 seconds") {
+                            CustomAccessibilityAction(back10Label) {
                                 seekTo(seekStepMs(displayMs, totalMs, -SEEK_STEP_MS).toFloat() / totalMs); true
                             },
-                            CustomAccessibilityAction("Forward 10 seconds") {
+                            CustomAccessibilityAction(forward10Label) {
                                 seekTo(seekStepMs(displayMs, totalMs, SEEK_STEP_MS).toFloat() / totalMs); true
                             },
                         )

@@ -1549,9 +1549,10 @@ interface TrackDao {
     suspend fun setFileSize(trackId: Long, sizeBytes: Long)
 
     /**
-     * Returns up to 500 downloaded lossless tracks whose `bits_per_sample`
-     * or `sample_rate_hz` is still NULL. Used by [QualityInfoBackfillWorker]
-     * to fill in quality metadata for tracks downloaded before v0.9.11.
+     * Returns up to [limit] downloaded lossless tracks after row [afterId], in
+     * row order, whose `bits_per_sample` or `sample_rate_hz` is still NULL.
+     * Used by [QualityInfoBackfillWorker] to fill in quality metadata for
+     * tracks downloaded before v0.9.11, and for files recognised on disk.
      *
      * Codec set mirrors the Library lossless filter so we don't pointlessly
      * probe Opus/MP3/AAC files where bit-depth has no meaning.
@@ -1563,10 +1564,12 @@ interface TrackDao {
           AND file_path IS NOT NULL
           AND LOWER(file_format) IN ('flac', 'alac', 'wav', 'ape', 'tta', 'wv', 'aiff')
           AND (bits_per_sample IS NULL OR sample_rate_hz IS NULL)
-        LIMIT 500
+          AND id > :afterId
+        ORDER BY id
+        LIMIT :limit
         """
     )
-    suspend fun getMissingQualityInfo(): List<TrackEntity>
+    suspend fun getMissingQualityInfo(afterId: Long, limit: Int): List<TrackEntity>
 
     /**
      * Writes a single track's quality metadata. Called per-row by the
@@ -2877,6 +2880,21 @@ interface TrackDao {
      */
     @Query("UPDATE tracks SET album_art_path = :path WHERE id = :trackId")
     suspend fun setAlbumArtPath(trackId: Long, path: String): Int
+
+    /**
+     * The words and the cover the listener gave a song, or its first ones put back
+     * ([com.stash.core.data.library.SongEdits]). `canonical_title` and `canonical_artist` are left as they are: a sync still
+     * finds the song by them.
+     */
+    @Query(
+        "UPDATE tracks SET title = :title, artist = :artist, album = :album, album_artist = :albumArtist, " +
+            "album_art_path = :albumArtPath WHERE id = :trackId",
+    )
+    suspend fun setSongDetails(trackId: Long, title: String, artist: String, album: String, albumArtist: String, albumArtPath: String?): Int
+
+    /** Those of [ids] (at most 900) that are still songs of the library. */
+    @Query("SELECT id FROM tracks WHERE id IN (:ids)")
+    suspend fun idsAmong(ids: List<Long>): List<Long>
 
     @Query("UPDATE tracks SET youtube_id = :youtubeId WHERE id = :trackId")
     suspend fun updateYoutubeId(trackId: Long, youtubeId: String)

@@ -1,6 +1,7 @@
 package com.stash.feature.nowplaying
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
@@ -189,8 +191,7 @@ fun MiniPlayer(
     val position = viewModel.positionMs.collectAsStateWithLifecycle()
     val together by listen.state.collectAsStateWithLifecycle()
     val room = together as? ListenTogetherState.InRoom
-    // Sessions: in a station's session the card says which station and that it's live, and a listener's close leaves.
-    val inSession = room?.session != null
+    // Sessions: the card says whose session it is, and that it's live or private; a listener's close leaves.
     val sessionState by session.state.collectAsStateWithLifecycle()
     val chrome = LocalAlbumChrome.current
 
@@ -200,6 +201,7 @@ fun MiniPlayer(
         exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
     ) {
         val press = remember { MutableInteractionSource() }
+        val prevSongLabel = stringResource(R.string.remote_cd_prev)
         val track = uiState.currentTrack
         // Swipe the song sideways to skip, with Now Playing's art threshold (rememberSwipeToSkip).
         // A listener can't skip the room's song; a host's skips go to the room, which decides.
@@ -246,7 +248,7 @@ fun MiniPlayer(
                 .semantics {
                     if (!isListener && canPrevious) {
                         customActions = listOf(
-                            CustomAccessibilityAction("Previous song") { viewModel.onSwipePrevious(); true },
+                            CustomAccessibilityAction(prevSongLabel) { viewModel.onSwipePrevious(); true },
                         )
                     }
                 }
@@ -316,7 +318,7 @@ fun MiniPlayer(
                             }
                             AsyncImage(
                                 model = artRequest,
-                                contentDescription = "Album art",
+                                contentDescription = stringResource(R.string.np_cd_album_art),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(MiniArtSize)
@@ -376,7 +378,25 @@ fun MiniPlayer(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (inSession && room != null) {
+                            if (room != null && room.session == null) {
+                                // A private one: "Rawn's session" behind a lock, with the faces beside it.
+                                androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.Lock,
+                                        contentDescription = androidx.compose.ui.res.stringResource(R.string.private_unnamed),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                    Spacer(Modifier.size(4.dp))
+                                    Text(
+                                        text = com.stash.feature.nowplaying.session.privateSessionName(room),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            } else if (room != null) {
                                 // "● Maya's Desk Radio · LIVE · 14" (UX spec 2026-11-20 §4.6): the room carries on here.
                                 val listeners = room.session?.listeners ?: 0
                                 val name = sessionState.station?.name ?: androidx.compose.ui.res.stringResource(R.string.room_station)
@@ -429,20 +449,20 @@ fun MiniPlayer(
                     }
                 }
 
-                // A private room's faces; a session's card says the station instead, and keeps the room for the title.
-                room?.takeIf { !inSession }?.let { MiniSessionFaces(it) }
+                // A private session's faces: a few friends. A station's crowd is a number, and leaves the room to the title.
+                room?.takeIf { it.session == null }?.let { MiniSessionFaces(it) }
 
                 // The controls keep the web's visual sizes (36 / 40 / 36, 10dp apart) inside 48dp
                 // touch slots set edge to edge: half a slot's spare width on each side makes the
                 // same 10dp visual gap, so the targets meet but never overlap.
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Up next: the queue sheet over this screen. Hidden in a Listen Together room,
+                    // Up next: the queue sheet over this screen. Hidden in a session,
                     // where the queue is the room's (as on Now Playing).
                     if (room == null) {
                         MiniIconButton(onClick = onOpenQueue) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                                contentDescription = "Up next",
+                                contentDescription = stringResource(R.string.np_mini_up_next),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(22.dp),
                             )
@@ -458,12 +478,14 @@ fun MiniPlayer(
                     val playPress = remember { MutableInteractionSource() }
                     val wantsToPlay = uiState.playWhenReady || uiState.isPlaying
                     val loading = uiState.isBuffering && wantsToPlay
-                    val playAction = if (wantsToPlay) "Pause" else "Play"
-                    val playState = when {
-                        loading -> "Loading"
-                        uiState.isPlaying -> "Playing"
-                        else -> "Paused"
-                    }
+                    val playAction = stringResource(if (wantsToPlay) R.string.remote_cd_pause else R.string.remote_cd_play)
+                    val playState = stringResource(
+                        when {
+                            loading -> R.string.np_mini_loading
+                            uiState.isPlaying -> R.string.np_mini_playing
+                            else -> R.string.np_mini_paused
+                        },
+                    )
                     Box(
                         modifier = Modifier
                             .size(MiniTouchTarget)
@@ -505,10 +527,10 @@ fun MiniPlayer(
                         }
                     }
 
-                    // Skip next. A Listen Together listener can't skip the room's song: the slot stays, empty,
-                    // so play/pause doesn't move when the host role changes hands.
-                    if (inSession && room?.isHost == false) {
-                        // A session listener's close: Leave, with the room's rule (the sheet after 2 minutes or more).
+                    // Skip next. A listener can't skip the room's song: the slot stays, so play/pause doesn't move
+                    // when the host role changes hands.
+                    if (room?.isHost == false) {
+                        // A listener's close: Leave, with the room's rule (a station's sheet after 2 minutes or more).
                         MiniIconButton(onClick = session::leave) {
                             Icon(
                                 imageVector = Icons.Default.Close,
@@ -523,7 +545,7 @@ fun MiniPlayer(
                         MiniIconButton(onClick = viewModel::onSkipNext) {
                             Icon(
                                 imageVector = Icons.Default.SkipNext,
-                                contentDescription = "Next",
+                                contentDescription = stringResource(R.string.np_cd_next),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(22.dp),
                             )

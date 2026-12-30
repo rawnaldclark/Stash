@@ -1,6 +1,7 @@
 package com.stash.feature.nowplaying.ui
 
 import android.os.SystemClock
+import com.stash.feature.nowplaying.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -181,6 +182,7 @@ internal fun SwipeableArt(
     // The double-tap run on screen ("+20 s"); kept after it hides so the fade-out keeps its text.
     var burst by remember { mutableStateOf<SeekBurst?>(null) }
     var burstVisible by remember { mutableStateOf(false) }
+    val resources = androidx.compose.ui.platform.LocalResources.current
     LaunchedEffect(burst) {
         if (burst != null) {
             delay(SEEK_INDICATOR_HOLD_MS)
@@ -243,23 +245,27 @@ internal fun SwipeableArt(
             .semantics(mergeDescendants = true) {
                 val actions = buildList {
                     if (gesturesEnabled) {
-                        if (canPrevious) add(CustomAccessibilityAction("Previous song") { onPrevious(); true })
-                        if (canNext) add(CustomAccessibilityAction("Next song") { onNext(); true })
+                        if (canPrevious) add(CustomAccessibilityAction(resources.getString(R.string.remote_cd_prev)) { onPrevious(); true })
+                        if (canNext) add(CustomAccessibilityAction(resources.getString(R.string.remote_cd_next)) { onNext(); true })
                         if (canSeek) {
                             add(
-                                CustomAccessibilityAction("Back 10 seconds") {
+                                CustomAccessibilityAction(resources.getString(R.string.np_a11y_back_10s)) {
                                     onSeekTo(seekStepMs(positionMs(), durationMs, -SEEK_STEP_MS)); true
                                 },
                             )
                             add(
-                                CustomAccessibilityAction("Forward 10 seconds") {
+                                CustomAccessibilityAction(resources.getString(R.string.np_a11y_forward_10s)) {
                                     onSeekTo(seekStepMs(positionMs(), durationMs, SEEK_STEP_MS)); true
                                 },
                             )
                         }
                     }
                     if (back != null) {
-                        add(CustomAccessibilityAction(if (showBack || pageShown) "Show front cover" else "Show back cover") { flip(); true })
+                        add(
+                            CustomAccessibilityAction(
+                                resources.getString(if (showBack || pageShown) R.string.np_a11y_show_front_cover else R.string.np_a11y_show_back_cover),
+                            ) { flip(); true },
+                        )
                     }
                 }
                 if (actions.isNotEmpty()) customActions = actions
