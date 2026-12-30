@@ -439,6 +439,24 @@ class LibraryViewModel @Inject constructor(
             }
     } ?: flowOf(null)
 
+    /** Every artist seen in the Genre order without an answer from Last.fm; null until it was first shown. */
+    private var artistsSeenUnasked: Set<String>? = null
+
+    /**
+     * An artist nobody has asked about turns up while the Genre order is on screen, most often one the
+     * listener just typed for a song (Edit details): asks for the genre now, so the song moves while the
+     * page stays open and not only when the Library is opened again (Pixel 5, Dec 30). The artists there
+     * from the start are [onGenreSortOpened]'s to ask for, and each one is asked for once here, so an
+     * artist whose request fails is not asked for over and over.
+     */
+    private fun askAboutNewArtists(tracks: List<Track>, genres: ArtistGenreIndex) {
+        val unasked = artistsNotAskedAbout(tracks, genres)
+        val seen = artistsSeenUnasked
+        if (seen != null && seen.containsAll(unasked)) return
+        artistsSeenUnasked = seen.orEmpty() + unasked
+        if (seen != null) artistGenreRepository?.requestRefresh(unmeteredOnly = false)
+    }
+
     /**
      * Combined UI state that reacts to both data changes and user interactions.
      */
@@ -549,6 +567,7 @@ class LibraryViewModel @Inject constructor(
         if (libraryState.sorts.songs != SortOrder.GENRE || genres == null) {
             libraryState
         } else {
+            askAboutNewArtists(libraryState.tracks, genres)
             val sections = groupTracksByGenre(libraryState.tracks, genres)
             libraryState.copy(tracks = sections.flatMap { it.tracks }, genreSections = sections)
         }

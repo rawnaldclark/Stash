@@ -197,4 +197,21 @@ class GenreGroupingTest {
         assertThat(none.artistsLookingUp).isEqualTo(1)
         assertThat(none.hasCheckedWithoutGenre).isFalse()
     }
+
+    @Test fun artists_nobody_asked_about_are_the_shown_ones_and_the_ones_songs_came_with() {
+        FirstNames.keep(mapOf(1L to SongEdit("Starlings", "Elbow", "", ""), 2L to SongEdit("Airbag", "Radiohead", "", "")))
+        val asked = ArtistGenreIndex.of(mapOf("Radiohead" to listOf(WeightedGenre("alternative", 1f))), untaggable = listOf("Nobody Test"))
+
+        val unasked = artistsNotAskedAbout(
+            listOf(
+                track(1, "Birds Test", "Nobody Test"), // asked, no genre; Elbow was not asked about
+                track(2, "Airbag", "Fresh Artist feat. X"),
+                track(3, "Other", "fresh artist"), // the same act
+                track(4, "No artist", ""),
+            ),
+            asked,
+        )
+
+        assertThat(unasked).containsExactly("elbow", "fresh artist")
+    }
 }
