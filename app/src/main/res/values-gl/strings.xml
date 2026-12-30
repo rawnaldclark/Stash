@@ -24,4 +24,14 @@
     <string name="widget_now_playing_square_description">A portada da canción que está a soar, con reproducir/pausa e seguinte</string>
     <string name="resume_playback_short">Reanudar</string>
     <string name="widget_nothing_playing">Nada reproducindo</string>
+    <string name="music_page_artist_not_found">Non se puido atopar ese artista</string>
+    <string name="music_page_album_not_found">Non se puido atopar ese álbum</string>
+    <string name="music_page_looking_artist">Buscando o artista…</string>
+    <string name="music_page_looking_album">Buscando o álbum…</string>
+    <string name="nav_settings">Axustes</string>
+    <string name="cast_speaker_failing">O altofalante non pudo reproducir esas cancións. Revisa que estea na mesma Wi-Fi que este teléfono, logo téntao de novo.</string>
+    <string name="nav_home">Inicio</string>
+    <string name="nav_library">Biblioteca</string>
+    <string name="nav_search">Buscar</string>
+    <string name="nav_sync">Sincronizar</string>
 </resources>
