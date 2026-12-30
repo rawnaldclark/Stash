@@ -15,7 +15,7 @@
     <string name="lt_stopped_cant_play_more">Naka-pause ang session: hindi mo maaaring patugtugin ang %1$s. I-tap ang Play para subukan ang susunod na kanta.</string>
     <string name="lt_only_host_changes_song">Tanging ang host lang ang makakapagpalit ng kanta. Gamitin ang Play sa tabi para idagdag ito.</string>
     <string name="session_update_needed">I-update ang Stash para makasali sa sesyon na ito</string>
-    <string name="session_end_private_first">Tapusin muna ang Pakikinig nang Sama-sama</string>
+    <string name="session_end_private_first">Tapusin muna ang iyong pribadong sesyon</string>
     <string name="session_leave_first">Umalis muna sa sesyon na ito</string>
     <string name="session_live_off">Hindi available ang live streaming sa ngayon</string>
     <string name="session_not_your_station">Hindi sa iyo ang istasyong iyon</string>
