@@ -532,9 +532,11 @@ private fun StashNavGraph(
             )
         }
         composable<SettingsMornyeRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<SettingsMornyeRoute>()
             com.stash.feature.settings.addons.MornyeExtensionsScreen(
                 onBack = { navController.popBackStack() },
-                openKey = backStackEntry.toRoute<SettingsMornyeRoute>().key,
+                openKey = route.key,
+                verifyAtOnce = route.verify,
                 onFullScreen = onSelectionModeChanged,
             )
         }

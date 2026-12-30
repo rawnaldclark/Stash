@@ -3469,7 +3469,7 @@ class PlayerRepositoryImpl @Inject constructor(
             if (index !in 0 until window.count) return
             val target = currentQueueTracks.getOrNull(index)
             if (target == null || prepareExplicitTimelineTarget(controller, index, target)) {
-                controller.seekToDefaultPosition(index)
+                playSlot(controller, index)
             }
             return
         }
@@ -3479,7 +3479,7 @@ class PlayerRepositoryImpl @Inject constructor(
             if (slot !in 0 until controller.mediaItemCount) return
             val target = queueTrackAtTimelineIndex(controller, slot)
             if (target == null || prepareExplicitTimelineTarget(controller, slot, target)) {
-                controller.seekToDefaultPosition(slot)
+                playSlot(controller, slot)
             }
             return
         }
@@ -3492,7 +3492,7 @@ class PlayerRepositoryImpl @Inject constructor(
             )
             if (timelineIdx >= 0) {
                 if (prepareExplicitTimelineTarget(controller, timelineIdx, target)) {
-                    controller.seekToDefaultPosition(timelineIdx)
+                    playSlot(controller, timelineIdx)
                 }
             } else {
                 // The tapped queue row was dropped from the timeline by the
@@ -3507,9 +3507,19 @@ class PlayerRepositoryImpl @Inject constructor(
         if (index in 0 until controller.mediaItemCount) {
             val target = queueTrackAtTimelineIndex(controller, index)
             if (target == null || prepareExplicitTimelineTarget(controller, index, target)) {
-                controller.seekToDefaultPosition(index)
+                playSlot(controller, index)
             }
         }
+    }
+
+    /**
+     * Plays the queue row the user picked, from its start. A pick is a wish to hear the song, as a tap on it anywhere else:
+     * while the music was paused, or had stopped after songs that failed, the row was only marked and waited for Play.
+     * In a Listen Together session the room decides what plays, so there the pick is only passed on.
+     */
+    private fun playSlot(controller: MediaController, index: Int) {
+        controller.seekToDefaultPosition(index)
+        if (!inListenTogether) controller.play()
     }
 
     /**
@@ -3902,6 +3912,19 @@ class PlayerRepositoryImpl @Inject constructor(
         explicit = explicit,
     )
 
+    /**
+     * Whether this row's download is the song [item] shows, and its file is there to play. A row found by the result's words
+     * may be another cut of the song (an album's, under a music video): the lengths tell, where both are known.
+     */
+    private suspend fun TrackEntity.isTheFileOf(item: TrackItem): Boolean {
+        val path = filePath
+        if (!isDownloaded || path.isNullOrBlank()) return false
+        val itemMs = (item.durationSeconds * 1000).toLong()
+        val sameLength = itemMs <= 0 || durationMs <= 0 || kotlin.math.abs(durationMs - itemMs) <= SAME_CUT_MS
+        if (youtubeId != item.videoId && !sameLength) return false
+        return withContext(Dispatchers.IO) { filePathExistsOnDisk(path) }
+    }
+
     private suspend fun playFromStreamInner(item: TrackItem, trackId: Long): StreamRoutingResult {
 
         // Search-tab tap: no library row yet, so synthesize a transient
@@ -3918,6 +3941,8 @@ class PlayerRepositoryImpl @Inject constructor(
         // the on-stream art swap below judges. The result's own thumbnail is a YouTube video frame,
         // so judging that replaced a good library cover with whatever copy the chain picked.
         val stored = trackDao.getById(trackId)
+        // Downloaded: its file plays, as from the song's album or the Library. Every tap in Search used to stream it again.
+        val onPhone = stored?.takeIf { it.isTheFileOf(item) }
         val transient = TrackEntity(
             id = trackId,
             title = item.title,
@@ -3941,7 +3966,7 @@ class PlayerRepositoryImpl @Inject constructor(
             explicit = item.explicit ?: stored?.explicit,
         )
         // The library row's length when the result has none: the add-on stream check judges a stub by it.
-        val result = buildMediaItemForTrack(transient, knownSongMs = stored?.durationMs ?: 0L)
+        val result = buildMediaItemForTrack(onPhone ?: transient, knownSongMs = stored?.durationMs ?: 0L)
         if (result is StreamRoutingResult.Item) {
             // Single-item replacement: drop the stale logical queue so the
             // queue display falls back to the (one-item) timeline.
@@ -5498,6 +5523,9 @@ class PlayerRepositoryImpl @Inject constructor(
          * notification, a headset, Android Auto) does with its default maxSeekToPreviousPosition.
          */
         private const val RESTART_THRESHOLD_MS = 3_000L
+
+        /** How far a Search result's length may be from a downloaded row's to be the same cut of the song. */
+        private const val SAME_CUT_MS = 5_000L
     }
 
     /**

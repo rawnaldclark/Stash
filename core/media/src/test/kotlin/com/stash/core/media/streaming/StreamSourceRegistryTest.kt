@@ -21,6 +21,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -1046,5 +1047,65 @@ class StreamSourceRegistryTest {
         coVerify(exactly = 0) { tidal.resolveLossless(any()) }
         coVerify(exactly = 0) { tidal.resolve(any()) }
         coVerify(exactly = 0) { qbdlx.resolve(any()) }
+    }
+
+    // ------------------------------------------------------------------- A play and the look-ahead of its song, at the same time
+
+    /**
+     * Pixel 5, 2026-12-29: a skip to a song whose look-ahead was running asked for it a second time, and YouTube stood in 15 to
+     * 22 s after the first ask had brought its FLAC.
+     */
+    @Test
+    fun `a play takes what its song's look-ahead is about to find, and asks nobody a second time`() = runTest {
+        coEvery { streamingPreference.isForceYouTubeFallback() } returns false
+        coEvery { qbdlx.resolve(any()) } coAnswers { delay(12_000); stubStreamUrl("qbdlx") }
+        coEvery { youtube.resolve(any(), any()) } returns null
+        val registry = registry(StandardTestDispatcher(testScheduler))
+
+        val ahead = async { registry.resolve(stubTrack(), speculative = true) }
+        delay(5_000)
+        val played = async { registry.resolve(stubTrack()) }
+
+        assertThat(played.await()!!.origin).isEqualTo("qbdlx")
+        assertThat(currentTime).isEqualTo(12_000)
+        assertThat(ahead.await()!!.origin).isEqualTo("qbdlx")
+        coVerify(exactly = 1) { qbdlx.resolve(any()) }
+    }
+
+    @Test
+    fun `a play whose look-ahead found nothing, or takes too long, looks for itself`() = runTest {
+        coEvery { streamingPreference.isForceYouTubeFallback() } returns false
+        coEvery { youtube.resolve(any(), any()) } returns null
+        val registry = registry(StandardTestDispatcher(testScheduler))
+        var asks = 0
+
+        coEvery { qbdlx.resolve(any()) } coAnswers { delay(3_000); if (asks++ == 0) null else stubStreamUrl("qbdlx") }
+        async { registry.resolve(stubTrack(), speculative = true) }
+        delay(1_000)
+        assertThat(registry.resolve(stubTrack())!!.origin).isEqualTo("qbdlx")
+        assertThat(asks).isEqualTo(2)
+
+        // Stuck: the play waits a while for it, never for good.
+        asks = 0
+        coEvery { qbdlx.resolve(any()) } coAnswers { if (asks++ == 0) delay(40_000) else delay(1_000); stubStreamUrl("qbdlx") }
+        async { registry.resolve(stubTrack().copy(id = 77L), speculative = true) }
+        delay(1_000)
+        val from = currentTime
+        assertThat(registry.resolve(stubTrack().copy(id = 77L))!!.origin).isEqualTo("qbdlx")
+        assertThat(currentTime - from).isEqualTo(26_000)
+    }
+
+    @Test
+    fun `a look-ahead waits for the real play of its song instead of walking beside it`() = runTest {
+        coEvery { streamingPreference.isForceYouTubeFallback() } returns false
+        coEvery { qbdlx.resolve(any()) } coAnswers { delay(4_000); stubStreamUrl("qbdlx") }
+        coEvery { youtube.resolve(any(), any()) } returns null
+        val registry = registry(StandardTestDispatcher(testScheduler))
+
+        val played = async { registry.resolve(stubTrack()) }
+        delay(1_000)
+        assertThat(registry.resolve(stubTrack(), speculative = true)!!.origin).isEqualTo("qbdlx")
+        assertThat(played.await()!!.origin).isEqualTo("qbdlx")
+        coVerify(exactly = 1) { qbdlx.resolve(any()) }
     }
 }
