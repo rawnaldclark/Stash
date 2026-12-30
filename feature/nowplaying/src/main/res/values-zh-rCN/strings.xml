@@ -487,4 +487,6 @@
     <string name="better_match_cellular">设置中已关闭移动数据串流。</string>
     <string name="better_match_preview_failed">无法加载该预览。请重试。</string>
     <string name="signal_bt_open_developer_options">打开开发者选项</string>
+    <string name="np_quality_lossless_title">Lossless</string>
+    <string name="tidal_sheet_crossfade">Crossfade</string>
 </resources>
