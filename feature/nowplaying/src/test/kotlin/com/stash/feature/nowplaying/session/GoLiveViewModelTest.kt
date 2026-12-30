@@ -88,8 +88,11 @@ class GoLiveViewModelTest {
         coVerify(exactly = 1) { repo.ensureKnown() }
         sessionsOn.value = true; advanceUntilIdle()
         assertThat(vm.state.value.available).isTrue()
+        // Which of the two is missing is told apart: Start a session says where to turn Community on.
+        assertThat(vm.state.value.communityOn).isTrue()
         communityOn.value = false; advanceUntilIdle()
         assertThat(vm.state.value.available).isFalse()
+        assertThat(vm.state.value.communityOn).isFalse()
         sessionsOn.value = false; communityOn.value = true; advanceUntilIdle()
         assertThat(vm.state.value.available).isFalse()
     }

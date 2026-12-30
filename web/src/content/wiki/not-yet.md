@@ -38,7 +38,7 @@ These are planned, without dates:
 
 ## On the computer and the iPhone
 
-Both are betas, and each has its own list: [desktop](/wiki/desktop#is-there-anything-the-phone-app-can-do-that-this-cant) and [iPhone](/wiki/iphone#what-works-and-what-doesnt-yet).
+Both are newer than the Android app and can do less. Each has its own list: [desktop](/wiki/desktop#is-there-anything-the-phone-app-can-do-that-this-cant) and [iPhone](/wiki/iphone#what-works-and-what-doesnt-yet).
 
 ## Ask for something
 

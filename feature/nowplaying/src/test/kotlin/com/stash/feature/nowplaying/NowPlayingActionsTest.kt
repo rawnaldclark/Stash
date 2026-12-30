@@ -50,32 +50,22 @@ class NowPlayingActionsTest {
         )
     }
 
-    // ── Go live (Sessions) ───────────────────────────────────────────────────────────────────
+    // ── Start a session ──────────────────────────────────────────────────────────────────────
 
-    @Test fun `Go live shows only while Sessions is on, right after Listen together`() {
-        assertTrue(NowPlayingAction.GO_LIVE !in menuActions(NowPlayingAction.DefaultPins, solo))
-        val menu = menuActions(NowPlayingAction.DefaultPins, solo.copy(sessionsOn = true))
-        assertEquals(menu.indexOf(LISTEN_TOGETHER) + 1, menu.indexOf(NowPlayingAction.GO_LIVE))
+    @Test fun `a session is started from outside one, whether Community is on or off`() {
+        assertTrue(isActionAvailable(LISTEN_TOGETHER, solo))
+        assertTrue(isActionAvailable(LISTEN_TOGETHER, solo.copy(communityAvailable = true)))
+        // In one, private or public, its own top bar has Invite, Leave and End.
+        assertFalse(isActionAvailable(LISTEN_TOGETHER, solo.copy(inRoom = true)))
+        assertEquals(R.string.np_hidden_together, hiddenReason(LISTEN_TOGETHER, solo.copy(inRoom = true)))
+        assertTrue(LISTEN_TOGETHER in editableActions(NowPlayingAction.DefaultPins, solo.copy(inRoom = true)))
     }
 
-    @Test fun `Go live is for outside a room, and stays while this phone is on the air`() {
-        val on = solo.copy(sessionsOn = true)
-        // A private room, and someone else's session: it would have to end or leave first.
-        assertTrue(!isActionAvailable(NowPlayingAction.GO_LIVE, on.copy(inRoom = true)))
-        assertTrue(!isActionAvailable(NowPlayingAction.GO_LIVE, on.copy(inRoom = true, inSession = true)))
-        // On the air it reads "On the air".
-        assertTrue(isActionAvailable(NowPlayingAction.GO_LIVE, on.copy(inRoom = true, inSession = true, hostingSession = true)))
-    }
-
-    @Test fun `a session has its own room, so Listen together isn't offered in one`() {
-        assertTrue(isActionAvailable(LISTEN_TOGETHER, solo.copy(inRoom = true)))
-        assertTrue(!isActionAvailable(LISTEN_TOGETHER, solo.copy(inRoom = true, inSession = true)))
-    }
-
-    @Test fun `the pin editor lists Go live only while Sessions is on, or while it's still pinned`() {
-        assertTrue(NowPlayingAction.GO_LIVE !in editableActions(NowPlayingAction.DefaultPins, solo))
-        assertTrue(NowPlayingAction.GO_LIVE in editableActions(NowPlayingAction.DefaultPins, solo.copy(sessionsOn = true)))
-        assertTrue(NowPlayingAction.GO_LIVE in editableActions(NowPlayingAction.DefaultPins + NowPlayingAction.GO_LIVE, solo))
+    @Test fun `its words come from the screen, and the row shows one icon whatever they are`() {
+        val going = actionVisual(LISTEN_TOGETHER, ActionVisualState(sessionLabel = "Going live…"))
+        assertEquals("Going live…", going.label)
+        assertFalse(going.active)
+        assertEquals(going.icon, actionVisual(LISTEN_TOGETHER, ActionVisualState(sessionLabel = "Start a session")).icon)
     }
 
     // ── order ────────────────────────────────────────────────────────────────────────────────
@@ -112,7 +102,8 @@ class NowPlayingActionsTest {
         assertFalse(RADIO in menu)
         assertFalse(QUEUE in menu)
         assertFalse(PLAYBACK_SPEED in menu)
-        assertTrue(LISTEN_TOGETHER in menu)
+        assertFalse(LISTEN_TOGETHER in menu)
+        assertTrue(SHARE in menu)
     }
 
     @Test fun `casting hides Speed only`() {
@@ -349,7 +340,7 @@ class NowPlayingActionsTest {
         assertTrue(NowPlayingAction.RADIO in shown)
         assertTrue(NowPlayingAction.PLAYBACK_SPEED in shown)
         // A library song keeps them all.
-        assertTrue(SCANNED_HIDDEN.all { isActionAvailable(it, ctx.copy(isScannedSong = false, sessionsOn = true)) })
+        assertTrue(SCANNED_HIDDEN.all { isActionAvailable(it, ctx.copy(isScannedSong = false)) })
     }
 
     // ── View Album / View Artist ─────────────────────────────────────────────────────────────

@@ -215,10 +215,12 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch {
             val sorts = libraryPreferencesStore.loadLibrarySorts()
             val filter = libraryPreferencesStore.getSourceFilter()
+            val flacRate = libraryPreferencesStore.getFlacRate()
             _controls.update {
                 it.copy(
                     sorts = sorts.keeping(it.sorts, sortsUserSet),
                     sourceFilter = if (sourceFilterUserSet) it.sourceFilter else filter,
+                    flacRate = if (sourceFilterUserSet) it.flacRate else flacRate,
                 )
             }
             // Cold start with Genre saved: the screen's first "shown" may have come before this read.
@@ -468,6 +470,7 @@ class LibraryViewModel @Inject constructor(
         val albums = allAlbums
 
         // -- Apply source filter --
+        var flacRates = emptyList<Int>()
         val sourceFiltered = when (controls.sourceFilter) {
             SourceFilter.ALL -> allTracks
             SourceFilter.YOUTUBE -> allTracks.filter { it.source == MusicSource.YOUTUBE }
@@ -475,7 +478,12 @@ class LibraryViewModel @Inject constructor(
             // Codec set kept in sync with com.stash.core.ui.components.FlacBadge
             // (and com.stash.data.download.lossless.AudioFormat.LOSSLESS_CODECS).
             // Worth duplicating — short list, short reach across modules.
-            SourceFilter.FLAC -> allTracks.filter { it.isDownloaded && it.fileFormat.lowercase() in LOSSLESS_CODECS }
+            SourceFilter.FLAC -> {
+                val flacs = allTracks.filter { it.isDownloaded && it.fileFormat.lowercase() in LOSSLESS_CODECS }
+                flacRates = flacRatesOf(flacs)
+                val rate = controls.flacRate
+                if (rate == null) flacs else flacs.filter { it.flacRate == rate }
+            }
             // The batch-upgrade worklist: downloaded but still lossy.
             // A cloud song is the user's own file, never sent to the lossless lookup.
             SourceFilter.NON_FLAC -> allTracks.filter {
@@ -517,6 +525,8 @@ class LibraryViewModel @Inject constructor(
             searchQuery = controls.searchQuery,
             sorts = controls.sorts,
             sourceFilter = controls.sourceFilter,
+            flacRate = controls.flacRate.takeIf { controls.sourceFilter == SourceFilter.FLAC },
+            flacRates = flacRates,
             tracks = sortedTracks,
             playlists = sortedPlaylists,
             recentlyAdded = libraryData.recentlyAdded,
@@ -732,11 +742,16 @@ class LibraryViewModel @Inject constructor(
         listScrolling.value = scrolling
     }
 
-    /** Filter tracks by source (All / YouTube / Spotify). */
-    fun setSourceFilter(filter: SourceFilter) {
+    /** Filter tracks by source (All / YouTube / Spotify). Picking FLAC starts at every sample rate. */
+    fun setSourceFilter(filter: SourceFilter) = setFilter(filter, flacRate = null)
+
+    /** Only the FLACs of one sample rate, in Hz (see FlacRates.kt); null = every FLAC. */
+    fun setFlacRate(rateHz: Int?) = setFilter(SourceFilter.FLAC, rateHz)
+
+    private fun setFilter(filter: SourceFilter, flacRate: Int?) {
         sourceFilterUserSet = true
-        _controls.update { it.copy(sourceFilter = filter) }
-        viewModelScope.launch { libraryPreferencesStore.setSourceFilter(filter) }
+        _controls.update { it.copy(sourceFilter = filter, flacRate = flacRate) }
+        viewModelScope.launch { libraryPreferencesStore.setSourceFilter(filter, flacRate) }
     }
 
     /**
@@ -1126,15 +1141,22 @@ class LibraryViewModel @Inject constructor(
     }
 
     /**
-     * Creates a new empty custom playlist with the given [name]. Trims input
+     * Creates a new empty custom playlist with the given [name] ("+" › New playlist). Trims input
      * and no-ops if the trimmed name is blank. The new playlist will appear
-     * in the Library Playlists section automatically (Room Flow).
+     * in the Library Playlists section automatically (Room Flow); [onCreated] gets its id, to open it.
      */
-    fun createPlaylist(name: String) {
+    fun createPlaylist(name: String, onCreated: (Long) -> Unit = {}) {
         val trimmed = name.trim()
         if (trimmed.isBlank()) return
         viewModelScope.launch {
-            musicRepository.createPlaylist(trimmed)
+            onCreated(musicRepository.createPlaylist(trimmed))
+        }
+    }
+
+    /** Rename one of the listener's own playlists. The card follows its row; a refusal says so. */
+    fun renamePlaylist(playlist: Playlist, name: String) {
+        viewModelScope.launch {
+            if (!musicRepository.renamePlaylist(playlist.id, name)) _userMessages.tryEmit("Couldn't rename this playlist. Try again.")
         }
     }
 
@@ -1273,6 +1295,8 @@ private data class ControlState(
     val searchQuery: String = "",
     val sorts: LibrarySorts = LibrarySorts(),
     val sourceFilter: SourceFilter = SourceFilter.ALL,
+    /** Read only under [SourceFilter.FLAC]; see [LibraryUiState.flacRate]. */
+    val flacRate: Int? = null,
 )
 
 /**

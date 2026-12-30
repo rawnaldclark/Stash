@@ -282,7 +282,7 @@ class SyncNotificationManager @Inject constructor(
         notificationManager.notify(NOTIFICATION_ID_RATE_LIMITED, notification)
     }
 
-    /** A song landed again after YouTube asked us to wait: "Downloads slowed down" goes. */
+    /** A song landed again after YouTube asked us to wait, or nothing is queued any more: "Downloads slowed down" goes. */
     fun cancelRateLimited() {
         notificationManager.cancel(NOTIFICATION_ID_RATE_LIMITED)
     }

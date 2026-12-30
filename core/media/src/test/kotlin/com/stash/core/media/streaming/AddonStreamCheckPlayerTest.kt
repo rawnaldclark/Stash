@@ -38,6 +38,7 @@ import com.stash.core.media.service.isResolvedForCrossfade
 import com.stash.data.download.lossless.LosslessSourceHealthGate
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -86,7 +87,7 @@ class AddonStreamCheckPlayerTest {
     /** Every path the media host was asked for, in order. */
     private val requested = CopyOnWriteArrayList<String?>()
     private val check = AddonStreamCheck(gate).apply { log = { lines += it } }
-    private val resolver: StreamSourceRegistry = mockk()
+    private val resolver: StreamSourceRegistry = mockk { every { searchRefusedFor(any()) } returns false }
     private val dao: TrackDao = mockk { coEvery { getById(any()) } returns null }
     private val players = mutableListOf<ExoPlayer>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

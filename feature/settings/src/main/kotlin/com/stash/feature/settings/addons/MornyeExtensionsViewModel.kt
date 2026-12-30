@@ -122,10 +122,15 @@ class MornyeExtensionsViewModel @Inject constructor(
                 val first = manager.read()
                 apply(first)
                 // A fresh install has read no repository yet, so its list would say "All installed" over nothing until
-                // Refresh: the first open reads the repositories itself, showing "Loading" meanwhile.
-                if (first is MornyeManager.Result.Ok && first.value.catalogue.isEmpty()) {
-                    uiState.update { it.copy(loaded = false) }
-                    apply(manager.refresh())
+                // Refresh: the first open reads the repositories itself, showing "Loading" meanwhile. An old list stays on
+                // show while it is read anew, as if Refresh had been pressed: an install from it would be refused.
+                if (first is MornyeManager.Result.Ok && MornyeManager.listIsOld(first.value)) {
+                    if (first.value.catalogue.isEmpty()) {
+                        uiState.update { it.copy(loaded = false) }
+                        apply(manager.refresh())
+                    } else {
+                        refresh()
+                    }
                 }
             }
             // A verification that finished: what the extension needs has changed.

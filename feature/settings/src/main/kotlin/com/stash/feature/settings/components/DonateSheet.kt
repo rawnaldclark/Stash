@@ -48,10 +48,11 @@ import com.stash.feature.settings.R
 object DonateLinks {
     const val KOFI = "https://ko-fi.com/rawnald"
     const val PAYPAL_RAWN = "https://www.paypal.me/rawnaldclark"
-    const val SPONSORS = "https://github.com/sponsors/rawnaldclark"
+    const val SPONSORS_RAWN = "https://github.com/sponsors/rawnaldclark"
     /** rawn's Stripe Payment Link in INR with UPI on, for supporters in India. */
     const val UPI = "https://buy.stripe.com/bJe4gz5uP8GP7z454D1gs00"
     const val PAYPAL_EVO = "https://www.paypal.com/paypalme/Paraliyzedevo"
+    const val SPONSORS_EVO = "https://github.com/sponsors/Paraliyzedevo"
 }
 
 /** One donate button: its label and the URL it opens. */
@@ -101,7 +102,7 @@ fun DonateSheet(
                 links = listOf(
                     DonateLink(R.string.settings_donate_kofi, DonateLinks.KOFI),
                     DonateLink(R.string.settings_donate_paypal, DonateLinks.PAYPAL_RAWN),
-                    DonateLink(R.string.settings_donate_sponsors, DonateLinks.SPONSORS),
+                    DonateLink(R.string.settings_donate_sponsors, DonateLinks.SPONSORS_RAWN),
                     DonateLink(R.string.settings_donate_upi, DonateLinks.UPI),
                 ),
                 hint = R.string.settings_donate_upi_hint,
@@ -111,7 +112,10 @@ fun DonateSheet(
                 avatar = R.drawable.donate_avatar_evo,
                 name = "Evo (Paraliyzed_evo)",
                 role = R.string.settings_donate_role_codev,
-                links = listOf(DonateLink(R.string.settings_donate_paypal, DonateLinks.PAYPAL_EVO)),
+                links = listOf(
+                    DonateLink(R.string.settings_donate_paypal, DonateLinks.PAYPAL_EVO),
+                    DonateLink(R.string.settings_donate_sponsors, DonateLinks.SPONSORS_EVO),
+                ),
                 hint = null,
                 onOpenUrl = onOpenUrl,
             )

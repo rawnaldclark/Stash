@@ -141,6 +141,15 @@ val playlistsDebugBaseUrl: String =
     (localProperties.getProperty("playlists.baseUrl") ?: System.getenv("STASH_PLAYLISTS_BASE_URL")).orEmpty().trim().trimEnd('/')
         .ifEmpty { playlistsReleaseBaseUrl }
 
+// Back covers from Discogs: a server of Stash's own, since Discogs answers only apps with a key (December 1, 2026) and a
+// key in here could be read by anyone. "" for now: there is no server in this release, so the app leaves Discogs alone and
+// shows what the Cover Art Archive has. `discogs.serverUrl` in local.properties (or DISCOGS_SERVER_URL in the environment)
+// points a build at one.
+val discogsServerDefault = ""
+val discogsServerUrl: String =
+    (localProperties.getProperty("discogs.serverUrl") ?: System.getenv("DISCOGS_SERVER_URL")).orEmpty().trim()
+        .ifEmpty { discogsServerDefault }
+
 /**
  * The debug build's network security config: the main one (no cleartext anywhere), plus cleartext for exactly the
  * host of `sync.baseUrl` when that is an http:// address (a Worker under `wrangler dev` on this PC).
@@ -188,8 +197,8 @@ android {
         applicationId = "com.stash.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 165
-        versionName = "0.9.129"
+        versionCode = 166
+        versionName = "0.9.130"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Cloud storage sign-in. OneDrive redirects to `${applicationId}://oauth/onedrive` (the
         // data:cloud manifest declares it, so debug and release each get their own); Dropbox to
@@ -205,6 +214,7 @@ android {
         buildConfigField("String", "LASTFM_API_SECRET", "\"$lastFmApiSecret\"")
         buildConfigField("String", "LASTFM_EXTRA_API_KEYS", "\"$lastFmExtraApiKeys\"")
         buildConfigField("String", "LASTFM_PROXY_URL", "\"$lastFmProxyUrl\"")
+        buildConfigField("String", "DISCOGS_SERVER_URL", "\"$discogsServerUrl\"")
         // v0.9.13: TipJarRepository fetches the public supporters JSON from
         // this URL on Home foreground (cache-aware, ~15 min refresh). Edit
         // the JSON and push to update the supporter list without an APK

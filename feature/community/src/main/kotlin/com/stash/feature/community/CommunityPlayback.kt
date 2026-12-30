@@ -60,6 +60,8 @@ class CommunityChartPlayer @Inject constructor(
                 started = true
                 onStarted()
             } else {
+                // Something else plays by now, or a friend's session does: the posts still to come aren't for that queue.
+                if (player.queueReplaced(CommunityListenTracker.CHART_SOURCE)) break
                 countFor(post, songs)
                 player.addToQueue(songs)
             }

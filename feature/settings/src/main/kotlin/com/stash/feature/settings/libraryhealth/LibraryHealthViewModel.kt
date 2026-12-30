@@ -4,8 +4,6 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
 import com.stash.core.data.audio.AudioDurationExtractor
 import com.stash.core.data.db.dao.LibraryHealthBucket
 import com.stash.core.data.db.dao.TrackDao
@@ -303,6 +301,10 @@ class LibraryHealthViewModel @Inject constructor(
                 }
                 val adoption = withContext(io) { adoptExistingFilesUseCase.adopt() }
                 Log.i(TAG, "adoption: scanned=${adoption.scanned} adopted=${adoption.adopted}")
+                // A recognised file came with no sample rate or bit depth: read them from the file.
+                if (adoption.adopted > 0) {
+                    runCatching { runQualityInfoBackfill() }.onFailure { Log.w(TAG, "quality sweep not asked for", it) }
+                }
 
                 _state.update {
                     it.copy(
@@ -332,9 +334,7 @@ class LibraryHealthViewModel @Inject constructor(
      * more than 500 lossless rows missing quality info.
      */
     fun runQualityInfoBackfill() {
-        WorkManager.getInstance(appContext).enqueue(
-            OneTimeWorkRequestBuilder<QualityInfoBackfillWorker>().build()
-        )
+        QualityInfoBackfillWorker.enqueue(appContext)
     }
 
     companion object {

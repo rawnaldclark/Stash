@@ -24,7 +24,8 @@ import androidx.room.PrimaryKey
  *   "Data provided by Discogs" link the Discogs API terms ask for; null when nothing came from it.
  *
  * A pure cache: no foreign keys, one row per album played. A failed lookup (offline, MusicBrainz
- * down) writes nothing, so it is tried again later.
+ * down) writes nothing, so it is tried again later; one that only Discogs failed keeps what the
+ * archive gave, attempted at the epoch, so it is shown and tried again too.
  */
 @Entity(tableName = "album_back_covers")
 data class AlbumBackCoverEntity(
