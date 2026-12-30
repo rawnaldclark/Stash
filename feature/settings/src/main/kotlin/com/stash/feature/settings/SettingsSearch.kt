@@ -79,6 +79,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_stream_on_cellular_title), SettingsPage.PLAYBACK, listOf("mobile data", "5g", "lte"), key = SettingsKey.STREAM_ON_CELLULAR),
         // The mode's names before 2026-11-01 stay findable: "stream only", "download mode".
         SettingsSearchEntry(s(R.string.settings_search_online_or_offline), SettingsPage.PLAYBACK, listOf("stream only", "download mode", "mode"), key = SettingsKey.ONLINE_OR_OFFLINE),
+        SettingsSearchEntry(s(R.string.settings_song_tap_radio_title), SettingsPage.PLAYBACK, listOf("song radio", "all songs", "home", "search", "popular tracks"), key = SettingsKey.SONG_TAP_RADIO),
         SettingsSearchEntry(s(R.string.settings_autoplay_radio_title), SettingsPage.PLAYBACK, listOf("endless", "keep playing", "continue"), key = SettingsKey.AUTOPLAY_RADIO),
         SettingsSearchEntry(s(R.string.settings_radio_start_at_once_title), SettingsPage.PLAYBACK, listOf("one tap", "skip", "radio sheet", "quick", "instant", "default radio"), key = SettingsKey.RADIO_START_AT_ONCE),
         SettingsSearchEntry(s(R.string.settings_radio_reach_title), SettingsPage.PLAYBACK, listOf("depth", "close", "mixed", "far out", "deep cuts", "discovery"), key = SettingsKey.RADIO_REACH),
@@ -95,7 +96,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_prefer_tidal_aac_streaming_title), SettingsPage.AUDIO, key = SettingsKey.PREFER_TIDAL_AAC),
         SettingsSearchEntry(s(R.string.settings_prefer_cloud_copies_title), SettingsPage.AUDIO, listOf("dropbox", "onedrive", "google drive", "allowance", "own files"), key = SettingsKey.PREFER_CLOUD_COPIES),
         SettingsSearchEntry(s(R.string.settings_download_quality_title), SettingsPage.AUDIO, listOf("format", "flac", "aac", "opus", "mp3"), key = SettingsKey.DOWNLOAD_QUALITY),
-        SettingsSearchEntry(s(R.string.settings_flac_quality_title), SettingsPage.AUDIO, listOf("max", "hi res", "cd", "24 bit", "192"), key = SettingsKey.FLAC_QUALITY),
+        SettingsSearchEntry(s(R.string.settings_flac_quality_title), SettingsPage.AUDIO, listOf("max", "hi res", "cd", "24 bit", "192", "96", "48", "44.1", "khz", "sample rate", "dac"), key = SettingsKey.FLAC_QUALITY),
         SettingsSearchEntry(s(R.string.settings_auto_flac_upgrade_title), SettingsPage.AUDIO, key = SettingsKey.AUTO_FLAC_UPGRADE),
         SettingsSearchEntry(s(R.string.settings_tidal_aac_fallback_title), SettingsPage.AUDIO, key = SettingsKey.TIDAL_AAC_FALLBACK),
         SettingsSearchEntry(s(R.string.settings_lossy_fallback_title), SettingsPage.AUDIO, listOf("jiosaavn", "youtube"), key = SettingsKey.LOSSY_FALLBACK),

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stash.core.auth.TokenManager
 import com.stash.core.auth.model.AuthState
+import com.stash.core.data.db.dao.SavedSongsOnPhone
 import com.stash.core.data.db.dao.SyncHistoryDao
 import com.stash.core.data.db.entity.SyncHistoryEntity
 import com.stash.core.data.sync.AuthExpiryState
@@ -387,6 +388,18 @@ class SyncViewModel @Inject constructor(
                 initialValue = 0,
             )
 
+    /** Each saved playlist's songs and how many are on the phone, by playlist id. Empty until they've been counted. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val savedSongsOnPhone: StateFlow<Map<Long, SavedSongsOnPhone>> =
+        streamingPreference.enabled.distinctUntilChanged()
+            .flatMapLatest { streamOnly -> playlistDao.observeSavedSongsOnPhone(withSynced = !streamOnly) }
+            .map { rows -> rows.associateBy { it.playlistId } }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = emptyMap(),
+            )
+
     /**
      * Reactive count of FAILED rows in download_queue. Drives the
      * "Failed Downloads" card on the Sync tab — the card hides itself
@@ -527,10 +540,18 @@ class SyncViewModel @Inject constructor(
      * Per-source auth expiry state from SyncStateManager. The Sync tab's
      * AuthExpiredBanner subscribes to this flow and renders nothing when
      * `anyExpired == false`, so re-auth surfaces only when probes flag a
-     * problem at sync start.
+     * problem at sync start. A flag counts only while its service is connected,
+     * as on the Accounts screen: it is kept over a restart, and a sign-in that is
+     * gone altogether is not one that ran out.
      */
     val authExpiry: StateFlow<AuthExpiryState> =
-        syncStateManager.authExpiry
+        combine(
+            syncStateManager.authExpiry,
+            spotifyAccounts.spotifyAuthState,
+            tokenManager.youTubeAuthState,
+        ) { expiry, spotify, youtube ->
+            expiry.cleared(spotify = spotify !is AuthState.Connected, youtube = youtube !is AuthState.Connected)
+        }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000),
@@ -667,7 +688,8 @@ class SyncViewModel @Inject constructor(
      * is Stream only plus new playlists on Home: the whole account shows up
      * after one sync and nothing downloads. "Save to this phone" is Download
      * mode, and opens the first account's playlists so the user can pick what
-     * to save while the sync reads them. Either way the sync starts now.
+     * to save while the sync reads them; playlists made in Stash wait to be
+     * picked too. Either way the sync starts now.
      */
     fun onArrivalChosen(streamEverything: Boolean) {
         _uiState.update { it.copy(showArrivalSheet = false) }
@@ -675,6 +697,7 @@ class SyncViewModel @Inject constructor(
             // Written before the sync starts: DiffWorker reads both once per run.
             streamingPreference.setEnabled(streamEverything)
             syncPreferencesManager.setArrivalChosen(pinNewPlaylists = streamEverything)
+            if (!streamEverything) playlistDao.leaveOwnPlaylistsUnpicked()
             startSync()
             if (!streamEverything) {
                 val state = _uiState.value

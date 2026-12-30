@@ -495,6 +495,10 @@ class HomeViewModel @Inject constructor(
      * instantly via the loading emission (null rows = keep previous), and
      * the loaded emission replaces wholesale — even when empty — so stale
      * content never survives a completed fetch. Fail-soft as before.
+     *
+     * Rows that failed for want of internet are asked for again once the
+     * phone is back online ([HomeDiscoveryRepository.reconnects]); the ones
+     * that loaded come from its cache.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val discoveryFlow: Flow<DiscoveryUi> = combine(
@@ -517,7 +521,7 @@ class HomeViewModel @Inject constructor(
                     ),
                 )
             } else {
-                genreFilter
+                combine(genreFilter, homeDiscoveryRepository.reconnects) { label, _ -> label }
                     .flatMapLatest { label ->
                         flow<Pair<String, DiscoveryUi?>> {
                             val genreId = GenreCatalog.idFor(label)
@@ -741,19 +745,12 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
-     * Delete a user-built Stash Mix: removes the materialized playlist (via
-     * the protected-playlist cascade, NOT blacklisting), then deletes the
-     * backing recipe row.
-     *
-     * Order matters: capture the recipe BEFORE the cascade runs, because
-     * `deletePlaylistWithCascade` nulls the recipe's `playlist_id` FK
-     * (SET_NULL), after which `findByPlaylistId` would no longer resolve it.
+     * Delete a user-built Stash Mix and the recipe behind it. Only the mix goes: its songs, their
+     * downloads and their listening history stay ([MusicRepository.deleteMix]).
      */
     fun deleteCustomMix(playlist: Playlist) {
         viewModelScope.launch {
-            val recipe = recipeDao.findByPlaylistId(playlist.id) // capture BEFORE cascade nulls the FK
-            musicRepository.deletePlaylistWithCascade(playlist.id, alsoBlacklist = false)
-            recipe?.let { recipeDao.deleteCustom(it.id) }
+            musicRepository.deleteMix(playlist.id)
             val msg = runCatching {
                 context.getString(R.string.home_msg_deleted, playlist.name)
             }.getOrNull() ?: "Deleted “${playlist.name}”"

@@ -1034,6 +1034,27 @@ interface TrackDao {
     )
     suspend fun findByAlias(kind: String, value: String): TrackEntity?
 
+    /**
+     * Of [youtubeIds], the videos whose song is downloaded, again whenever a song changes. Each stands for the row
+     * [findByYoutubeIdOrAlias] finds: the one holding it, or the one a merge pointed it at when no row does. Bound
+     * twice, so at most half of [com.stash.core.data.db.SQLITE_BIND_LIMIT] at a time.
+     */
+    @Query(
+        """
+        SELECT t.youtube_id FROM tracks t
+        WHERE t.youtube_id IN (:youtubeIds) AND t.is_downloaded = 1
+        UNION
+        SELECT a.value FROM track_aliases a INNER JOIN tracks t ON t.id = a.track_id
+        WHERE a.kind = 'youtube_id' AND a.value IN (:youtubeIds) AND t.is_downloaded = 1
+          AND NOT EXISTS (SELECT 1 FROM tracks own WHERE own.youtube_id = a.value)
+        """,
+    )
+    fun observeDownloadedYoutubeIds(youtubeIds: List<String>): Flow<List<String>>
+
+    /** Of [trackIds] (at most [com.stash.core.data.db.SQLITE_BIND_LIMIT]), the downloaded songs, again whenever a song changes. */
+    @Query("SELECT id FROM tracks WHERE id IN (:trackIds) AND is_downloaded = 1")
+    fun observeDownloadedIds(trackIds: List<Long>): Flow<List<Long>>
+
     @Query("SELECT * FROM track_aliases WHERE kind = :kind AND value IN (:values)")
     suspend fun aliasRowsRaw(kind: String, values: List<String>): List<TrackAliasEntity>
 
@@ -1549,9 +1570,10 @@ interface TrackDao {
     suspend fun setFileSize(trackId: Long, sizeBytes: Long)
 
     /**
-     * Returns up to 500 downloaded lossless tracks whose `bits_per_sample`
-     * or `sample_rate_hz` is still NULL. Used by [QualityInfoBackfillWorker]
-     * to fill in quality metadata for tracks downloaded before v0.9.11.
+     * Returns up to [limit] downloaded lossless tracks after row [afterId], in
+     * row order, whose `bits_per_sample` or `sample_rate_hz` is still NULL.
+     * Used by [QualityInfoBackfillWorker] to fill in quality metadata for
+     * tracks downloaded before v0.9.11, and for files recognised on disk.
      *
      * Codec set mirrors the Library lossless filter so we don't pointlessly
      * probe Opus/MP3/AAC files where bit-depth has no meaning.
@@ -1563,10 +1585,12 @@ interface TrackDao {
           AND file_path IS NOT NULL
           AND LOWER(file_format) IN ('flac', 'alac', 'wav', 'ape', 'tta', 'wv', 'aiff')
           AND (bits_per_sample IS NULL OR sample_rate_hz IS NULL)
-        LIMIT 500
+          AND id > :afterId
+        ORDER BY id
+        LIMIT :limit
         """
     )
-    suspend fun getMissingQualityInfo(): List<TrackEntity>
+    suspend fun getMissingQualityInfo(afterId: Long, limit: Int): List<TrackEntity>
 
     /**
      * Writes a single track's quality metadata. Called per-row by the

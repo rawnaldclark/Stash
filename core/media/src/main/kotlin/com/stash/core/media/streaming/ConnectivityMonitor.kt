@@ -37,9 +37,11 @@ import javax.inject.Singleton
  * `getNetworkCapabilities()` call is cheap enough that adding a Flow
  * abstraction would be over-engineering for v1.
  *
- * Connectivity is sampled at decision time. The one callback is
+ * Connectivity is sampled at decision time. The callbacks are
  * [meteredChanges], for Data saver: a stream link saved on Wi-Fi must be
- * dropped the moment the phone moves to mobile data, not at the next tap.
+ * dropped the moment the phone moves to mobile data, not at the next tap;
+ * and [connectedChanges], for the "No internet connection" bar, which has
+ * to go when the internet is back.
  */
 @Singleton
 class ConnectivityMonitor @Inject constructor(
@@ -54,9 +56,28 @@ class ConnectivityMonitor @Inject constructor(
      */
     fun isConnected(): Boolean {
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        return reachesInternet(caps)
     }
+
+    private fun reachesInternet(caps: NetworkCapabilities): Boolean =
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+
+    /** [isConnected] now, then each time it changes. Registered while collected. */
+    fun connectedChanges(): Flow<Boolean> = callbackFlow {
+        trySend(isConnected())
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                trySend(reachesInternet(caps))
+            }
+
+            override fun onLost(network: Network) {
+                trySend(false)
+            }
+        }
+        val registered = runCatching { cm.registerDefaultNetworkCallback(callback) }.isSuccess
+        awaitClose { if (registered) runCatching { cm.unregisterNetworkCallback(callback) } }
+    }.distinctUntilChanged()
 
     /**
      * True iff the active network uses the cellular transport. False when

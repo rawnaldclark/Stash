@@ -30,6 +30,10 @@
         <item quantity="one">Downloading %d song again: it saved as a short clip</item>
         <item quantity="other">Downloading %d songs again: they saved as short clips</item>
     </plurals>
+    <!-- Once each time an extension's verification runs out by itself. %1$s: the extension's name, such as Tidal. Two lines at most. -->
+    <string name="extension_ran_out">%1$s needs to be verified again. Other sources play your songs until then.</string>
+    <!-- The button beside it: opens that extension's verification page. -->
+    <string name="extension_ran_out_verify">Verify</string>
 
     <!-- The bottom bar's five tabs. Short: five sit side by side under their icons. -->
     <string name="nav_home">Home</string>

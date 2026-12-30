@@ -28,7 +28,7 @@ internal fun lyricsHaveText(state: LyricsViewState): Boolean =
 
 /** True when the lyrics' provider's terms do not allow copying them out of the app. */
 internal fun lyricsCopyBlocked(state: LyricsViewState): Boolean =
-    lyricsHaveText(state) && lyricsAttributionOf(state) != null
+    lyricsHaveText(state) && lyricsAttributionOf(state)?.termsBarCopy == true
 
 /** The whole lyrics as plain text, or null when there is nothing to copy or the provider forbids it. */
 internal fun lyricsCopyText(state: LyricsViewState): String? {

@@ -59,6 +59,17 @@ internal fun PlaylistEntity.isLikedPlaylist(): Boolean =
  */
 internal fun PlaylistEntity.isSavedAlbumForAuto(): Boolean = SavedAlbums.isSavedAlbum(type, source, sourceId)
 
+/** A radio or mix, synced or made by Stash. Your Downloads (DOWNLOADS_MIX) is a playlist, not a mix. */
+private fun PlaylistEntity.isMixForAuto(): Boolean =
+    type == PlaylistType.DAILY_MIX || type == PlaylistType.STASH_MIX
+
+/** The car's Playlists tab: everything but the mixes ([mixesForAuto]) and the saved albums ([albumsForAuto]). */
+internal fun playlistsForAuto(all: List<PlaylistEntity>): List<PlaylistEntity> =
+    all.filterNot { it.isMixForAuto() || it.isSavedAlbumForAuto() }
+
+/** The car's Mixes tab: Daily Discover, Stash Mixes and the synced mixes and radios. */
+internal fun mixesForAuto(all: List<PlaylistEntity>): List<PlaylistEntity> = all.filter { it.isMixForAuto() }
+
 /**
  * The car's Albums: Library > Albums as Download mode lists it, one entry per album (copies saved on
  * two services merged), and only an album with every song on the phone, since the car plays what's

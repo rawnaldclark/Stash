@@ -55,6 +55,28 @@ class MornyeManagerTest {
         notice,
     )
 
+    /** What the page reads when one repository was last read at each of [readAt]. */
+    private fun listed(vararg readAt: Long?, offered: Boolean = true) = runBlocking {
+        val repositories = readAt.mapIndexed { i, at -> """{"id":"r$i","url":"u","name":"n","official":false,"refreshed_at":$at,"error":null,"count":1}""" }
+        val catalogue = """{"repository":"r0","id":"tidal","version":"1.2.26","display_name":"Tidal","description":"d","compatible":true,"installed":null,"update":false}"""
+        val backend = Backend().apply {
+            replies["state"] = { """{"installed":[],"catalogue":[${if (offered) catalogue else ""}],"repositories":[${repositories.joinToString(",")}]}""" }
+        }
+        (manager(backend, mutableListOf()).read() as MornyeManager.Result.Ok).value
+    }
+
+    @Test fun `a list kept for long is read anew before anything is installed from it, a fresh one is not`() {
+        val now = 1_798_000_000_000L
+        val hour = 60 * 60_000L
+        assertThat(MornyeManager.listIsOld(listed(now - 60_000), now)).isFalse()
+        assertThat(MornyeManager.listIsOld(listed(now - 27 * 24 * hour), now)).isTrue()
+        // One of two is enough, one never read counts, and so does a clock that was set back.
+        assertThat(MornyeManager.listIsOld(listed(now, now - 2 * hour), now)).isTrue()
+        assertThat(MornyeManager.listIsOld(listed(now, null), now)).isTrue()
+        assertThat(MornyeManager.listIsOld(listed(now + 5 * hour), now)).isTrue()
+        assertThat(MornyeManager.listIsOld(listed(now, offered = false), now)).isTrue()
+    }
+
     @Test fun `one switch sets the engine and the play order together`() = runBlocking<Unit> {
         val backend = Backend().apply { replies["state"] = { state } }
         val written = mutableListOf<Written>()

@@ -11,12 +11,14 @@
     Every other sign-in goes too, as in the app's own settings backup (DatabaseBackupManager.NEVER_BACKED_UP): the Qobuz
     login (qbdlx_creds), the Spotify, YouTube, SoundCloud and Discord sign-ins (auth_tokens), the Last.fm session
     (lastfm_session), the ListenBrainz token (listenbrainz) and this install's own pass for Stash's Tidal
-    (tidal_install_pass). A new phone signs in or registers again.
+    (tidal_install_pass). A new phone signs in or registers again. So does what the last sync found out about them
+    (auth_expiry: which sign-in ran out).
     The songs still owed a catalogue lookup (owed_tag_lookups) are track ids of this phone's library, so they stay too, and so
     are the likes on their way to Spotify, YouTube Music and Last.fm (like_mirror), the queue that was playing last
     (playback_state) and the newest song whose cover was looked for (art_backfill_schedule).
     Mornye extensions (their packages, what they sealed and the Keystore-sealed key, all in no_backup/mornye and
-    no_backup/mornye.key) are logins too and stay on this phone: a new phone installs them again.
+    no_backup/mornye.key) are logins too and stay on this phone: a new phone installs them again. So does which of them the
+    listener was told has run out (mornye_run_out).
     And the three that were already left out of the app's own backup but not of this one: the Community key
     (community_preference), the Ko-fi supporter token (supporter) and the download queue's Pause (download_queue_state).
 -->
@@ -27,6 +29,8 @@
         <exclude domain="database" path="stash_sync.db-shm" />
         <exclude domain="database" path="stash_sync.db-journal" />
         <exclude domain="sharedpref" path="stash_auth_keyset_prefs.xml" />
+        <exclude domain="sharedpref" path="auth_expiry.xml" />
+        <exclude domain="sharedpref" path="mornye_run_out.xml" />
         <exclude domain="sharedpref" path="weblink_handoff.xml" />
         <exclude domain="sharedpref" path="weblink_inbox.xml" />
         <exclude domain="sharedpref" path="weblink_mirror.xml" />
@@ -58,6 +62,8 @@
         <exclude domain="database" path="stash_sync.db-shm" />
         <exclude domain="database" path="stash_sync.db-journal" />
         <exclude domain="sharedpref" path="stash_auth_keyset_prefs.xml" />
+        <exclude domain="sharedpref" path="auth_expiry.xml" />
+        <exclude domain="sharedpref" path="mornye_run_out.xml" />
         <exclude domain="sharedpref" path="weblink_handoff.xml" />
         <exclude domain="sharedpref" path="weblink_inbox.xml" />
         <exclude domain="sharedpref" path="weblink_mirror.xml" />

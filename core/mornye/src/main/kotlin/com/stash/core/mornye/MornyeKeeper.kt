@@ -19,6 +19,8 @@ class MornyeKept(
     val quality: String?,
     val bitDepth: Int? = null,
     val sampleRate: Int? = null,
+    /** The file's own length, as the engine measured it. */
+    val durationMs: Long? = null,
 )
 
 /**
@@ -217,7 +219,7 @@ class MornyeKeeper(
             } catch (e: IOException) {
                 return null
             }
-            return MornyeKept(destination, done.codec, done.quality, done.bitDepth, done.sampleRate)
+            return MornyeKept(destination, done.codec, done.quality, done.bitDepth, done.sampleRate, done.durationMs)
         } finally {
             withContext(NonCancellable) { runCatching { song.release() } }
         }
@@ -253,7 +255,7 @@ class MornyeKeeper(
             } catch (e: IOException) {
                 throw MornyeKeepException(MornyeKeepException.Kind.LOCAL)
             }
-            return MornyeKept(destination, done.codec, done.quality, done.bitDepth, done.sampleRate)
+            return MornyeKept(destination, done.codec, done.quality, done.bitDepth, done.sampleRate, done.durationMs)
         } finally {
             // Whatever happened: the job goes (a download still running stops, the work folder is removed).
             withContext(NonCancellable) { runCatching { engine.release(started.token) } }

@@ -7,6 +7,12 @@ import android.net.NetworkCapabilities
 import com.google.common.truth.Truth.assertThat
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
+import io.mockk.verify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 /**
@@ -57,6 +63,36 @@ class ConnectivityMonitorTest {
         every { cm.getNetworkCapabilities(network) } returns caps
 
         assertThat(monitor.isConnected()).isFalse()
+    }
+
+    private fun caps(validated: Boolean): NetworkCapabilities = mockk {
+        every { hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) } returns true
+        every { hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) } returns validated
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun connectedChanges_saysHowItIs_thenEachChange() = runTest {
+        every { cm.activeNetwork } returns null
+        every { cm.getNetworkCapabilities(null) } returns null
+        val callback = slot<ConnectivityManager.NetworkCallback>()
+        every { cm.registerDefaultNetworkCallback(capture(callback)) } returns Unit
+        every { cm.unregisterNetworkCallback(any<ConnectivityManager.NetworkCallback>()) } returns Unit
+        val seen = mutableListOf<Boolean>()
+        val collecting = launch { monitor.connectedChanges().collect { seen += it } }
+        runCurrent()
+
+        // Wi-Fi joins, but nothing gets through it yet; then it does, and says so twice; then it's gone.
+        callback.captured.onCapabilitiesChanged(mockk(), caps(validated = false))
+        callback.captured.onCapabilitiesChanged(mockk(), caps(validated = true))
+        callback.captured.onCapabilitiesChanged(mockk(), caps(validated = true))
+        callback.captured.onLost(mockk())
+        runCurrent()
+        collecting.cancel()
+        runCurrent()
+
+        assertThat(seen).containsExactly(false, true, false).inOrder()
+        verify { cm.unregisterNetworkCallback(callback.captured) }
     }
 
     @Test

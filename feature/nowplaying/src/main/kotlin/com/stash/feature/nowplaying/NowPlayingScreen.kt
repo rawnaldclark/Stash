@@ -336,7 +336,7 @@ fun NowPlayingScreen(
     val togetherOffline by together.offlineMode.collectAsStateWithLifecycle()
     val room = togetherState as? ListenTogetherState.InRoom
     var showStartTogether by remember { mutableStateOf(false) }
-    // Google Cast (spec 2026-10-06 §5). Hidden on phones without Play Services.
+    // Both Google Cast and DLNA speakers use the same picker.
     val castViewModel: com.stash.feature.nowplaying.cast.CastViewModel = hiltViewModel()
     val castConnection by castViewModel.connection.collectAsStateWithLifecycle()
     // Where the music plays: this phone, a speaker or a linked browser (Remote v2 §6).

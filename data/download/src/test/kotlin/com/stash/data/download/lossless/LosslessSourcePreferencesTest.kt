@@ -1,6 +1,7 @@
 package com.stash.data.download.lossless
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
@@ -25,7 +26,11 @@ class LosslessSourcePreferencesTest {
         prefs.clearBitchordServer()
         prefs.setLosslessOfflineDismissed(false)
         prefs.setPlayOrder(null)
-        prefs.writeRawForTest { it.remove(stringPreferencesKey("play_order_off")) }
+        prefs.writeRawForTest {
+            it.remove(stringPreferencesKey("play_order_off"))
+            it.remove(stringPreferencesKey("lossless_quality_tier"))
+            it.remove(booleanPreferencesKey("enabled")) // set by another class, it makes MAX the default tier
+        }
     }
 
     /** The play order (add-ons phase 4 §2.8): nothing saved is automatic; a drag saves the whole order. */
@@ -48,6 +53,24 @@ class LosslessSourcePreferencesTest {
         prefs.setPlayOrderOff("tidal", off = false)
         prefs.setPlayOrderOff("addon:builtin", off = false)
         assertThat(prefs.playOrderOff.first()).isEmpty()
+    }
+
+    /** Stash's default tier is marked in Settings, but brings no song down until the user picks one. */
+    @Test fun `the download rate has no ceiling until a tier is picked, the default one included`() = runTest {
+        assertThat(prefs.qualityTierNow()).isEqualTo(LosslessQualityTier.HI_RES)
+        assertThat(prefs.rateCeilingNow()).isEqualTo(LosslessQualityTier.MAX)
+        assertThat(prefs.qualityTierPicked.first()).isFalse()
+        for (picked in listOf(LosslessQualityTier.HI_RES, LosslessQualityTier.HI_RES_48, LosslessQualityTier.CD)) {
+            prefs.setQualityTier(picked)
+            assertThat(prefs.qualityTierNow()).isEqualTo(picked)
+            assertThat(prefs.rateCeilingNow()).isEqualTo(picked)
+            assertThat(prefs.qualityTierPicked.first()).isTrue()
+        }
+        // A name this build doesn't know is no pick.
+        prefs.writeRawForTest { it[stringPreferencesKey("lossless_quality_tier")] = "HI_RES_384" }
+        assertThat(prefs.rateCeilingNow()).isEqualTo(LosslessQualityTier.MAX)
+        assertThat(prefs.qualityTierPicked.first()).isFalse()
+        prefs.writeRawForTest { it.remove(stringPreferencesKey("lossless_quality_tier")) }
     }
 
     /** The priority list no screen ever wrote is gone with the play order: the startup purge deletes a stored one. */

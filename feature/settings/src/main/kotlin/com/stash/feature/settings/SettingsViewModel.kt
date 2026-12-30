@@ -492,6 +492,13 @@ class SettingsViewModel @Inject constructor(
             true,
         )
 
+    val songTapRadio: kotlinx.coroutines.flow.StateFlow<Boolean> =
+        autoplayRadioPreference.songTapRadio.stateIn(
+            viewModelScope,
+            kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000),
+            false,
+        )
+
     /** Which engine builds stations: Stash's Last.fm graph, or YouTube Music. Stash by default. */
     val radioEngine: kotlinx.coroutines.flow.StateFlow<com.stash.core.data.radio.RadioEngineId> =
         radioEnginePreference.engine.stateIn(
@@ -538,6 +545,10 @@ class SettingsViewModel @Inject constructor(
 
     fun onHeadphoneResumeOnReconnectToggle(enabled: Boolean) {
         viewModelScope.launch { headphonePreference.setResumeOnReconnect(enabled) }
+    }
+
+    fun onSongTapRadioToggle(enabled: Boolean) {
+        viewModelScope.launch { autoplayRadioPreference.setSongTapRadio(enabled) }
     }
 
     val otherAppSound: kotlinx.coroutines.flow.StateFlow<com.stash.core.data.prefs.OtherAppSound> =
@@ -2209,6 +2220,11 @@ class SettingsViewModel @Inject constructor(
             losslessPrefs.setEnabled(enabled)
         }
     }
+
+    /** Whether the user picked the lossless quality tier: the default one limits no download's sample rate. */
+    val losslessQualityTierPicked: StateFlow<Boolean> =
+        losslessPrefs.qualityTierPicked
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     /**
      * Persist the user's lossless quality tier. Forward-only: existing

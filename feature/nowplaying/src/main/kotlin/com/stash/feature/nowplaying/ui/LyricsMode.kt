@@ -209,7 +209,8 @@ private fun LyricsAttributionFooter(
     val uriHandler = LocalUriHandler.current
     val uploadedBy = stringResource(R.string.lyrics_credit_uploaded_by)
     val madeBy = stringResource(R.string.lyrics_credit_made_by)
-    val text = remember(attribution, uploadedBy, madeBy, uriHandler) {
+    val submittedBy = stringResource(R.string.lyrics_credit_submitted_by)
+    val text = remember(attribution, uploadedBy, madeBy, submittedBy, uriHandler) {
         // As the Discogs credit does: a phone with no browser for the link does nothing, not crash.
         val openLink = LinkInteractionListener { link ->
             (link as? LinkAnnotation.Url)?.let { runCatching { uriHandler.openUri(it.url) } }
@@ -217,9 +218,18 @@ private fun LyricsAttributionFooter(
         buildAnnotatedString {
             // Spicy Lyrics' attribution, which its terms ask for: kept in English, like the
             // Discogs credit ("Data provided by Discogs"), with the provider's own name.
-            append(attribution.provider?.let { "Lyrics from $it" } ?: "Lyrics source unknown")
+            val providerText = attribution.provider?.let { "Lyrics from $it" } ?: "Lyrics source unknown"
+            val providerUrl = attribution.providerUrl
+            if (providerUrl != null) {
+                // Unison: the provider itself is the link (to the song's page), so a wrong line can be reported there.
+                val style = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))
+                withLink(LinkAnnotation.Url(providerUrl, style, openLink)) { append(providerText) }
+            } else {
+                append(providerText)
+            }
             attribution.credits?.let {
-                person(uploadedBy, it.uploaderName, it.uploaderUrl, openLink)
+                // Unison words its submitter "Submitted by"; Spicy's uploader stays "Uploaded by".
+                person(if (providerUrl != null) submittedBy else uploadedBy, it.uploaderName, it.uploaderUrl, openLink)
                 person(madeBy, it.makerName, it.makerUrl, openLink)
             }
         }

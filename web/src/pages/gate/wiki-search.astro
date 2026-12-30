@@ -1,0 +1,138 @@
+---
+/**
+ * What the wiki's search found. A template like the early-access pages beside it: the Worker fills in the words that were
+ * asked for and the list, and serves it at /search (worker/search.js).
+ */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import WikiEnd from '../../components/wiki/WikiEnd.astro';
+import WikiSearch from '../../components/wiki/WikiSearch.astro';
+import { POPULAR } from '../../data/wiki';
+---
+
+<BaseLayout title="Search the wiki" description="Search the Stash wiki." path="/search" noindex themeColor="#8fcdf0">
+  <section class="top">
+    <div class="container inner">
+      <p class="where"><a href="/wiki">Wiki</a></p>
+      <h1>Search the wiki</h1>
+      <WikiSearch big class="ask" />
+    </div>
+  </section>
+
+  <div class="container inner below">
+    <div data-if="found">
+      <h2><span data-fill="count">Answers</span> for “<span data-fill="q">your question</span>”</h2>
+      <ol class="results" role="list" data-html="results"></ol>
+    </div>
+
+    <div data-if="nothing">
+      <h2>Nothing for “<span data-fill="q">your question</span>”</h2>
+      <p class="hint">Try one or two words, like “playlist” or “battery”, or look through <a href="/wiki/all">every question</a>.</p>
+    </div>
+
+    <div data-if="empty">
+      <h2>Asked most</h2>
+      <ul class="popular">
+        {POPULAR.map(({ href, label }) => <li><a href={href}>{label}</a></li>)}
+      </ul>
+    </div>
+
+    <WikiEnd />
+  </div>
+</BaseLayout>
+
+<style>
+  .top {
+    --focus-ring: var(--ink);
+    margin-top: calc(-1 * var(--header-height));
+    padding-block: calc(var(--header-height) + clamp(20px, 3.4vw, 48px)) clamp(32px, 4vw, 56px);
+    background: var(--sky);
+  }
+
+  .inner {
+    max-width: calc(860px + 2 * var(--gutter));
+  }
+
+  .where a {
+    color: inherit;
+    font-weight: 500;
+  }
+
+  h1 {
+    margin-top: 14px;
+    font-size: clamp(2.5rem, 1.4rem + 4vw, 4.5rem);
+    letter-spacing: -0.045em;
+    line-height: 0.98;
+  }
+
+  .top :global(.ask) {
+    margin-top: 24px;
+  }
+
+  .below {
+    display: grid;
+    gap: clamp(40px, 5vw, 64px);
+    padding-block: clamp(32px, 4vw, 56px) clamp(56px, 8vw, 112px);
+  }
+
+  h2 {
+    font-size: clamp(1.375rem, 1.2rem + 0.7vw, 1.75rem);
+    letter-spacing: -0.03em;
+    overflow-wrap: anywhere;
+  }
+
+  .hint {
+    margin-top: 12px;
+    color: var(--text-2);
+  }
+
+  .popular {
+    margin-top: 12px;
+    padding-left: 1.2em;
+    line-height: 2;
+  }
+
+  .results {
+    margin-top: 18px;
+  }
+
+  /* The Worker writes the list, so its parts have none of this file's scoped classes. */
+  .results :global(li) {
+    padding-block: 18px;
+    border-top: 2px solid var(--ink);
+  }
+
+  .results :global(li:last-child) {
+    border-bottom: 2px solid var(--ink);
+  }
+
+  .results :global(li > a) {
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.25;
+  }
+
+  .results :global(.where) {
+    display: block;
+    margin-top: 2px;
+    color: var(--link);
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  .results :global(p) {
+    margin-top: 6px;
+    color: var(--text-2);
+  }
+
+  .results :global(mark) {
+    background: none;
+    color: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--lilac);
+    text-decoration-thickness: 3px;
+  }
+</style>

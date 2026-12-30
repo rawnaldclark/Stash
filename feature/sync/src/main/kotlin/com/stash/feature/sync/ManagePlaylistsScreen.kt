@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.stash.core.data.db.dao.SavedSongsOnPhone
 import com.stash.core.data.mix.LastFmRecommendationState
 import com.stash.core.model.PlaylistType
 import com.stash.core.ui.theme.SpaceGrotesk
@@ -123,6 +124,7 @@ fun ManagePlaylistsScreen(
     // Issue #255: the Last.fm manage surface is driven by recommendation state.
     val lastFmState by viewModel.lastFmState.collectAsStateWithLifecycle()
     val streamOnly by viewModel.streamingEnabled.collectAsStateWithLifecycle()
+    val onPhone by viewModel.savedSongsOnPhone.collectAsStateWithLifecycle()
 
     if (source == SyncSource.LASTFM) {
         Scaffold(
@@ -362,6 +364,7 @@ fun ManagePlaylistsScreen(
                 PlaylistSaveRow(
                     row = row,
                     saved = row.saved(streamOnly),
+                    onPhone = onPhone[row.id],
                     onToggle = { viewModel.onSavePlaylist(row.id, it) },
                     onSetInLibrary = { viewModel.onSetInLibrary(row.id, it) },
                     onSetStack = { viewModel.onSetStack(row.id, it) },
@@ -443,6 +446,7 @@ fun ManagePlaylistsScreen(
 private fun PlaylistSaveRow(
     row: SyncPlaylistRow,
     saved: Boolean,
+    onPhone: SavedSongsOnPhone?,
     onToggle: (Boolean) -> Unit,
     onSetInLibrary: (Boolean) -> Unit,
     onSetStack: (Boolean) -> Unit,
@@ -477,7 +481,9 @@ private fun PlaylistSaveRow(
             Text(
                 text = when {
                     !inLibrary -> stringResource(R.string.sync_manage_not_in_library)
-                    saved -> stringResource(R.string.sync_manage_on_phone, songs)
+                    !saved -> songs
+                    row.savedState(onPhone) == SavedState.All -> stringResource(R.string.sync_manage_on_phone, songs)
+                    row.savedState(onPhone) == SavedState.Partly -> stringResource(R.string.sync_manage_on_phone_some, songs, onPhone?.onPhone ?: 0)
                     else -> songs
                 },
                 style = MaterialTheme.typography.bodySmall,

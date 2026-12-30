@@ -55,6 +55,13 @@ class LyricsCopyTest {
         assertEquals(LyricsCopyItem.Blocked, lyricsMenuItemsFor(plain, offsetMs = null, canSaveToFile = false).copy)
     }
 
+    @Test fun `Unison lyrics are copyable, their terms don't bar it`() {
+        val unison = LyricsAttribution("Unison", null, providerUrl = "https://unison.betterlyrics.org/song/x", termsBarCopy = false)
+        val plain = LyricsViewState.Plain("hello", unison)
+        assertEquals("hello", lyricsCopyText(plain))
+        assertEquals(false, lyricsCopyBlocked(plain))
+    }
+
     @Test fun `no lyrics, no copy entry`() {
         for (state in listOf(LyricsViewState.Loading, LyricsViewState.None, LyricsViewState.Instrumental, LyricsViewState.Error(true))) {
             assertNull(lyricsCopyText(state))

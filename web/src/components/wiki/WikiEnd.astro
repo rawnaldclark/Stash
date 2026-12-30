@@ -1,0 +1,60 @@
+---
+/** The end of every wiki page: where to go when the answer wasn't there. */
+import Icon from '../Icon.astro';
+import { CHECKED } from '../../data/wiki';
+import { LINKS } from '../../data/site';
+
+interface Props {
+  /** The Markdown file's name, for "Suggest a change"; the pages without one leave it out. */
+  id?: string;
+}
+
+const { id } = Astro.props;
+---
+
+<aside class="end" aria-label="More help">
+  <h2>Didn't find it?</h2>
+  <p>Ask on the Discord. Answers come fast there.</p>
+  <div class="actions">
+    <a class="button button-primary button-small" href={LINKS.discord}><Icon name="discord" size="18px" />Ask on Discord</a>
+    {
+      id && (
+        <a class="button button-secondary button-small" href={`${LINKS.github}/edit/master/web/src/content/wiki/${id}.md`}>
+          Suggest a change
+        </a>
+      )
+    }
+  </div>
+  <p class="checked">Checked against Stash {CHECKED.version} on {CHECKED.date}.</p>
+</aside>
+
+<style>
+  .end {
+    padding: clamp(24px, 4vw, 36px);
+    border-radius: var(--radius-2xl);
+    background: var(--elevated);
+  }
+
+  h2 {
+    font-size: 1.5rem;
+    letter-spacing: -0.03em;
+  }
+
+  p {
+    margin-top: 8px;
+    max-width: 52ch;
+    color: var(--text-2);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 20px;
+  }
+
+  .checked {
+    margin-top: 20px;
+    font-size: 0.875rem;
+  }
+</style>

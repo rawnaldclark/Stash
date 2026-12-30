@@ -16,6 +16,12 @@ data class LibraryUiState(
     /** Each list's own sort (see [SortList]). */
     val sorts: LibrarySorts = LibrarySorts(),
     val sourceFilter: SourceFilter = SourceFilter.ALL,
+
+    /** Under [SourceFilter.FLAC]: the one sample rate shown, in Hz (see FlacRates.kt); null = any. */
+    val flacRate: Int? = null,
+
+    /** Under [SourceFilter.FLAC]: the rates the library's FLACs come in; empty under any other filter. */
+    val flacRates: List<Int> = emptyList(),
     val tracks: List<Track> = emptyList(),
 
     /**
@@ -86,6 +92,9 @@ enum class SortOrder {
 
     /** Playlists, artists and albums with the most songs first. */
     MOST_SONGS,
+
+    /** A playlist's page: the playlist's own order, the listener's (Edit order) or the service's. */
+    PLAYLIST_ORDER,
 }
 
 /**

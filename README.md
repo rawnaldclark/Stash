@@ -52,7 +52,7 @@ No Stash account, no analytics, your logins stay encrypted on your phone. Free a
 ####  Sound
 - Real FLAC, up to Hi-Res
 - 5-band EQ, bass boost, crossfade, normalizer
-- Cast to Chromecast and Nest speakers
+- Cast to Chromecast, Nest speakers and DLNA speakers on your local network
 
 </td>
     <td width="50%" valign="top">
@@ -185,6 +185,15 @@ Disconnecting clears your status right away and deletes the token from your phon
 ## FAQ
 
 <details>
+<summary><b>Can I start a radio just by tapping a song?</b></summary>
+
+Turn on **Settings → Playback → Start song radio on tap**. Tap a song in your library, All Songs, Home recommendations, search results or an artist’s popular tracks. The song plays first. Stash looks for similar songs in the background and adds them after it. Offline, the original list still plays.
+
+Album, playlist and liked song taps keep their normal queues, as do Play all and Shuffle. Leave **Autoplay radio** on if you want radio to follow the last song in those queues.
+
+</details>
+
+<details>
 <summary><b>Download or stream, what's the difference?</b></summary>
 <br>
 
@@ -258,6 +267,7 @@ Stash is free and always will be. If it's earned a spot on your phone and you wa
       <br><sub>co-dev, makes the beta builds</sub>
       <br><br>
       <a href="https://www.paypal.com/paypalme/Paraliyzedevo"><img src="https://img.shields.io/badge/PayPal-donate-00457C?style=for-the-badge&logo=paypal&logoColor=white" alt="Donate to Evo on PayPal"></a>
+      <a href="https://github.com/sponsors/Paraliyzedevo"><img src="https://img.shields.io/badge/GitHub_Sponsors-monthly-db61a2?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor Paraliyzed_evo on GitHub"></a>
     </td>
   </tr>
 </table>

@@ -14,7 +14,9 @@ data class DiscordActivity(
     val state: String? = null,
     val assets: Assets? = null,
     val timestamps: Timestamps? = null,
-    val buttons: List<Button>? = null,
+    /** The buttons' labels; where they lead is in [metadata], in the same order. */
+    val buttons: List<String>? = null,
+    val metadata: Metadata? = null,
 ) {
     @Serializable
     data class Assets(
@@ -27,7 +29,7 @@ data class DiscordActivity(
     )
 
     @Serializable
-    data class Button(val label: String? = null, val url: String? = null)
+    data class Metadata(@SerialName("button_urls") val buttonUrls: List<String>? = null)
 
     @Serializable
     data class Timestamps(val start: Long? = null, val end: Long? = null)
@@ -41,9 +43,4 @@ data class DiscordSession(
 
 enum class DiscordActivityType(val value: Int) {
     Playing(0), Listening(2), Watching(3),
-}
-
-/** Which of the activity's lines the short status shows ("Listening to ..."): its name, its state or its details. */
-enum class DiscordStatusDisplayType(val value: Int) {
-    Name(0), State(1), Details(2),
 }

@@ -45,6 +45,8 @@ class AutoplayRadioPreferenceTest {
     @Test
     fun a_onWhenNothingStored() = runTest {
         assertTrue(prefs.enabled.first())
+        assertFalse(prefs.songTapRadio.first())
+        assertFalse(AutoplayRadioPreference.Off.songTapRadio.first())
     }
 
     @Test
@@ -58,6 +60,19 @@ class AutoplayRadioPreferenceTest {
         prefs.setEnabled(false)
         assertFalse(prefs.enabled.first())
         prefs.setEnabled(true)
+        assertTrue(prefs.enabled.first())
+    }
+
+    @Test
+    fun d_songTapRadioRoundTripsIndependentlyOfAutoplay() = runTest {
+        prefs.setEnabled(false)
+        prefs.setSongTapRadio(true)
+        assertTrue(prefs.songTapRadio.first())
+        assertFalse(prefs.enabled.first())
+        prefs.setEnabled(true)
+        assertTrue(prefs.songTapRadio.first())
+        prefs.setSongTapRadio(false)
+        assertFalse(prefs.songTapRadio.first())
         assertTrue(prefs.enabled.first())
     }
 }
