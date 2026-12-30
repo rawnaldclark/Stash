@@ -66,6 +66,7 @@ class HiResOutputControllerTest {
         every { state } returns MutableStateFlow(EqState())
         every { heard } returns MutableStateFlow(EqState())
         every { plan } returns MutableStateFlow(EqPlan.OFF)
+        every { keepsBitPerfect } returns MutableStateFlow(false)
     }
     private val dacGate = mockk<EqDacGate>(relaxed = true)
     private val loudness = mockk<LoudnessController> { every { state } returns MutableStateFlow(LoudnessState()) }

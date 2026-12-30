@@ -1,6 +1,7 @@
 package com.stash.feature.settings.equalizer
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -65,6 +66,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -99,6 +101,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -107,7 +110,9 @@ import com.stash.core.media.equalizer.BitPerfectDac
 import com.stash.core.media.equalizer.EqLooks
 import com.stash.core.media.equalizer.EqMath
 import com.stash.core.media.equalizer.Look
+import com.stash.core.media.equalizer.LoudnessState
 import com.stash.core.ui.components.LocalOpenSound
+import com.stash.core.ui.components.LocalOpenVolumeBoost
 import com.stash.core.ui.components.SheetNavigationBarUnscrimmed
 import com.stash.core.ui.components.StashSwitch
 import com.stash.core.ui.components.sheetBarsFollow
@@ -117,12 +122,14 @@ import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * The Sound sheet's host, once for the app: provides [LocalOpenSound] to [content] and shows the sheet over it when
- * asked (from Now Playing, from Settings › Audio & Quality › Equalizer), and "Use the equalizer on this DAC?" whenever
- * a DAC that can play bit-perfect meets an equalizer that shapes the sound for the first time.
+ * The Sound sheet's host, once for the app: provides [LocalOpenSound] and [LocalOpenVolumeBoost] to [content] and shows
+ * the sheet over it when asked (from Now Playing, from Settings › Audio & Quality › Equalizer or Volume boost), and
+ * "Use the equalizer on this DAC?" whenever a DAC that can play bit-perfect meets an equalizer that shapes the sound
+ * for the first time.
  */
 @Composable
 fun SoundSheetHost(
@@ -130,9 +137,11 @@ fun SoundSheetHost(
     content: @Composable () -> Unit,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
-    val openSound = remember { { open = true } }
-    CompositionLocalProvider(LocalOpenSound provides openSound) { content() }
-    if (open) SoundSheet(viewModel = viewModel, onDismiss = { open = false })
+    var atBoost by rememberSaveable { mutableStateOf(false) }
+    val openSound = remember { { atBoost = false; open = true } }
+    val openVolumeBoost = remember { { atBoost = true; open = true } }
+    CompositionLocalProvider(LocalOpenSound provides openSound, LocalOpenVolumeBoost provides openVolumeBoost) { content() }
+    if (open) SoundSheet(viewModel = viewModel, atBoost = atBoost, onDismiss = { open = false })
     val ask by viewModel.askDac.collectAsStateWithLifecycle()
     ask?.let { dac ->
         DacQuestionDialog(
@@ -143,10 +152,13 @@ fun SoundSheetHost(
     }
 }
 
-/** The Sound sheet: the equalizer B ("the curve is the control"), over whatever is on screen. */
+/**
+ * The Sound sheet: the equalizer B ("the curve is the control") and the volume boost under it, over whatever is on
+ * screen. [atBoost]: opened for the boost, which a small phone has to scroll to.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SoundSheet(viewModel: SoundViewModel, onDismiss: () -> Unit) {
+fun SoundSheet(viewModel: SoundViewModel, onDismiss: () -> Unit, atBoost: Boolean = false) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -194,6 +206,7 @@ fun SoundSheet(viewModel: SoundViewModel, onDismiss: () -> Unit) {
         SoundSheetContent(
             state = state,
             actions = remember(viewModel) { SoundActions.of(viewModel) },
+            atBoost = atBoost,
             onClose = {
                 scope.launch { sheetState.hide() }.invokeOnCompletion { if (!sheetState.isVisible) onDismiss() }
             },
@@ -213,6 +226,7 @@ data class SoundActions(
     val renameLook: (String, String) -> Unit,
     val deleteLook: (String) -> Unit,
     val setComparing: (Boolean) -> Unit,
+    val setBoost: (Float) -> Unit,
 ) {
     companion object {
         fun of(vm: SoundViewModel) = SoundActions(
@@ -226,6 +240,7 @@ data class SoundActions(
             renameLook = vm::renameLook,
             deleteLook = vm::deleteLook,
             setComparing = vm::setComparing,
+            setBoost = vm::setBoost,
         )
     }
 }
@@ -236,15 +251,23 @@ fun SoundSheetContent(
     state: SoundUiState,
     actions: SoundActions,
     onClose: () -> Unit,
+    atBoost: Boolean = false,
 ) {
     val casting = state.castingTo != null
+    val scroll = rememberScrollState()
+    LaunchedEffect(atBoost) {
+        // Laid out first: until then there is no end to scroll to.
+        if (!atBoost) return@LaunchedEffect
+        val end = snapshotFlow { scroll.maxValue }.first { it != Int.MAX_VALUE }
+        scroll.animateScrollTo(end, tween(350, easing = FastOutSlowInEasing))
+    }
     var naming by remember { mutableStateOf<LookNaming?>(null) }
     val sheetTitle = stringResource(R.string.sound_title)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .semantics { paneTitle = sheetTitle }
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -283,6 +306,7 @@ fun SoundSheetContent(
             onReset = actions.reset,
             onSave = { naming = if (state.canSave) LookNaming.Save else LookNaming.Full },
         )
+        BoostPart(db = state.boostDb, out = state.boostOut, onChange = actions.setBoost)
     }
     when (val n = naming) {
         null -> Unit
@@ -314,6 +338,7 @@ private sealed interface LookNaming {
 private fun truthLine(state: SoundUiState): String = when {
     state.comparing -> stringResource(R.string.sound_comparing)
     !state.on && state.dac != null -> stringResource(R.string.sound_off_bit_perfect, state.dac.name)
+    !state.on && state.boostDb > 0f -> stringResource(R.string.sound_off_boosted)
     !state.on -> stringResource(R.string.sound_off)
     else -> "" // on: nothing is made quieter for the boosts (the spec of 12-17), so there is no line to say
 }
@@ -941,6 +966,89 @@ private fun ToneTrack(value: Float, fill: Color, onSurface: Color) {
         drawRoundRect(onSurface.copy(alpha = 0.3f), Offset(mid - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height), CornerRadius(1.dp.toPx()))
         val x = size.width * (value + 6f) / 12f
         if (x != mid) drawRoundRect(fill, Offset(minOf(x, mid), top), Size(abs(x - mid), h), CornerRadius(h / 2f))
+    }
+}
+
+// ── Volume boost ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** "Off", "+6 dB". */
+@Composable
+internal fun boostText(db: Float): String =
+    if (db > 0f) stringResource(R.string.sound_db, formatDb(db.toDouble())) else stringResource(R.string.sound_boost_off)
+
+/**
+ * The volume boost, under a line of its own: it is not the equalizer's, whose switch, Reset and looks leave it alone.
+ * Off at the start; under the slider what it does, a word of care once it is up, or why it can't reach what plays
+ * now ([out]; what it is set to stays, for when it can).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BoostPart(db: Float, out: BoostOut?, onChange: (Float) -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val name = stringResource(R.string.sound_boost)
+    val valueText = boostText(db)
+    val line = when (out) {
+        is BoostOut.Elsewhere -> stringResource(R.string.sound_boost_elsewhere, out.device)
+        BoostOut.TidalApp -> stringResource(R.string.sound_boost_tidal)
+        is BoostOut.BitPerfect -> stringResource(R.string.sound_boost_bit_perfect, out.name)
+        null -> stringResource(if (db > 0f) R.string.sound_boost_care else R.string.sound_boost_about)
+    }
+    val reach by animateFloatAsState(if (out == null) 1f else 0.4f, tween(350, easing = FastOutSlowInEasing), label = "reach")
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("sound_boost_part")) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(onSurface.copy(alpha = 0.08f)))
+        Row(
+            modifier = Modifier.alpha(reach).fillMaxWidth().padding(top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(name, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = onSurface, modifier = Modifier.weight(1f))
+            Text(
+                valueText,
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MaterialTheme.typography.titleSmall.fontFamily, fontSize = 14.sp),
+                color = if (db > 0f) onSurface else muted,
+            )
+        }
+        Slider(
+            value = db,
+            onValueChange = { onChange(it) },
+            valueRange = 0f..LoudnessState.BOOST_MAX_DB,
+            steps = LoudnessState.BOOST_MAX_DB.toInt() - 1, // whole dB
+            enabled = out == null,
+            modifier = Modifier
+                .alpha(reach)
+                .fillMaxWidth()
+                .height(44.dp)
+                .semantics {
+                    contentDescription = name
+                    stateDescription = valueText
+                }
+                .testTag("sound_boost"),
+            thumb = { Box(Modifier.size(16.dp).clip(CircleShape).background(onSurface)) },
+            track = { s: SliderState -> BoostTrack(s.value / LoudnessState.BOOST_MAX_DB, primary, onSurface) },
+        )
+        // Two lines' room always, and one line fading into the next: nothing on the sheet moves when the words change.
+        Crossfade(line, Modifier.fillMaxWidth().heightIn(min = 36.dp), tween(350, easing = FastOutSlowInEasing), label = "boost line") { words ->
+            Text(
+                words,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                color = muted,
+            )
+        }
+    }
+}
+
+/** The boost's track: Bass's and Treble's, filled from the end that is off. */
+@Composable
+private fun BoostTrack(share: Float, fill: Color, onSurface: Color) {
+    Canvas(Modifier.fillMaxWidth().height(12.dp)) {
+        val h = 4.dp.toPx()
+        val top = (size.height - h) / 2f
+        drawRoundRect(onSurface.copy(alpha = 0.14f), Offset(0f, top), Size(size.width, h), CornerRadius(h / 2f))
+        if (share > 0f) {
+            val start = if (layoutDirection == LayoutDirection.Rtl) size.width * (1f - share) else 0f
+            drawRoundRect(fill, Offset(start, top), Size(size.width * share, h), CornerRadius(h / 2f))
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 package com.stash.core.media.equalizer
 
+import kotlin.math.roundToInt
 import kotlinx.serialization.Serializable
 
 /**
@@ -8,6 +9,9 @@ import kotlinx.serialization.Serializable
  * `currentTrackGainDb` is the gain to apply *right now* (after the smoothing
  * ramp has run to completion); `currentTargetGainDb` is what we're ramping
  * toward when a track transition fires.
+ *
+ * `boostDb` is the volume boost: how much louder than full volume every song plays, in dB, 0 (off, the default) to
+ * [BOOST_MAX_DB]. It has nothing to do with `enabled` (normalization): either works without the other.
  */
 @Serializable
 data class LoudnessState(
@@ -15,7 +19,26 @@ data class LoudnessState(
     val targetLufs: Float = -14f,
     val currentTrackGainDb: Float = 0f,
     val currentTargetGainDb: Float = 0f,
-)
+    val boostDb: Float = 0f,
+) {
+    /**
+     * What the output plays. A DAC kept bit-perfect gets no volume boost, not even the songs Android wouldn't play
+     * bit-perfect there: one song at the DAC's own level and the next one boosted would be a jump in the headphones.
+     */
+    fun heard(keepsBitPerfect: Boolean): LoudnessState = if (keepsBitPerfect && boostDb != 0f) copy(boostDb = 0f) else this
+
+    companion object {
+        /**
+         * The most volume boost, in dB: to the ear about twice as loud. Measured on songs from quiet to mastered loud,
+         * the limiter behind it stays clean up to here (a full-scale 40 Hz tone at 1.6 % distortion), and past it a song
+         * hardly gets louder: the peaks are already as high as they go.
+         */
+        const val BOOST_MAX_DB = 10f
+
+        /** A boost within its range, in whole dB; anything that isn't a number is off. */
+        fun boostWithin(db: Float): Float = if (db.isNaN()) 0f else db.coerceIn(0f, BOOST_MAX_DB).roundToInt().toFloat()
+    }
+}
 
 /**
  * Compute the per-track gain in dB to reach [target] LUFS, with two safety belts:

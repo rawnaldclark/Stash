@@ -21,6 +21,7 @@ import com.google.common.truth.Truth.assertThat
 import com.stash.core.media.equalizer.BitPerfectDac
 import com.stash.core.media.equalizer.EqLooks
 import com.stash.core.media.equalizer.Look
+import com.stash.core.media.equalizer.LoudnessState
 import com.stash.core.ui.theme.StashTheme
 import org.junit.Rule
 import org.junit.Test
@@ -38,6 +39,7 @@ class SoundSheetContentTest {
     private val compares = mutableListOf<Boolean>()
     private val saved = mutableListOf<String>()
     private val picked = mutableListOf<String>()
+    private val boosts = mutableListOf<Float>()
 
     private val actions = SoundActions(
         setOn = {},
@@ -50,6 +52,7 @@ class SoundSheetContentTest {
         renameLook = { _, _ -> },
         deleteLook = {},
         setComparing = { compares += it },
+        setBoost = { boosts += it },
     )
 
     private fun show(state: SoundUiState) = rule.setContent {
@@ -145,6 +148,46 @@ class SoundSheetContentTest {
         rule.onNodeWithText("FiiO KA3 can play your songs bit-perfect", substring = true).assertIsDisplayed()
         rule.onNodeWithTag("dac_keep").performClick()
         assertThat(answer).isFalse()
+    }
+
+    @Test fun `the volume boost is a slider from Off, in whole dB, and says what it does`() {
+        show(SoundUiState())
+        rule.onNodeWithText("Volume boost").assertIsDisplayed()
+        rule.onNodeWithText("Off").assertIsDisplayed()
+        rule.onNodeWithText("Plays music louder than your phone's highest volume.").assertIsDisplayed()
+        val slider = rule.onNodeWithTag("sound_boost")
+        slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Volume boost")))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Off"))
+        val range = slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        assertThat(range.range.start).isEqualTo(0f)
+        assertThat(range.range.endInclusive).isEqualTo(LoudnessState.BOOST_MAX_DB)
+        assertThat(range.steps).isEqualTo(9)
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(6f) }
+        assertThat(boosts).containsExactly(6f)
+    }
+
+    @Test fun `with a boost up the sheet says so, with a word of care, and the switch's line promises nothing`() {
+        show(SoundUiState(boostDb = 6f))
+        rule.onNodeWithText("+6 dB").assertIsDisplayed()
+        rule.onNodeWithText("Loud music can harm your hearing and small speakers", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Equalizer off.").assertIsDisplayed()
+        rule.onNodeWithText("You hear the song as it was made", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun `where the boost can't reach the sound it can't be set, says why, and keeps its value`() {
+        var state by mutableStateOf(SoundUiState(boostDb = 4f, boostOut = BoostOut.Elsewhere("Chrome on Windows")))
+        rule.setContent { StashTheme(darkTheme = true) { SoundSheetContent(state = state, actions = actions, onClose = {}) } }
+        for ((out, words) in listOf(
+            BoostOut.Elsewhere("Chrome on Windows") to "Chrome on Windows plays the music itself, so Stash can't make it louder.",
+            BoostOut.TidalApp to "Your Tidal app plays this song, so Stash can't make it louder.",
+            BoostOut.BitPerfect("FiiO KA3") to "FiiO KA3 plays bit-perfect, so your songs stay untouched and there's no boost.",
+        )) {
+            state = state.copy(boostOut = out)
+            rule.waitForIdle()
+            rule.onNodeWithText(words).assertIsDisplayed()
+            rule.onNodeWithTag("sound_boost").assertIsNotEnabled()
+            rule.onNodeWithText("+4 dB").assertIsDisplayed()
+        }
     }
 
     @Test fun `values read as the sheet writes them - a sign, one decimal only where needed`() {

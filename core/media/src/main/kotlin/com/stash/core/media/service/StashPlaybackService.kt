@@ -955,6 +955,7 @@ class StashPlaybackService : MediaLibraryService() {
             scope = serviceScope,
         )
         engine.initialize()
+        engine.boosted = { loudnessController.state.value.boostDb > 0f }
         crossfadeEngine = engine
         // Listen Together: focus pauses bypass ListenTogetherPlayer AND carry no focus reason (see the
         // CrossfadeEngine hooks). Outside a session events is null, so these do nothing.

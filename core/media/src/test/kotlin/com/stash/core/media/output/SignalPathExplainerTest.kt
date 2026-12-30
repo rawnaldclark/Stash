@@ -346,4 +346,17 @@ class SignalPathExplainerTest {
         assertThat(SignalPathExplainer.explain(flac1644, matched, false)!!.stage("Android").detail)
             .isEqualTo("Matched to 44.1 kHz / 24-bit, not resampled (Stash's USB driver needs 1x speed)")
     }
+
+    @Test fun `the volume boost is said on the Stash line and in the headline`() {
+        val here = out(rate = 44_100, mixerRate = 44_100)
+        val alone = SignalPathExplainer.explain(flac1644, here, dspActive = false, boosted = true)!!
+        assertThat(alone.stage("Stash").detail).isEqualTo("Volume boost in 32-bit float (no truncation)")
+        assertThat(alone.stage("Stash").ok).isFalse()
+        assertThat(alone.quality).isEqualTo(SignalQuality.ENHANCED)
+        assertThat(alone.headline).isEqualTo("Lossless + volume boost")
+
+        val both = SignalPathExplainer.explain(flac1644, here, dspActive = true, boosted = true)!!
+        assertThat(both.stage("Stash").detail).isEqualTo("EQ / normalization · Volume boost in 32-bit float (no truncation)")
+        assertThat(both.headline).isEqualTo("Lossless + your EQ + volume boost")
+    }
 }

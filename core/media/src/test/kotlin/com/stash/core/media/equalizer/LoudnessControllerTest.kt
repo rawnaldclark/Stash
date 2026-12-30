@@ -73,4 +73,20 @@ class LoudnessControllerTest {
     ctrl.flush()
     coVerify { store.write(any()) }
   }
+
+  @Test fun `setBoost sets whole dB within its range, keeps it, and leaves normalization alone`() = runTest(dispatcher) {
+    coEvery { store.read() } returns LoudnessState(enabled = false)
+    val ctrl = LoudnessController(store)
+    ctrl.awaitInit()
+    ctrl.setBoost(5.9f)
+    assertThat(ctrl.state.value.boostDb).isEqualTo(6f)
+    assertThat(ctrl.state.value.enabled).isFalse()
+    // The next song's own gain doesn't touch it.
+    ctrl.setCurrentTrackGain(-3f)
+    assertThat(ctrl.state.value.boostDb).isEqualTo(6f)
+    advanceTimeBy(250)
+    coVerify { store.write(match { it.boostDb == 6f }) }
+    ctrl.setBoost(99f)
+    assertThat(ctrl.state.value.boostDb).isEqualTo(LoudnessState.BOOST_MAX_DB)
+  }
 }

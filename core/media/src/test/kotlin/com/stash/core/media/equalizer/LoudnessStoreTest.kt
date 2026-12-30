@@ -46,4 +46,13 @@ class LoudnessStoreTest {
     val s = store.read()
     assertThat(s).isEqualTo(LoudnessState())
   }
+
+  @Test fun `the volume boost is kept - off for a record from before it, within its range whatever was written`() = runBlocking {
+    store.write(LoudnessState(boostDb = 6f))
+    assertThat(store.read().boostDb).isEqualTo(6f)
+    store.writeRaw("""{"enabled":false,"targetLufs":-14.0,"currentTrackGainDb":2.0,"currentTargetGainDb":2.0}""")
+    assertThat(store.read()).isEqualTo(LoudnessState(enabled = false, currentTrackGainDb = 2f, currentTargetGainDb = 2f))
+    store.writeRaw("""{"boostDb":60.0}""")
+    assertThat(store.read().boostDb).isEqualTo(LoudnessState.BOOST_MAX_DB)
+  }
 }

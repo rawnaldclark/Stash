@@ -59,6 +59,14 @@ class EqController @Inject constructor(
      */
     val plan: StateFlow<EqPlan> = _plan.asStateFlow()
 
+    private val _keepsBitPerfect = MutableStateFlow(false)
+
+    /**
+     * The music goes to a DAC that can play bit-perfect, and nothing of the equalizer's takes that from it: whatever else
+     * could shape the sound leaves it alone there ([LoudnessState.heard]).
+     */
+    val keepsBitPerfect: StateFlow<Boolean> = _keepsBitPerfect.asStateFlow()
+
     private var pendingWrite: Job? = null
     @Volatile private var initDone = false
 
@@ -71,10 +79,12 @@ class EqController @Inject constructor(
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             combine(_state, _comparing, dacGate.dac, dacGate.answers) { s, held, dac, answers ->
                 val heard = s.copy(on = EqDacGate.plays(s.on, dac, dac?.let { answers[it.key] }))
-                heard to held
-            }.conflate().collect { (heard, held) ->
+                Triple(heard, held, dac != null)
+            }.conflate().collect { (heard, held, onDac) ->
                 _heard.value = heard
-                _plan.value = EqPlan.of(heard, comparing = held)
+                val plan = EqPlan.of(heard, comparing = held)
+                _keepsBitPerfect.value = onDac && !plan.shapes
+                _plan.value = plan
             }
         }
     }

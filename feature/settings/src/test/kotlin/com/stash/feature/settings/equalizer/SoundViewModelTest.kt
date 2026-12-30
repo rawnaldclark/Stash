@@ -10,6 +10,10 @@ import com.stash.core.media.equalizer.EqLooks
 import com.stash.core.media.equalizer.EqMigration
 import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.EqStore
+import com.stash.core.media.equalizer.LoudnessController
+import com.stash.core.media.equalizer.LoudnessState
+import com.stash.core.media.equalizer.LoudnessStore
+import com.stash.core.media.tidal.TidalApp
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -38,6 +42,10 @@ class SoundViewModelTest {
 
     private lateinit var controller: EqController
     private lateinit var gate: EqDacGate
+    private lateinit var loudness: LoudnessController
+    private val loudnessStore = mockk<LoudnessStore>(relaxed = true).also { coEvery { it.read() } returns LoudnessState() }
+    private val tidalPlays = MutableStateFlow(false)
+    private val tidalApp = mockk<TidalApp>(relaxed = true).also { every { it.playing } returns tidalPlays }
 
     @Before fun setUp() {
         Dispatchers.setMain(dispatcher)
@@ -51,7 +59,8 @@ class SoundViewModelTest {
         gate = EqDacGate(store)
         controller = EqController(store, migration, gate)
         advanceUntilIdle() // its first read, on the test's Main
-        return SoundViewModel(controller, gate, castDevices).also { advanceUntilIdle() }
+        loudness = LoudnessController(loudnessStore)
+        return SoundViewModel(controller, gate, loudness, castDevices, tidalApp = tidalApp).also { advanceUntilIdle() }
     }
 
     @Test fun `a drag sets the band on the half dB, leaves the look, and turns the equalizer on`() = runTest(dispatcher) {
@@ -186,5 +195,37 @@ class SoundViewModelTest {
         advanceUntilIdle()
         assertThat(vm.askDac.value).isNull()
         assertThat(vm.uiState.value.on).isTrue()
+    }
+
+    @Test fun `the volume boost is not the equalizer's - its switch, looks and Reset leave it alone, and it them`() = runTest(dispatcher) {
+        val vm = vm()
+        assertThat(vm.uiState.value.boostDb).isEqualTo(0f) // off until it is turned up
+        vm.setBoost(6f)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.boostDb).isEqualTo(6f)
+        assertThat(vm.uiState.value.on).isFalse()
+        vm.pickLook("bass")
+        vm.reset()
+        vm.setOn(false)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.boostDb).isEqualTo(6f)
+        vm.setBoost(0f)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.boostDb).isEqualTo(0f)
+    }
+
+    @Test fun `what plays the music somewhere else is named as out of the boost's reach`() = runTest(dispatcher) {
+        val vm = vm()
+        assertThat(vm.uiState.value.boostOut).isNull()
+        tidalPlays.value = true
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.boostOut).isEqualTo(BoostOut.TidalApp)
+        tidalPlays.value = false
+        cast.value = CastConnection.Connected("Living room TV")
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.boostOut).isEqualTo(BoostOut.Elsewhere("Living room TV"))
+        cast.value = CastConnection.Disconnected
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.boostOut).isNull()
     }
 }
