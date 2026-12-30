@@ -335,7 +335,8 @@ fun SettingsAudioQualityScreen(
             selected = uiState.audioQuality,
             onSelect = viewModel::onQualityChanged,
             onDismiss = dismiss,
-            footer = stringResource(R.string.settings_download_quality_rates_desc),
+            // Opus is YouTube only, so JioSaavn's rates are nothing to it.
+            footer = if (mode == DownloadMode.OPUS) null else stringResource(R.string.settings_download_quality_rates_desc),
         )
         null -> Unit
     }
@@ -428,8 +429,6 @@ internal fun LosslessQualityTier.sizeHint(): String = when (this) {
 @Composable
 private fun QualityTier.displayLabel(): String = when (this) {
     QualityTier.MAX -> stringResource(R.string.settings_quality_tier_max)
-    QualityTier.BEST -> stringResource(R.string.settings_quality_tier_best)
-    QualityTier.HIGH -> stringResource(R.string.settings_quality_tier_high)
     QualityTier.NORMAL -> stringResource(R.string.settings_quality_tier_normal)
     QualityTier.LOW -> stringResource(R.string.settings_quality_tier_low)
 }

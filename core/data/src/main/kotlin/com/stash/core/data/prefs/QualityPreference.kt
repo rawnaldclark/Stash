@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.Flow
  */
 interface QualityPreference {
 
-    /** Emits the current [QualityTier], defaulting to [QualityTier.BEST]. */
+    /** Emits the current [QualityTier], defaulting to [QualityTier.MAX]. */
     val qualityTier: Flow<QualityTier>
 
     /** Persists the selected [tier] for future downloads. */

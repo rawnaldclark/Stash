@@ -297,7 +297,7 @@
     <string name="settings_download_mode_opus_desc">YouTube에서 음악 재생합니다.</string>
     <string name="settings_flac_quality_title">FLAC 음질</string>
     <string name="settings_youtube_quality_title">YouTube 음질</string>
-    <string name="settings_download_quality_rates_desc">YouTube 다운로드 음질은 아래에 설정된 음질을 적용하며, JioSaavn 다운로드 음질은 낮음 및 보통에서 96kbps, 높음에서 160kbps, 최고 및 최대에서 320kbps로 설정됩니다.</string>
+    <string name="settings_download_quality_rates_desc">YouTube 다운로드 음질은 위에 표시된 음질을 적용하며, JioSaavn 다운로드 음질은 낮음에서 96kbps, 보통에서 160kbps, 최대에서 320kbps로 설정됩니다.</string>
     <string name="settings_save_data_title">데이터 절약</string>
     <string name="settings_lossless_title">무손실</string>
     <string name="settings_lossless_subtitle_off">비활성화됨: JioSaavn 또는 YouTube에서 노래 재생합니다</string>
@@ -381,8 +381,6 @@
     <!-- Settings > Audio & Quality > AudioQualityPicker -->
     <string name="settings_audio_quality_bitrate_size">%1$d kbps ~%2$s MB/min</string>
     <string name="settings_quality_tier_max">최대</string>
-    <string name="settings_quality_tier_best">최고</string>
-    <string name="settings_quality_tier_high">높음</string>
     <string name="settings_quality_tier_normal">보통</string>
     <string name="settings_quality_tier_low">낮음</string>
     <!-- Settings > Audio & Quality > LosslessRoutingStatus -->
