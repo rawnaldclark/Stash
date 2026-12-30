@@ -148,7 +148,7 @@ class FailedMatchesViewModel @Inject constructor(
     private val trackIdentityEvents: TrackIdentityEvents,
     private val albumMatchExecutor: AlbumMatchExecutor,
     private val ytMusicApi: YTMusicApiClient,
-    @param:ApplicationContext private val context: Context? = null,
+    @param:ApplicationContext private val context: Context,
     /** Keeps an approved download's cover as the song's cover on the phone. */
     private val downloadedArt: com.stash.data.download.files.DownloadedArtRecorder? = null,
 ) : ViewModel() {
@@ -458,22 +458,14 @@ class FailedMatchesViewModel @Inject constructor(
             // indistinguishable from a button that did nothing. Always report
             // the outcome so the user knows the pass actually ran.
             val found = _resyncCandidates.value.size
-            val msg = if (context != null) {
-                if (found == 0) {
-                    context.getString(R.string.sync_failed_matches_msg_no_new_matches)
-                } else {
-                    context.resources.getQuantityString(
-                        R.plurals.sync_failed_matches_msg_found_replacements,
-                        found,
-                        found,
-                    )
-                }
+            val msg = if (found == 0) {
+                context.getString(R.string.sync_failed_matches_msg_no_new_matches)
             } else {
-                when (found) {
-                    0 -> "No new matches found."
-                    1 -> "Found 1 replacement."
-                    else -> "Found $found replacements."
-                }
+                context.resources.getQuantityString(
+                    R.plurals.sync_failed_matches_msg_found_replacements,
+                    found,
+                    found,
+                )
             }
             _userMessages.trySend(msg)
 

@@ -115,8 +115,8 @@ class FailedMatchesApproveVideoIdTest {
             downloadQueueDao, swapCoordinator, blocklistGuard,
             mockk(relaxed = true) { every { acceptDownloadOrDelete(any()) } returns true },
             trackIdentityEvents, albumMatchExecutor, mockk(relaxed = true),
-            downloadedArt = downloadedArt,
             RuntimeEnvironment.getApplication(),
+            downloadedArt = downloadedArt,
         )
     }
 
