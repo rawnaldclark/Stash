@@ -127,7 +127,7 @@
         <item quantity="other">Enregistrer %d albums ?</item>
     </plurals>
     <string name="sync_discover_mixes_off">Désactivé : aucun nouveau Mix n’est ajouté et les synchronisations sont plus courtes</string>
-    <string name="sync_lastfm_explainer">Crée une playlist rotative de titres recommandés par Last.fm, à partir de ce que vous écoutez et scrobblez le plus. Chaque actualisation remplace les suggestions ; les titres sont appariés à YouTube Music ou Spotify puis téléchargés comme toute autre synchronisation, en respectant vos réglages réseau.</string>
+    <string name="sync_lastfm_explainer">Crée une playlist rotative de titres recommandés par Last.fm, à partir de ce que vous écoutez et scrobblez le plus. Chaque actualisation remplace les suggestions ; les titres sont appariés à YouTube Music ou Spotify puis téléchargés comme toute autre synchronisation, en respectant vos paramètres réseau.</string>
     <string name="sync_dismiss_dialog_title">Arrêter de réessayer ce titre ?</string>
     <string name="sync_failed_matches_msg_invalid_video">Impossible d’approuver : cette correspondance n’est pas une vidéo YouTube valide.</string>
     <string name="sync_failed_matches_msg_blocked">Impossible d’approuver : ce titre figure sur votre liste de blocage.</string>
