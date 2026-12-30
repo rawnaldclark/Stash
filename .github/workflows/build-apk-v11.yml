@@ -7,7 +7,8 @@
 #        de carátulas)" → "Run workflow", dejando esa misma rama).
 #     2. El build corre los tests unitarios de los módulos del sistema de
 #        carátulas y, si pasan, arma el APK debug (arm64-v8a) y lo publica
-#        como prerelease "transiciones-de-caratulas" en este mismo repositorio.
+#        como prerelease "transiciones-de-caratulas-v3" (Versión 3) en
+#        este mismo repositorio.
 #
 #   DIAGNÓSTICO REMOTO: si algo falla, el log completo de Gradle (tests y
 #     assemble) queda guardado en la rama ci/build-logs, dentro de ci-logs/,
@@ -20,7 +21,8 @@
 #   La punta de Transicionesdecarátulas tal cual: el porteo completo del
 #   trabajo conjunto (configuración + transiciones + correcciones) sobre la
 #   punta del original sincronizada (upstream/master, PR #1166, 29-dic-2026;
-#   CI del porteo: 8/8 checks verdes, suite completa incluida).
+#   CI del porteo: 8/8 checks verdes, suite completa incluida), más las
+#   5 mejoras de la Versión 3 (commit 0dfa030).
 #
 # GATE DE TESTS: los tests unitarios de core:data, core:ui, feature:settings
 #   y feature:nowplaying corren ANTES de ensamblar el APK; si alguno falla, no
@@ -125,7 +127,7 @@ jobs:
       - name: Renombrar el APK
         run: |
           mkdir -p "$RUNNER_TEMP/out"
-          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/out/Stash-transiciones-de-caratulas.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/out/Stash-transiciones-de-caratulas-v3.apk"
           ls -la "$RUNNER_TEMP/out"
 
       # Diagnóstico remoto: si el build falló (tests o assemble), el log completo de
@@ -144,25 +146,25 @@ jobs:
           git commit -q -m "ci: logs de la run fallida ${GITHUB_RUN_ID} (sha ${GITHUB_SHA})" || echo "sin cambios que registrar"
           git push --force origin HEAD:refs/heads/ci/build-logs
 
-      - name: Crear la prerelease con el APK
+      - name: Crear la prerelease con el APK (Versión 3)
         if: success()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: transiciones-de-caratulas
-          name: "Stash transiciones de carátulas (rama Transicionesdecarátulas)"
+          tag_name: transiciones-de-caratulas-v3
+          name: "Stash Versión 3 — transiciones de carátulas (rama Transicionesdecarátulas)"
           draft: false
           prerelease: true
           fail_on_unmatched_files: true
           body: |
-            APK de verificación de la rama [`Transicionesdecarátulas`](https://github.com/japonxdantetodo1423/Stash/tree/Transicionesdecarátulas) — el porteo completo del trabajo conjunto (configuración + transiciones + correcciones) sobre la punta del original ya sincronizada (upstream/master, PR #1166 del 29-dic-2026). CI del porteo: 8/8 checks verdes, suite completa de tests incluida.
+            **Versión 3** — APK de verificación de la rama [`Transicionesdecarátulas`](https://github.com/japonxdantetodo1423/Stash/tree/Transicionesdecarátulas). Incluye **todo lo de la versión 2** (rama sincronizada con el original, upstream/master PR #1166 del 29-dic-2026) **más las 5 mejoras nuevas**:
 
-            **Qué contiene (todo procesado en el dispositivo, sin servicios externos):**
+            1. **Deshacer (Undo) en la barra superior de la hoja "Cover transition"**: arriba a la derecha, frente al título. Al entrar está **gris e inactivo**; al elegir una transición distinta a la que había al abrir pasa a **rojo**; un toque devuelve EXACTAMENTE la transición de entrada (un solo nivel, sin historial ni ciclo) y vuelve a gris. **Sin caché**: memoria de sesión del ViewModel — al cerrar la hoja se olvida; al reabrir arranca gris con la transición guardada. La fila de Undo de la lista de Apariencias se retiró.
+            2. **Pantalla completa sin obstrucción**: la hoja del catálogo (**Mosaics & reveals** y todas las familias) hace **scroll vertical completo** y respeta los insets inferiores (barra de navegación) — el último ítem se ve y se puede tocar sin que la interfaz lo tape, incluso en pantallas compactas.
+            3. **Fuera el mensaje de los 8 segundos**: el texto informativo inferior (`Animation: 8 s – 2/3 of the crossfade's 12 s…`) se eliminó; el runtime resuelve y centra la ventana él solo.
+            4. **Relevo de carátula centrado en el crossfade**: la portada entrante se ofrece **durante la mezcla de audio**, no al terminar la pista anterior — la transición arranca en los últimos segundos de la pista saliente y su pico o cruce cae en el **punto medio de la ventana del crossfade** (con 12 s de crossfade, el cruce visual cae en el segundo 6 de la mezcla). Casos borde cubiertos: crossfade en 0 s o apagado, Next/Prev manuales, pausa/reanudación, seek y cambios rápidos de pista (una sola animación, nunca duplicada ni desfasada). El interruptor maestro **Cover animations** y **Cover transitions in the app** siguen desacoplados del crossfade de audio.
+            5. **Vista previa fluida**: un solo easing (el compuesto ya no re-suaviza el progreso ya suavizado — era la traba de la segunda mitad del ciclo), **BlurEffect cacheado por radio** (sin asignaciones por frame en el hilo UI) y bucle con pausa estable: el ciclo en reposo es continuo y sin saltos.
 
-            1. **Motor de transiciones de carátulas completo:** `CaratulasTransitionBox`, catálogo de 24 transiciones en 4 bloques bidireccionales, Deshacer con pila de 10, interruptor maestro en Apariencias, relevo de artwork en notificación, isla flotante, centro de control y KLWP, y runtime en la raíz.
-            2. **Transiciones de carátulas sincronizadas con el crossfade:** la duración es siempre la propia del crossfade (1–12 s), leída en vivo; con el crossfade apagado, las transiciones se pausan solas y se reanudan al volver.
-            3. **Dos interruptores maestros con la regla de al menos uno activo** en Ajustes → Apariencias → Album covers: dentro de la app (mini-reproductor y Reproduciendo) y en widgets y sistema (widget de pantalla de inicio, isla flotante, centro de control y notificación).
-            4. **Selector global de transición** en la misma sección, con vista previa en vivo en la hoja inferior, y relevo de carátula esperando al crossfade en el mini-reproductor, la carátula grande de Reproduciendo (CaratulasTransitionBox), el widget y el lado de MediaSession.
-            5. **Fixes de compilación y tests del porteo** (Robolectric en :core:media), con todo el original actualizado intacto alrededor.
+            **Lo que ya traía la versión 2:** motor de 24 transiciones en 4 bloques bidireccionales, dos interruptores maestros, selector global con vista previa en vivo, relevo en mini-reproductor y carátula grande, notificación/isla flotante/centro de control, fixes de compilación y tests.
 
             ## Detalles
 
@@ -171,8 +173,10 @@ jobs:
 
             ## Cómo verificar
 
-            1. Instalar el APK y abrir **Ajustes → Apariencias → Album covers**.
-            2. Elegir una transición en **Cover transition**: la hoja la previsualiza en vivo; la sección muestra la duración sincronizada con el crossfade.
-            3. Reproducir dos canciones con crossfade activo: la carátula hace el relevo con la transición elegida en el mini-reproductor, en Reproduciendo, en el widget y en la notificación.
+            1. **Deshacer**: Ajustes → Apariencias → Album covers → Cover transition. La hoja abre con el Undo **gris** arriba a la derecha; elige otra transición y pasa a **rojo**; púlsalo y vuelve exactamente a la transición de entrada, gris otra vez. Cierra y reabre la hoja: gris de nuevo (sin memoria ni caché).
+            2. **Pantalla completa**: abre el catálogo y desplázate hasta el final — todos los ítems (Mosaics & reveals incluido) alcanzables, nada tapado por la barra de navegación.
+            3. **Mensaje eliminado**: en la hoja ya no aparece el texto "Animation: 8 s…".
+            4. **Crossfade**: reproduce dos canciones con crossfade de 12 s — la carátula comienza su relevo **antes** de que acabe la pista saliente y el cruce visual coincide con el centro de la mezcla, en el mini-reproductor y en Reproduciendo.
+            5. **Fluidez**: deja la vista previa de la hoja en reposo varias vueltas — sin tirones en la segunda mitad del ciclo.
           files: |
-            ${{ runner.temp }}/out/Stash-transiciones-de-caratulas.apk
+            ${{ runner.temp }}/out/Stash-transiciones-de-caratulas-v3.apk
