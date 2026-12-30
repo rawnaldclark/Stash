@@ -58,7 +58,7 @@
     <string name="lt_only_host_changes_song">Nur der Host kann den Song wechseln. Nutze „Als Nächstes abspielen“, um ihn hinzuzufügen.</string>
     <string name="session_requests_full">Die Sitzung kann gerade keine weiteren Wünsche annehmen</string>
     <string name="lt_queue_full">Die Warteschlange der Sitzung ist voll</string>
-    <string name="session_end_private_first">Beende zuerst „Gemeinsam zuhören“</string>
+    <string name="session_end_private_first">Beende zuerst deine private Sitzung</string>
     <string name="lt_stopped_cant_play">Sitzung pausiert: Du kannst %1$s nicht abspielen</string>
     <string name="session_update_needed">Aktualisiere Stash, um dieser Sitzung beizutreten</string>
     <string name="session_removed">Du wurdest aus dieser Sitzung entfernt</string>

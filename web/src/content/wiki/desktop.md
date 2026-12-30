@@ -1,14 +1,14 @@
 ---
 title: Stash on your computer
 menu: Windows, Mac and Linux
-description: Install the desktop app on Windows, Mac or Linux, bring your phone's music over, and what the beta can't do yet.
+description: Install the desktop app on Windows, Mac or Linux, bring your phone's music over, and what it can't do yet.
 group: devices
 order: 3
 words: [pc, windows, mac, macos, linux, ubuntu, appimage, deb, dmg, exe, desktop, laptop, smartscreen, gatekeeper, usb, transfer, wine, update]
 related: [stash-account, web-player, storage]
 ---
 
-The desktop app plays your own music files, your Stash library and streams. It's free and in beta. The newest version is beta 4.
+The desktop app plays your own music files, your Stash library and streams. It's free.
 
 ## Install it on Windows
 
@@ -25,14 +25,18 @@ You need macOS 15 or newer and an M1 chip or newer.
 2. Open Stash. Your Mac says it can't check the app. Click **Done**.
 3. Go to **System Settings › Privacy & Security** and click **Open Anyway**.
 
+After an update, your Mac also asks for your login password before Stash opens. That lets the new version read the sign-ins the old one kept. Type it and click **Always Allow**.
+
 ## Install it on Linux
 
 You need a 64-bit Intel or AMD computer.
 
 - **Ubuntu 24.04 or Linux Mint 22:** download the file that ends in `.deb` and open it.
-- **Debian 13, Fedora 40, Arch or anything as new:** download the `.AppImage`, allow it to run in its **Properties**, and open it.
+- **Debian 13, Fedora 43, Arch or anything as new:** download the `.AppImage`, allow it to run in its **Properties**, and open it.
 
 Ubuntu 22.04, Debian 12 and Linux Mint 21 are too old for it. Use the Linux version rather than running the Windows one through Wine.
+
+If the window stays white, start Stash from a terminal and put `WEBKIT_DISABLE_DMABUF_RENDERER=1` in front of the file's name.
 
 ## Bring your music over from your phone
 
@@ -62,7 +66,7 @@ Download the new version and install it over the old one. Your library stays. Th
 | Mac | `~/Library/Application Support/Stash/library.db` |
 | Linux | `~/.local/share/Stash/library.db` |
 
-Uninstalling leaves it there. Keep a copy, because this is a beta.
+Uninstalling leaves it there. Keep a copy somewhere safe.
 
 ## Is there anything the phone app can do that this can't?
 

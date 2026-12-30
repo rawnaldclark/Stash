@@ -6,6 +6,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
+import com.stash.core.data.audio.AudioDurationExtractor
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.model.MusicSource
 import com.stash.core.model.Track
@@ -87,6 +88,7 @@ class LocalImportCoordinator @Inject constructor(
     private val fileOrganizer: FileOrganizer,
     private val musicRepository: MusicRepository,
     private val artStore: DownloadedArtStore = DownloadedArtStore(context),
+    private val audioExtractor: AudioDurationExtractor = AudioDurationExtractor(context),
 ) {
     private val _state = MutableStateFlow<LocalImportState>(LocalImportState.Idle)
     val state: StateFlow<LocalImportState> = _state.asStateFlow()
@@ -205,6 +207,8 @@ class LocalImportCoordinator @Inject constructor(
 
     /** Files [tempFile] in the library and records it as a new LOCAL track. */
     private suspend fun save(tempFile: File, ext: String, metadata: LocalMetadata) {
+        // Before the file is moved: its sample rate and bit depth, for the FLAC badge and filter.
+        val audio = audioExtractor.extract(tempFile.absolutePath)
         // A new track: never written over a file already at its name (a
         // downloaded copy of the same song, say) or onto a path another
         // track records; the name gets -2, -3, … instead.
@@ -227,6 +231,8 @@ class LocalImportCoordinator @Inject constructor(
                 durationMs = metadata.durationMs,
                 filePath = committed.filePath,
                 fileFormat = ext,
+                sampleRateHz = audio?.sampleRateHz,
+                bitsPerSample = audio?.bitsPerSample,
                 fileSizeBytes = committed.sizeBytes,
                 source = MusicSource.LOCAL,
                 spotifyUri = null,

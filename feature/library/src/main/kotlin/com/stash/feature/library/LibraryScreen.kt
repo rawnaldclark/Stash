@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
@@ -290,15 +291,14 @@ fun LibraryScreen(
             ownMixes = ownMixes,
             searchQuery = searchQuery,
             importState = importState,
-            onShuffleLibrary = {
-                if (state.streamingMode) viewModel.shuffleVisible(state.tracks) else viewModel.shuffleLibrary()
-            },
+            onShuffleLibrary = { viewModel.shuffleSongs(state) },
             onShuffleLiked = viewModel::shuffleLiked,
             onShuffleDevice = deviceViewModel::shuffle,
             onTabSelected = viewModel::selectTab,
             onSearchQueryChanged = viewModel::setSearchQuery,
             onSortOrderChanged = viewModel::setSortOrder,
             onSourceFilterChanged = viewModel::setSourceFilter,
+            onFlacRateChanged = viewModel::setFlacRate,
             onLibraryOnlyChanged = viewModel::setLibraryOnly,
             onListScrolling = viewModel::setListScrolling,
             onTrackClick = { track -> viewModel.playTrack(track, state.tracks) },
@@ -317,6 +317,8 @@ fun LibraryScreen(
             onUnfollowPlaylist = viewModel::unfollowPlaylist,
             onSetPlaylistImage = viewModel::setPlaylistImage,
             onRemovePlaylistImage = viewModel::removePlaylistImage,
+            onRenamePlaylist = viewModel::renamePlaylist,
+            onCreatePlaylist = { name -> viewModel.createPlaylist(name, onCreated = onNavigateToPlaylist) },
             onTogglePlaylistPinned = viewModel::togglePlaylistPinned,
             onTogglePlaylistOnHome = viewModel::togglePlaylistOnHome,
             onPlayArtist = onNavigateToArtist,
@@ -620,6 +622,8 @@ private fun LibraryContent(
     onSearchQueryChanged: (String) -> Unit,
     onSortOrderChanged: (LibraryTab, SortOrder) -> Unit,
     onSourceFilterChanged: (SourceFilter) -> Unit,
+    /** The FLAC filter's sample rate, in Hz; null = any. */
+    onFlacRateChanged: (Int?) -> Unit = {},
     /** Artists' "In your library" choice (Stream only). */
     onLibraryOnlyChanged: (Boolean) -> Unit = {},
     /** The Songs list started or stopped scrolling (the Genre grouping waits for it to rest). */
@@ -641,6 +645,9 @@ private fun LibraryContent(
     onUnfollowPlaylist: (Playlist) -> Unit = {},
     onSetPlaylistImage: (Long, Uri) -> Unit,
     onRemovePlaylistImage: (Long) -> Unit,
+    onRenamePlaylist: (Playlist, String) -> Unit = { _, _ -> },
+    /** "+" › New playlist: a playlist of this name with nothing in it, which then opens. */
+    onCreatePlaylist: (String) -> Unit = {},
     onTogglePlaylistPinned: (Playlist) -> Unit,
     onTogglePlaylistOnHome: (Playlist) -> Unit,
     onPlayArtist: (String) -> Unit,
@@ -743,7 +750,8 @@ private fun LibraryContent(
             // Shuffle stays in the always-visible header so it's reachable even
             // once the hero has scrolled away. It shuffles what you're looking
             // at: the liked list on the Liked tab (issue #402 — it used to
-            // shuffle the whole library there), the whole library elsewhere.
+            // shuffle the whole library there), what Songs shows on Songs, the
+            // whole library on the pages with no song list.
             val likedTabActive = state.activeTab == LibraryTab.LIKED
             IconButton(
                 onClick = { onTabSelected(if (deviceTabActive) lastLibraryTab else LibraryTab.DEVICE) },
@@ -790,14 +798,20 @@ private fun LibraryContent(
                     tint = chrome.accent,
                 )
             }
-            // "+": a Spotify / YouTube link, a playlist file another app exported, or audio files from the phone.
+            // "+": a new playlist, a Spotify / YouTube link, a playlist file another app exported, or audio files from the phone.
             Box {
                 var addMenu by remember { mutableStateOf(false) }
+                var newPlaylist by rememberSaveable { mutableStateOf(false) }
                 var pasteLink by remember { mutableStateOf(false) }
                 IconButton(onClick = { addMenu = true }) {
                     Icon(Icons.Filled.Add, contentDescription = "Add music")
                 }
                 DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.library_new_playlist)) },
+                        leadingIcon = { Icon(Icons.Filled.PlaylistAdd, contentDescription = null) },
+                        onClick = { addMenu = false; newPlaylist = true },
+                    )
                     DropdownMenuItem(
                         text = { Text("Add from a link") },
                         leadingIcon = { Icon(Icons.Filled.Link, contentDescription = null) },
@@ -812,6 +826,12 @@ private fun LibraryContent(
                         text = { Text(stringResource(R.string.library_import_playlist_file)) },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null) },
                         onClick = { addMenu = false; playlistFilePicker.launch(PLAYLIST_FILE_TYPES) },
+                    )
+                }
+                if (newPlaylist) {
+                    com.stash.core.ui.components.CreatePlaylistDialog(
+                        onConfirm = { newPlaylist = false; onCreatePlaylist(it) },
+                        onDismiss = { newPlaylist = false },
                     )
                 }
                 if (pasteLink) {
@@ -871,7 +891,7 @@ private fun LibraryContent(
         // -- Active source filter, on the tab it narrows. It's persisted and re-applied every
         // launch, and since the chip rows moved into the sheet nothing on screen showed it: a
         // FLAC filter from days ago left Songs at 40 of 5,000 with no hint why. Tap to clear.
-        val activeFilterLabel = activeFilterChipLabel(state.sourceFilter)
+        val activeFilterLabel = activeFilterChipLabel(state.sourceFilter, state.flacRate)
         if (activeFilterLabel != null && state.activeTab == LibraryTab.TRACKS) {
             ActiveFilterChip(
                 label = activeFilterLabel,
@@ -922,6 +942,9 @@ private fun LibraryContent(
                 onLibraryOnlySelected = onLibraryOnlyChanged,
                 onSortSelected = { order -> onSortOrderChanged(sortTab, order) },
                 onFilterSelected = onSourceFilterChanged,
+                flacRates = state.flacRates,
+                flacRate = state.flacRate,
+                onFlacRateSelected = onFlacRateChanged,
                 onDismiss = { sortFilterOpen = false },
             )
         }
@@ -989,6 +1012,7 @@ private fun LibraryContent(
                         onUnfollowPlaylist = onUnfollowPlaylist,
                         onSetPlaylistImage = onSetPlaylistImage,
                         onRemovePlaylistImage = onRemovePlaylistImage,
+                        onRenamePlaylist = onRenamePlaylist,
                         onTogglePlaylistPinned = onTogglePlaylistPinned,
                         onTogglePlaylistOnHome = onTogglePlaylistOnHome,
                         header = {},
@@ -1014,7 +1038,7 @@ private fun LibraryContent(
                         onDownloadTrack = onDownloadTrack,
                         onRemoveDownloadTrack = onRemoveDownloadTrack,
                         header = libraryHeader,
-                        noMatch = noMatchMessage("songs", state.searchQuery, state.sourceFilter),
+                        noMatch = noMatchMessage("songs", state.searchQuery, state.sourceFilter, state.flacRate),
                         onClearFilters = clearSearchAndFilter,
                         sectionName = songSectionName(sorts.songs),
                         onImport = { importPicker.launch(arrayOf("audio/*")) },
@@ -1524,6 +1548,7 @@ private fun PlaylistsGrid(
     onUnfollowPlaylist: (Playlist) -> Unit = {},
     onSetPlaylistImage: (Long, Uri) -> Unit,
     onRemovePlaylistImage: (Long) -> Unit,
+    onRenamePlaylist: (Playlist, String) -> Unit = { _, _ -> },
     onTogglePlaylistPinned: (Playlist) -> Unit,
     onTogglePlaylistOnHome: (Playlist) -> Unit,
     header: @Composable () -> Unit = {},
@@ -1538,6 +1563,8 @@ private fun PlaylistsGrid(
     // Playlist whose share sheet is open.
     // Held as an id so the sheet survives rotation; the Playlist is looked up from the list shown.
     var sharePlaylistId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Playlist being renamed. An id, as above.
+    var renamePlaylistId by rememberSaveable { mutableStateOf<Long?>(null) }
     // Playlist pending delete confirmation.
     var playlistToDelete by remember { mutableStateOf<Playlist?>(null) }
     // Playlist pending remove confirmation (the list goes; its songs stay).
@@ -1816,6 +1843,17 @@ private fun PlaylistsGrid(
             }
             // An active follow is read-only (spec §6): no image edits, and Unfollow replaces Remove/Delete.
             val followed = playlist.id in followedPlaylistIds
+            // The listener's own playlists only: a synced one takes its name from the service again at each sync.
+            if (!followed && com.stash.core.data.repository.OwnPlaylists.canRename(playlist)) {
+                BottomSheetActionRow(
+                    icon = Icons.Default.Edit,
+                    label = stringResource(R.string.playlist_rename),
+                    onClick = {
+                        renamePlaylistId = playlist.id
+                        selectedPlaylist = null
+                    },
+                )
+            }
             // Image options — only for custom playlists
             if (playlist.type == PlaylistType.CUSTOM && !followed) {
                 BottomSheetActionRow(
@@ -1885,6 +1923,16 @@ private fun PlaylistsGrid(
         }
     }
 
+    renamePlaylistId?.let { id -> playlists.firstOrNull { it.id == id } }?.let { playlist ->
+        com.stash.core.ui.components.PlaylistNameDialog(
+            title = stringResource(R.string.playlist_rename),
+            confirmLabel = stringResource(R.string.playlist_rename_confirm),
+            initialName = playlist.name,
+            onConfirm = { renamePlaylistId = null; onRenamePlaylist(playlist, it) },
+            onDismiss = { renamePlaylistId = null },
+        )
+    }
+
     sharePlaylistId?.let { id -> playlists.firstOrNull { it.id == id } }?.let {
         com.stash.feature.library.share.ShareMixSheet(it.id, it.name, it.trackCount, onDismiss = { sharePlaylistId = null })
     }
@@ -1942,11 +1990,7 @@ private fun PlaylistsGrid(
             title = { Text("Delete “${playlist.name}”?") },
             text = {
                 Column {
-                    Text(
-                        "\"${playlist.name}\" is removed, and its songs are deleted from your device, " +
-                            "except songs that are also in Liked Songs or another playlist. " +
-                            "This cannot be undone.",
-                    )
+                    Text(deletePlaylistBody(playlist.name, alsoBlacklist))
                     if (allDevices) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(stringResource(R.string.library_playlist_deleted_on_all_devices), style = MaterialTheme.typography.bodySmall)

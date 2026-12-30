@@ -9,6 +9,9 @@ import com.stash.core.data.db.entity.PlaylistOrderEntity
 import com.stash.core.data.db.entity.PlaylistOrderEntryEntity
 import kotlinx.coroutines.flow.Flow
 
+/** When a song came into a playlist ([addedAt], epoch millis), and its [position] there ([PlaylistOrderDao.observeWhenAdded]). */
+data class PlaylistSongAdded(val trackId: Long, val addedAt: Long, val position: Int)
+
 /**
  * The listener's own order for a playlist (Edit order). Membership and the service's order stay in
  * `playlist_tracks`; this only says where each song sits. [TrackDao.getByPlaylist] reads it.
@@ -18,6 +21,13 @@ abstract class PlaylistOrderDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM playlist_order WHERE playlist_id = :playlistId)")
     abstract fun observeIsCustom(playlistId: Long): Flow<Boolean>
+
+    /** When each song came into the playlist, and its place in the service's order: what the page's Recently added reads. */
+    @Query(
+        "SELECT track_id AS trackId, added_at AS addedAt, position FROM playlist_tracks " +
+            "WHERE playlist_id = :playlistId AND removed_at IS NULL",
+    )
+    abstract fun observeWhenAdded(playlistId: Long): Flow<List<PlaylistSongAdded>>
 
     /**
      * Moves [trackId] to sit just before [beforeTrackId] (the song now below it), or, at the end of what's shown,

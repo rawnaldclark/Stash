@@ -123,6 +123,15 @@ class StreamErrorCascadeGuard(
         retriedItemKey = null
     }
 
+    /**
+     * The player is to play again, whoever asked for it. After a [Verdict.Halt], which pauses it, that is the user, as in
+     * [onUserTransport]. Otherwise it changes nothing: the player also pauses and goes on by itself in the middle of a run (a
+     * call that ends, a song handed to another player), and a song must not get its retry back each time.
+     */
+    fun onPlayAgain() {
+        if (consecutiveErrors >= threshold) onUserTransport()
+    }
+
     companion object {
         /**
          * Local skips in a row that stop playback even when the queue is longer. Enough that a

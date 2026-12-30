@@ -243,6 +243,8 @@ class InnerTubeClient @Inject constructor(
     private val tokenManager: TokenManager,
     private val cookieHelper: YouTubeCookieHelper,
     private val poTokenMinter: PoTokenMinter = PoTokenMinter.None,
+    /** Told how each search went; read by whoever shouldn't ask while YouTube refuses them. */
+    val searchGate: YouTubeSearchGate = YouTubeSearchGate(),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val jsonMediaType = "application/json".toMediaType()
@@ -380,7 +382,13 @@ class InnerTubeClient @Inject constructor(
      * @param browseId The InnerTube browse ID.
      * @return The parsed JSON response, or null on failure.
      */
-    suspend fun browse(browseId: String, params: String? = null): JsonObject? = withContext(Dispatchers.IO) {
+    suspend fun browse(browseId: String, params: String? = null): JsonObject? = browseOutcome(browseId, params).body
+
+    /**
+     * [browse] with the HTTP status kept, for [YTMusicApiClient.isSignInExpired]: a refused sign-in
+     * (401) is not the same as no answer.
+     */
+    internal suspend fun browseOutcome(browseId: String, params: String? = null): RequestOutcome = withContext(Dispatchers.IO) {
         val variant = InnerTubeVariant.WEB_REMIX
         val body = buildJsonObject {
             put("context", buildContext(variant))
@@ -389,7 +397,7 @@ class InnerTubeClient @Inject constructor(
             // to albums-only vs singles-only). Omitted → unfiltered/default view.
             if (!params.isNullOrBlank()) put("params", params)
         }
-        executeRequest(musicApi("browse"), body, null, variant)
+        executeRequestWithStatus(musicApi("browse"), body, null, variant)
     }
 
     /**
@@ -527,7 +535,9 @@ class InnerTubeClient @Inject constructor(
                 put("query", query)
                 if (params != null) put("params", params)
             }
-            executeRequestWithStatus(musicApi("search"), body, cookie = null, variant = variant, sendLogin = false)
+            executeRequestWithStatus(
+                musicApi("search"), body, cookie = null, variant = variant, sendLogin = false, onAnswer = searchGate::note,
+            )
         }
 
     /**
@@ -1103,6 +1113,11 @@ class InnerTubeClient @Inject constructor(
         asProfile: Boolean = true,
         /** False sends no login at all (see the function doc). */
         sendLogin: Boolean = true,
+        /**
+         * Told the HTTP status as it comes, before anything is returned: a caller that stopped waiting (the player gives a
+         * search 3 seconds, a refusal takes longer) gets no result, but what YouTube said still counts.
+         */
+        onAnswer: (statusCode: Int) -> Unit = {},
     ): RequestOutcome = withContext(Dispatchers.IO) {
         val (effectiveCookie, sapiSid, authHeader) =
             if (sendLogin) resolveAuth(cookie, variant) else Triple(null, null, null)
@@ -1149,6 +1164,7 @@ class InnerTubeClient @Inject constructor(
 
         try {
             okHttpClient.newCall(requestBuilder.build()).execute().use { resp ->
+                onAnswer(resp.code)
                 // A 401 to a signed-out request says nothing about the stored login.
                 if (resp.code == 401 && sendLogin) invalidateAuthCache()
                 if (!resp.isSuccessful) {
@@ -1286,6 +1302,27 @@ internal fun withOnBehalfOf(body: JsonObject, pageId: String): JsonObject {
     val context = body["context"] as? JsonObject ?: return body
     val user = (context["user"] as? JsonObject).orEmpty() + ("onBehalfOfUser" to kotlinx.serialization.json.JsonPrimitive(pageId))
     return JsonObject(body + ("context" to JsonObject(context + ("user" to JsonObject(user)))))
+}
+
+/**
+ * Whether YouTube took the request behind [response] as signed in: the `logged_in` mark it puts in its answers
+ * (`responseContext.serviceTrackingParams[].params[]`, "1" or "0"). Null when the answer carries no mark.
+ *
+ * A sign-in that no longer works isn't refused. It gets an ordinary 200 with what a visitor would see, and this
+ * mark is what tells (checked live 2026-12-25).
+ */
+internal fun signedInMark(response: JsonObject): Boolean? {
+    val services = (response["responseContext"] as? JsonObject)?.get("serviceTrackingParams") as? JsonArray ?: return null
+    val mark = services.firstNotNullOfOrNull { service ->
+        ((service as? JsonObject)?.get("params") as? JsonArray)?.firstNotNullOfOrNull { param ->
+            (param as? JsonObject)?.takeIf { it["key"]?.asString() == "logged_in" }?.get("value")?.asString()
+        }
+    }
+    return when (mark) {
+        "1" -> true
+        "0" -> false
+        else -> null
+    }
 }
 
 /**
