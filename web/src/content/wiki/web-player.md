@@ -52,4 +52,4 @@ Current versions of Chrome, Edge and Firefox. It should also work in Safari, but
 
 ## Can I use it on my iPhone?
 
-You can open it in Safari if you're on the list, though it isn't tested much there. There's also a [first iPhone app](/wiki/iphone).
+You can open it in Safari if you're on the list, though it isn't tested much there. There's also an [iPhone app](/wiki/iphone).

@@ -45,6 +45,9 @@ biometric = "1.1.0"
 # Your record's WebView bridge (addWebMessageListener) and asset loader. 1.17.0 (2026-08-12): minCompileSdk 33, Kotlin
 # stdlib 2.1; 1.18.0 was days old when it was picked (2026-10-26).
 webkit = "1.17.0"
+# Lyric translation runs Mozilla's Bergamot here: a JavaScript and WebAssembly process of its own, run by the phone's
+# WebView, with no network and no files. 1.1.1 (2026-09-23) is the newest stable.
+javascriptengine = "1.1.1"
 # Home screen widget (Glance). 1.1.1 is the newest stable; its AARs need compileSdk 34 (minCompileSdk=34, checked
 # 2026-11-01) and pull nothing newer than this catalog already has. Check a 1.2.x AAR's minCompileSdk before moving.
 glance = "1.1.1"
@@ -69,6 +72,7 @@ zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" 
 bouncycastle-bcprov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
 biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
 # Your record (feature:record): the bundled record in a WebView
+androidx-javascriptengine = { group = "androidx.javascriptengine", name = "javascriptengine", version.ref = "javascriptengine" }
 androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 # Home screen widget (app/src/main/kotlin/com/stash/app/widget)
 glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", version.ref = "glance" }

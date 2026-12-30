@@ -86,6 +86,12 @@ registerExtension({{
   searchTracks(query, limit) {{
     return {{ success: true, tracks: [{{ id: 't1', name: 'Song', artists: 'Artist', duration_ms: 0 }}] }};
   }},
+  getTrack(id) {{
+    if (id === 'gone') return null;
+    if (id === 'broken') throw new Error('its page did not open');
+    // Named under another country's id, as Amazon Music may answer.
+    return {{ id: 'twin-of-' + id, name: 'Song', artists: 'Artist', album_name: 'Album', duration_ms: 215000, isrc: 'GBAYE0000001' }};
+  }},
   download(id, quality, output, context) {{
     if (id === 'nope') return {{ success: false, error: 'no such song' }};
     file.writeBytes(output, [{bytes}]);

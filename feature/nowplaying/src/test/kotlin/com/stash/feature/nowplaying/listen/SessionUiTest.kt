@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.media.listen.SessionEvent
+import com.stash.core.media.listen.SessionRole
 import com.stash.core.model.listen.RoomMember
+import com.stash.core.model.listen.SessionInfo
 import com.stash.core.model.share.SharedTrack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -145,17 +147,32 @@ class SessionUiTest {
         assertEquals(listOf(a, d, c), now.withMove(uid(before, d), listOf(uid(before, a), uid(before, b))))
     }
 
-    private fun guestRoom(waitingForHost: Boolean, unavailable: Boolean = false) = ListenTogetherState.InRoom(
-        code = "K7QA2PXM", url = "https://stashfm.app/l/K7QA2PXM", myId = "me", isHost = false, hostId = "h",
-        members = listOf(RoomMember("h", "Pixel5", 1, "buffering"), RoomMember("me", "Me", 2, "ok")), suggestions = emptyList(),
-        waitingForHost = waitingForHost, unavailable = unavailable,
+    private fun privateRoom(isHost: Boolean) = ListenTogetherState.InRoom(
+        code = "K7QA2PXM", url = "https://stashfm.app/l/K7QA2PXM", myId = "me", isHost = isHost, hostId = if (isHost) "me" else "h",
+        members = listOf(RoomMember("h", "Pixel5", 1, "ok"), RoomMember("me", "Me", 2, "ok")), suggestions = emptyList(),
+        roomKnowsAdds = true,
     )
 
+    // How this phone may change a song in Up next (upNextEdit).
+
     @Test
-    fun `a guest whose song the room holds for the host's phone is told who it waits for`() {
-        assertEquals("Waiting for Pixel5…", sessionSubtitle(guestRoom(waitingForHost = true)))
-        assertEquals("Pixel5 is hosting", sessionSubtitle(guestRoom(waitingForHost = false)))
-        // This phone's own trouble still comes first.
-        assertEquals("This song isn't available to you", sessionSubtitle(guestRoom(waitingForHost = true, unavailable = true)))
+    fun `the host moves and removes any song, a guest removes only their own`() {
+        val theirs = nude.copy(addedBy = "me")
+        val room = privateRoom(isHost = false)
+        assertEquals(UpNextEdit.MOVE_AND_REMOVE, upNextEdit(privateRoom(isHost = true), nude))
+        assertEquals(UpNextEdit.REMOVE, upNextEdit(room, theirs))
+        assertEquals(UpNextEdit.NONE, upNextEdit(room, nude))
+        assertEquals(UpNextEdit.NONE, upNextEdit(room, nude.copy(addedBy = "x")))
+        // A server from before guest adds knows no removal by a guest.
+        assertEquals(UpNextEdit.NONE, upNextEdit(room.copy(roomKnowsAdds = false), theirs))
+    }
+
+    @Test
+    fun `a public session's co-host removes any song, a listener only the one they asked for`() {
+        val room = privateRoom(isHost = false).copy(session = SessionInfo("St4tion1"), roomKnowsAdds = false)
+        assertEquals(UpNextEdit.REMOVE, upNextEdit(room.copy(role = SessionRole.COHOST), nude))
+        assertEquals(UpNextEdit.REMOVE, upNextEdit(room.copy(role = SessionRole.LISTENER), nude.copy(addedBy = "me")))
+        assertEquals(UpNextEdit.NONE, upNextEdit(room.copy(role = SessionRole.LISTENER), nude))
+        assertEquals(UpNextEdit.MOVE_AND_REMOVE, upNextEdit(room.copy(role = SessionRole.HOST, isHost = true), nude))
     }
 }
