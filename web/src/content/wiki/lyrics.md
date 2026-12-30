@@ -1,6 +1,6 @@
 ---
 title: Lyrics
-description: Read along word by word, fix timing that's off, copy lines, and find out why some songs have no lyrics.
+description: Read along word by word, translate songs, fix timing that's off, copy lines, and find out why some songs have no lyrics.
 group: listen
 order: 4
 shot: lyrics
@@ -43,6 +43,13 @@ Open the lyrics menu and tap **Copy lyrics**, or hold a line and drag over the o
 
 Downloads do this by themselves: the lyrics are saved as an `.lrc` file beside the song, so other players can show them too. For a song you got earlier, use **Save with song file** in the lyrics menu.
 
-## Can Stash translate lyrics?
+## Translate lyrics
 
-Not yet. There's no translation and no romanization.
+Open the lyrics menu and turn on **Translate lyrics**. The translation shows under each line, starting with the one being sung.
+
+- The first time in a language, Stash asks before it downloads a translator, 14 to 38 MB. Two languages that aren't English need two of them.
+- After that it works offline, and the lyrics never leave your phone. It's the translator Firefox uses.
+- If Stash guesses the wrong language, tap the line at the foot of the lyrics and pick the right one.
+- To translate into another language, or to remove a translator, go to **Settings › Playback › Lyrics**.
+
+It knows about 50 languages. You can't turn it on where a phone has less than about 4 GB of memory.

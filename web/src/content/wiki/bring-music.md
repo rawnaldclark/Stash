@@ -11,15 +11,17 @@ Everything here starts with the **+** button at the top of **Library**.
 
 ## Add a playlist, album or song from a link
 
-1. Copy the link in Spotify, YouTube, YouTube Music, SoundCloud or ListenBrainz.
+1. Copy the link in Spotify, YouTube, YouTube Music, SoundCloud, Deezer or ListenBrainz.
 2. In Stash, tap **Library › + › Add from a link**.
 3. Look over the songs, then add them. You can download them right away.
 
 You can also use **Share** in the other app and pick Stash, or paste the link into **Search**. Paste the same link again later, and Stash adds only what's new.
 
+A private Deezer playlist can't be opened. Make it public on Deezer first, or import it from a file.
+
 ## Import a playlist from another app
 
-Moving from Apple Music, Deezer, Tidal or a different player? Export your playlist to a file, then tap **Library › + › Import a playlist file**.
+Moving from Apple Music, Tidal or a different player? Export your playlist to a file, then tap **Library › + › Import a playlist file**.
 
 - Stash reads files from **Exportify**, **TuneMyMusic** and **Soundiiz**, text lists from Apple Music, and M3U, PLS, XSPF, CSV and TXT files.
 - It matches the songs to ones you already have. The rest stream or download like any other song.
@@ -35,11 +37,17 @@ Tap **Library › + › Import audio files** and pick the files, or share them t
 2. Tap **Folders**, then **Add folder**, and pick the folder. Its subfolders are included.
 3. Give it a moment to scan. After you add files, tap **Rescan now**.
 
-These songs play right where they are, from this page. They aren't matched to the songs in your playlists.
+These songs play right where they are, from this page. They can also play in your playlists: see the next answer.
 
 ## Can Stash use my own files for my Spotify playlists?
 
-Not on the phone. A synced playlist plays or downloads its songs from Stash's sources, even when you have the same song in a folder. Two things come close:
+Yes. Turn on **Play my own files first** in **Settings › Audio & Quality**. It's the same switch as **Play these first** under **On this device › Folders**. A song in a playlist then plays from your file when it's in a folder you added, or one you imported.
+
+- The song has to match: the same title and artist, the same version and about the same length. A live version isn't swapped for the studio one.
+- It plays without a connection, and Stash doesn't download it again.
+- If a file is gone, that song streams instead. Your files are never moved, changed or deleted.
+
+Two more things help:
 
 - **Moved from another phone, or reinstalled?** If Stash made the files, pick the same folder as your download location and let it find them. See [My songs are still there, but Stash doesn't see them](/wiki/backup#my-songs-are-still-there-but-stash-doesnt-see-them).
 - **Files in Dropbox, OneDrive or Google Drive** can play first when they're the same song. See [Play my cloud copies first](/wiki/cloud#play-my-cloud-copies-first).

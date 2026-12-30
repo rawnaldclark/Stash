@@ -75,4 +75,4 @@ What you can control: syncing only reads. The three switches that write to an ac
 
 ## Can I connect Apple Music, Deezer or another service?
 
-Not as an account. You can bring playlists over from almost any service with a file. See [Import a playlist file](/wiki/bring-music#import-a-playlist-from-another-app).
+Not as an account. A public Deezer playlist, album or song [opens from its link](/wiki/bring-music#add-a-playlist-album-or-song-from-a-link), and you can bring playlists over from almost any other service with a file. See [Import a playlist file](/wiki/bring-music#import-a-playlist-from-another-app).
