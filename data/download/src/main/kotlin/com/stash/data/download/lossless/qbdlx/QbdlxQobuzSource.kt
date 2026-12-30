@@ -150,6 +150,7 @@ class QbdlxQobuzSource @Inject constructor(
             sourceTrackId = track.id.toString(),
             coverArtUrl = art,
             catalog = catalogOf(track, art),
+            level = track.level,
         )
     }
 

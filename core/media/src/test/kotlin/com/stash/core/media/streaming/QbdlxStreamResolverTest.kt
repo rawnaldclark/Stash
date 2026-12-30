@@ -66,6 +66,16 @@ class QbdlxStreamResolverTest {
     }
 
     @Test
+    fun resolve_bringsHowLoudQobuzSaysTheSongIs() = runTest {
+        val level = com.stash.core.model.StatedLevel(lufs = -8.3f, peakDbfs = -0.1f)
+        coEvery { source.isEnabledForStreaming() } returns true
+        coEvery { source.resolveImmediate(any(), any()) } returns
+            stubSourceResult(downloadUrl = "https://streaming-qobuz-std.akamaized.net/file?uid=1&etsp=1778893323").copy(level = level)
+
+        assertThat(QbdlxStreamResolver(source, policy).resolve(stubTrack())?.level).isEqualTo(level)
+    }
+
+    @Test
     fun resolve_returnsNull_whenNoEtsp() = runTest {
         coEvery { source.isEnabledForStreaming() } returns true
         coEvery { source.resolveImmediate(any(), any()) } returns stubSourceResult(

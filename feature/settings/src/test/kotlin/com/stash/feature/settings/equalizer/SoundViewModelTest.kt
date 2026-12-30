@@ -1,6 +1,8 @@
 package com.stash.feature.settings.equalizer
 
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.data.library.SongVolumeStore
+import com.stash.core.media.PlayerRepository
 import com.stash.core.media.cast.CastConnection
 import com.stash.core.media.cast.CastDevices
 import com.stash.core.media.equalizer.BitPerfectDac
@@ -13,13 +15,17 @@ import com.stash.core.media.equalizer.EqStore
 import com.stash.core.media.equalizer.LoudnessController
 import com.stash.core.media.equalizer.LoudnessState
 import com.stash.core.media.equalizer.LoudnessStore
+import com.stash.core.media.equalizer.SongVolumes
 import com.stash.core.media.tidal.TidalApp
+import com.stash.core.model.PlayerState
+import com.stash.core.model.Track
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -44,6 +50,9 @@ class SoundViewModelTest {
     private lateinit var gate: EqDacGate
     private lateinit var loudness: LoudnessController
     private val loudnessStore = mockk<LoudnessStore>(relaxed = true).also { coEvery { it.read() } returns LoudnessState() }
+    private val playerState = MutableStateFlow(PlayerState())
+    private val player = mockk<PlayerRepository>(relaxed = true).also { every { it.playerState } returns playerState }
+    private val volumeStore = mockk<SongVolumeStore>(relaxed = true).also { every { it.all } returns flowOf(mapOf(7L to -3)) }
     private val tidalPlays = MutableStateFlow(false)
     private val tidalApp = mockk<TidalApp>(relaxed = true).also { every { it.playing } returns tidalPlays }
 
@@ -60,7 +69,8 @@ class SoundViewModelTest {
         controller = EqController(store, migration, gate)
         advanceUntilIdle() // its first read, on the test's Main
         loudness = LoudnessController(loudnessStore)
-        return SoundViewModel(controller, gate, loudness, castDevices, tidalApp = tidalApp).also { advanceUntilIdle() }
+        val volumes = SongVolumes(volumeStore, mockk(relaxed = true))
+        return SoundViewModel(controller, gate, loudness, volumes, player, castDevices, tidalApp = tidalApp).also { advanceUntilIdle() }
     }
 
     @Test fun `a drag sets the band on the half dB, leaves the look, and turns the equalizer on`() = runTest(dispatcher) {
@@ -212,6 +222,34 @@ class SoundViewModelTest {
         vm.setBoost(0f)
         advanceUntilIdle()
         assertThat(vm.uiState.value.boostDb).isEqualTo(0f)
+    }
+
+    private fun play(id: Long, title: String) {
+        playerState.value = PlayerState(currentTrack = Track(id = id, title = title, artist = "Mira"))
+    }
+
+    @Test fun `the song that plays has a volume of its own, and nothing playing has none`() = runTest(dispatcher) {
+        val vm = vm()
+        assertThat(vm.uiState.value.song).isNull()
+        play(7, "Paper Lanterns")
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.song).isEqualTo(SoundSong(7, "Paper Lanterns", -3f))
+        vm.setSongVolume(7, 4.2f)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.song).isEqualTo(SoundSong(7, "Paper Lanterns", 4f))
+        assertThat(vm.uiState.value.boostDb).isEqualTo(0f)
+        assertThat(vm.uiState.value.on).isFalse()
+        // The next song has its own, and a drag still meant for the last one doesn't touch it.
+        play(8, "Night Market")
+        vm.setSongVolume(7, 9f)
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.song).isEqualTo(SoundSong(8, "Night Market", 0f))
+        play(7, "Paper Lanterns")
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.song!!.db).isEqualTo(4f)
+        play(0, "A preview") // nothing to keep it by
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.song).isNull()
     }
 
     @Test fun `what plays the music somewhere else is named as out of the boost's reach`() = runTest(dispatcher) {

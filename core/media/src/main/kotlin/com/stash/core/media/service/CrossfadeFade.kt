@@ -12,9 +12,9 @@ fun equalPowerVolumes(t: Float): Pair<Float, Float> {
 }
 
 /**
- * [equalPowerVolumes] for two songs that may both play right up to the limiter's ceiling (the volume boost is up). Two
- * peaks that meet half way through an equal-power fade add up to 3 dB over one song's, and Android's mixer clips what
- * goes over full scale. So where the two gains together could take it there, both come down by the same amount, at
+ * [equalPowerVolumes] for two songs that may both play right up to the limiter's ceiling (the volume boost is up, or
+ * one of them is turned up). Two peaks that meet half way through an equal-power fade add up to 3 dB over one song's, and
+ * Android's mixer clips what goes over full scale. So where the two gains together could take it there, both come down by the same amount, at
  * most 2 dB, half way; the balance between the songs stays as it was.
  */
 fun boostedFadeVolumes(t: Float): Pair<Float, Float> {

@@ -74,10 +74,11 @@ private const val COMMUNITY_KEY_FILE = "community_preference.preferences_pb"
  * And those that know songs and playlists by this library's row numbers, which are others in any other library:
  * `owed_tag_lookups`, the songs still owed a catalogue lookup; `song_edits`, what the songs the listener edited were called
  * before; `like_mirror`, the likes on their way to Spotify, YouTube Music
- * and Last.fm; `playback_state`, the song and the queue that were playing last; and `art_backfill_schedule`, the newest song
- * whose cover was looked for. Put back, the likes would like and un-like other songs in the listener's own accounts, the paused
- * bar and Resume would show and play other songs, "Put the original back" would rename other songs, and new songs could wait hours
- * for their covers. That all but the first are bound
+ * and Last.fm; `playback_state`, the song and the queue that were playing last; `art_backfill_schedule`, the newest song
+ * whose cover was looked for; and `song_volumes`, the volumes given to single songs. Put back, the likes would like and un-like
+ * other songs in the listener's own accounts, the paused bar and Resume would show and play other songs, "Put the original back"
+ * would rename other songs, new songs could wait hours for their covers, and other songs would play louder or quieter. That all
+ * but the first are bound
  * to their library ([LibraryBoundStore]) doesn't help here: a restore of the settings alone keeps the library, so none is counted.
  *
  * `auto_backup`, the automatic backups' folder and the files they saved: Android lets only the install that was given the
@@ -109,6 +110,7 @@ private val NEVER_BACKED_UP = listOf(
     "playback_state.preferences_pb",
     "art_backfill_schedule.preferences_pb",
     "auto_backup.preferences_pb",
+    "song_volumes.preferences_pb",
 )
 
 /** The same list, for the test that keeps `data_extraction_rules.xml` in step with it. */

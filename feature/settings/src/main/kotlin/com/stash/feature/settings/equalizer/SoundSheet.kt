@@ -60,6 +60,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -112,6 +113,7 @@ import com.stash.core.media.equalizer.EqLooks
 import com.stash.core.media.equalizer.EqMath
 import com.stash.core.media.equalizer.Look
 import com.stash.core.media.equalizer.LoudnessState
+import com.stash.core.media.equalizer.SongVolume
 import com.stash.core.ui.components.LocalOpenSound
 import com.stash.core.ui.components.LocalOpenVolumeBoost
 import com.stash.core.ui.components.SheetNavigationBarUnscrimmed
@@ -154,8 +156,8 @@ fun SoundSheetHost(
 }
 
 /**
- * The Sound sheet: the equalizer B ("the curve is the control") and the volume boost under it, over whatever is on
- * screen. [atBoost]: opened for the boost, which a small phone has to scroll to.
+ * The Sound sheet: the equalizer B ("the curve is the control"), under it the volume boost and the playing song's own
+ * volume, over whatever is on screen. [atBoost]: opened for the boost, which a small phone has to scroll to.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -228,6 +230,7 @@ data class SoundActions(
     val deleteLook: (String) -> Unit,
     val setComparing: (Boolean) -> Unit,
     val setBoost: (Float) -> Unit,
+    val setSongVolume: (Long, Float) -> Unit,
 ) {
     companion object {
         fun of(vm: SoundViewModel) = SoundActions(
@@ -242,6 +245,7 @@ data class SoundActions(
             deleteLook = vm::deleteLook,
             setComparing = vm::setComparing,
             setBoost = vm::setBoost,
+            setSongVolume = vm::setSongVolume,
         )
     }
 }
@@ -308,6 +312,10 @@ fun SoundSheetContent(
             onSave = { naming = if (state.canSave) LookNaming.Save else LookNaming.Full },
         )
         BoostPart(db = state.boostDb, out = state.boostOut, onChange = actions.setBoost)
+        // A slider of its own for each song: a finger still on it when the next one starts lets go.
+        state.song?.let { song ->
+            key(song.id) { SongPart(song, reached = state.boostOut == null, onChange = { actions.setSongVolume(song.id, it) }) }
+        }
     }
     when (val n = naming) {
         null -> Unit
@@ -339,7 +347,7 @@ private sealed interface LookNaming {
 private fun truthLine(state: SoundUiState): String = when {
     state.comparing -> stringResource(R.string.sound_comparing)
     !state.on && state.dac != null -> stringResource(R.string.sound_off_bit_perfect, state.dac.name)
-    !state.on && state.boostDb > 0f -> stringResource(R.string.sound_off_boosted)
+    !state.on && (state.boostDb > 0f || (state.song?.db ?: 0f) != 0f) -> stringResource(R.string.sound_off_boosted)
     !state.on -> stringResource(R.string.sound_off)
     else -> "" // on: nothing is made quieter for the boosts (the spec of 12-17), so there is no line to say
 }
@@ -944,7 +952,7 @@ private fun ToneRow(name: String, db: Double, enabled: Boolean, onChange: (Doubl
             thumb = {
                 Box(Modifier.size(16.dp).clip(CircleShape).background(onSurface))
             },
-            track = { s: SliderState -> ToneTrack(s.value, primary, onSurface) },
+            track = { s: SliderState -> ToneTrack(s.value / 6f, primary, onSurface) },
         )
         Text(
             valueText,
@@ -956,16 +964,16 @@ private fun ToneRow(name: String, db: Double, enabled: Boolean, onChange: (Doubl
     }
 }
 
-/** Bass's and Treble's track: grey, a tick at 0, filled from 0 to the value in the accent. */
+/** Bass's and Treble's track, and the song's own volume's: grey, a tick at 0, filled from 0 to [share] (-1 to 1) in the accent. */
 @Composable
-private fun ToneTrack(value: Float, fill: Color, onSurface: Color) {
+private fun ToneTrack(share: Float, fill: Color, onSurface: Color) {
     Canvas(Modifier.fillMaxWidth().height(12.dp)) {
         val h = 4.dp.toPx()
         val top = (size.height - h) / 2f
         drawRoundRect(onSurface.copy(alpha = 0.14f), Offset(0f, top), Size(size.width, h), CornerRadius(h / 2f))
         val mid = size.width / 2f
         drawRoundRect(onSurface.copy(alpha = 0.3f), Offset(mid - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height), CornerRadius(1.dp.toPx()))
-        val x = size.width * (value + 6f) / 12f
+        val x = mid * (1f + if (layoutDirection == LayoutDirection.Rtl) -share else share)
         if (x != mid) drawRoundRect(fill, Offset(minOf(x, mid), top), Size(abs(x - mid), h), CornerRadius(h / 2f))
     }
 }
@@ -1036,6 +1044,58 @@ private fun BoostPart(db: Float, out: BoostOut?, onChange: (Float) -> Unit) {
                 Text(said, style = words, color = muted)
             }
         }
+    }
+}
+
+/**
+ * The playing song's own volume, right under the boost: louder or quieter than it was made, kept for that song. The boost's
+ * line above says why neither reaches what plays now ([reached] false); what the song was given stays.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SongPart(song: SoundSong, reached: Boolean, onChange: (Float) -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val name = stringResource(R.string.sound_song)
+    val spoken = stringResource(R.string.sound_song_a11y, song.title)
+    val valueText = stringResource(R.string.sound_db, formatDb(song.db.toDouble()))
+    val reach by animateFloatAsState(if (reached) 1f else 0.4f, tween(350, easing = FastOutSlowInEasing), label = "song reach")
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("sound_song_part")) {
+        Row(modifier = Modifier.alpha(reach).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(name, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium), color = onSurface, modifier = Modifier.weight(1f))
+            Text(
+                valueText,
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = MaterialTheme.typography.titleSmall.fontFamily, fontSize = 14.sp),
+                color = if (song.db != 0f) onSurface else muted,
+            )
+        }
+        Slider(
+            value = song.db,
+            onValueChange = onChange,
+            valueRange = -SongVolume.MAX_DB..SongVolume.MAX_DB,
+            steps = 2 * SongVolume.MAX_DB.toInt() - 1, // whole dB
+            enabled = reached,
+            modifier = Modifier
+                .alpha(reach)
+                .fillMaxWidth()
+                .height(44.dp)
+                .semantics {
+                    contentDescription = spoken
+                    stateDescription = valueText
+                }
+                .testTag("sound_song"),
+            thumb = { Box(Modifier.size(16.dp).clip(CircleShape).background(onSurface)) },
+            track = { s: SliderState -> ToneTrack(s.value / SongVolume.MAX_DB, primary, onSurface) },
+        )
+        // The name last: a long one is what is cut.
+        Text(
+            stringResource(R.string.sound_song_about, song.title),
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+            color = muted,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

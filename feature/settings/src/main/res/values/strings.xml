@@ -1286,6 +1286,12 @@
     <string name="sound_boost_tidal">Your Tidal app plays this song, so Stash can\'t make it louder.</string>
     <!-- %1$s is a USB DAC's name, e.g. "FiiO KA3". -->
     <string name="sound_boost_bit_perfect">%1$s plays bit-perfect, so your songs stay untouched and there\'s no boost.</string>
+    <!-- The slider under the volume boost: how much louder or quieter than it was made the song that plays now is. -->
+    <string name="sound_song">This song</string>
+    <!-- The same slider as a screen reader says it. %1$s is the song's title. -->
+    <string name="sound_song_a11y">Volume of this song, %1$s</string>
+    <!-- Under the slider. %1$s is the song's title; a long one is cut off at its end, so it stands last. -->
+    <string name="sound_song_about">Louder or quieter each time you play %1$s</string>
     <!-- A gain, e.g. "+2 dB", "−0.5 dB", "0 dB". %1$s is the signed number. -->
     <string name="sound_db">%1$s dB</string>
     <string name="sound_axis_db">dB</string>
