@@ -38,4 +38,5 @@ object OpenStashRequest {
     const val CLOUD_UPLOAD = 9114
     const val LYRICS_PROGRESS = 9115
     const val LYRICS_DONE = 9116
+    const val AUTO_BACKUP = 9117
 }

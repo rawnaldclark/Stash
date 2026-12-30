@@ -859,7 +859,7 @@ fun PlaylistDetailScreen(
                         text = if (isDownloadsMix) {
                             DELETE_DOWNLOAD_BODY
                         } else {
-                            "Removes the song from this playlist. If it's also in Liked Songs or an in-app playlist, the file stays so those lists keep playing."
+                            removeSongBody(alsoBlacklist)
                         },
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -930,7 +930,7 @@ fun PlaylistDetailScreen(
                         text = if (isDownloadsMix) {
                             DELETE_DOWNLOADS_BODY
                         } else {
-                            "Removes the songs from this playlist. If any are also in Liked Songs or an in-app playlist, the file stays so those lists keep playing."
+                            removeSongsBody(alsoBlacklist)
                         },
                         style = MaterialTheme.typography.bodyMedium,
                     )

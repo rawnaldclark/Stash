@@ -57,6 +57,8 @@ import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_TRACK_I
 import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_TRACK_YOUTUBE_ID
 import com.stash.core.model.TrackItem
 import com.stash.core.model.isUnavailableForDisplay
+import com.stash.core.data.db.dao.OwnFile
+import com.stash.core.data.library.OwnFiles
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -82,6 +84,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -91,6 +94,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -153,6 +157,8 @@ class PlayerRepositoryImpl @Inject constructor(
     // The phone's Tidal app plays the songs that stream, when that is set up: this phone looks none of those up itself.
     // Null in hand-built tests (never set up).
     private val tidalApp: com.stash.core.media.tidal.TidalApp? = null,
+    // "Play my own files first": the listener's own file plays in place of a stream. Null in hand-built tests (never).
+    private val ownFiles: OwnFiles? = null,
 ) : PlayerRepository {
 
     /**
@@ -197,6 +203,14 @@ class PlayerRepositoryImpl @Inject constructor(
      */
     private val listenTogetherOwnsQueue: Boolean
         get() = listenTogether?.let { it.active.value || it.restorePending } == true
+
+    /** This phone is in someone else's session, or joining it: what's added goes to a queue that isn't its own. */
+    private fun inSomeonesSession(together: com.stash.core.media.listen.ListenTogetherController): Boolean =
+        together.active.value && when (val state = together.state.value) {
+            is com.stash.core.media.listen.ListenTogetherState.InRoom -> !state.isHost
+            is com.stash.core.media.listen.ListenTogetherState.Connecting -> !state.hosting
+            com.stash.core.media.listen.ListenTogetherState.Idle -> false
+        }
 
     /**
      * Last-known queue/timeline sizes, mirrored out of [updateState] for
@@ -340,6 +354,11 @@ class PlayerRepositoryImpl @Inject constructor(
                         Log.w(TAG, "Listen Together: restoring the queue failed", e)
                     }
                 }
+            }
+            // In someone else's session, the queue this phone was playing from isn't the one playing ([queueReplaced]), nor
+            // is it if this phone is handed the room later. Its own source comes back with its queue ([resumeQueue]).
+            scope.launch {
+                combine(together.active, together.state) { _, _ -> inSomeonesSession(together) }.collect { if (it) leaveOwnQueue() }
             }
             // A session runs at the room's pace: the service puts the player back to 1x as it enters
             // (and drift correction owns the speed from then on), so the picker shows Normal again.
@@ -731,6 +750,16 @@ class PlayerRepositoryImpl @Inject constructor(
         return com.stash.core.model.PlaybackSource.Unknown
     }
 
+    /** Said at once, not with the room's first song: whoever asks in between would add to the room. */
+    private fun leaveOwnQueue() {
+        currentSource = com.stash.core.model.PlaybackSource.Unknown
+        _playerState.update { it.copy(source = com.stash.core.model.PlaybackSource.Unknown) }
+    }
+
+    /** A linked computer keeps a queue of its own, which no session reaches: what comes for it goes on being added. */
+    override fun queueReplaced(source: com.stash.core.model.PlaybackSource): Boolean =
+        computer?.current() == null && currentSource != source
+
     private val _userMessages = kotlinx.coroutines.flow.MutableSharedFlow<String>(
         extraBufferCapacity = 4,
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
@@ -1051,7 +1080,8 @@ class PlayerRepositoryImpl @Inject constructor(
         // A new queue has a new end: its last song may seed a station even if it did before (an album played again).
         autoplayTriedTrackId = null
         tapRadioSeedId = null
-        currentSource = source
+        // A guest's tap to play something is refused by the room, so it starts no queue of its own there.
+        currentSource = if (listenTogether?.let(::inSomeonesSession) == true) com.stash.core.model.PlaybackSource.Unknown else source
         // The ids as asked; the build below swaps stream ids for library ids, and names those once it has them.
         sourceTrackIds = requested.mapTo(HashSet()) { it.id }
         val generation = setQueueGeneration.incrementAndGet()
@@ -1141,6 +1171,9 @@ class PlayerRepositoryImpl @Inject constructor(
         // ends, so ordinary queues send nothing.
         if (window != null || hadWindow) setKeepTimelineOrder(controller, window != null)
         tapRadioSeedId = if (seed != null) items.single().queueTrackId() else null
+        // A song tapped in a list, or Play All, is a deliberate pick like Play: songs that failed before it don't count
+        // against it. After a stop its first failure stopped the music again, though the next song could play.
+        if (play) cascadeGuard.onUserTransport()
         controller.setMediaItems(items, built.startSlot, startPositionMs)
         // After Listen Together the user's queue comes back paused and unprepared, like the cold-start
         // ghost: nothing resolves until they press play (Media3 prepares an idle player on play).
@@ -1383,6 +1416,12 @@ class PlayerRepositoryImpl @Inject constructor(
                 return
             }
         }
+        // The listener's own file: queued already, nothing to warm. One that has gone leaves its place to a stream.
+        next.ownFile()?.let { own ->
+            if (withContext(Dispatchers.IO) { filePathExistsOnDisk(own.uri) }) return
+            ownFiles?.markFailed(own.uri)
+            if (streamAllowed()) replaceMediaItemKeepingShuffle(controller, nextTimelineIndex, next.toStreamPlaceholderMediaItem())
+        }
         // Download mode never streams, so there is nothing to warm.
         if (!streamAllowed()) return
         // Only a CONFIRMED-unstreamable row (checked and false) is skipped.
@@ -1490,12 +1529,17 @@ class PlayerRepositoryImpl @Inject constructor(
     /**
      * An add-on that leaves [addons] (removed, switched off, turned off by Stash) is not asked again,
      * and no link it handed out plays again: [resolveAgainLinksFrom]. The song playing plays to its end.
+     * A Mornye extension that comes back (its page is passed again) is asked for the songs others stood in for meanwhile, the one
+     * playing among them, on their next play.
      */
     internal suspend fun resolveAgainWhenAnAddonLeaves(addons: kotlinx.coroutines.flow.Flow<List<com.stash.core.addons.InstalledAddon>>) {
         var on = emptySet<String>()
         addons.collect { list ->
             val now = list.mapTo(HashSet()) { it.id }
             val left = on - now
+            if (list.any { it.id !in on && it.dialect == com.stash.core.addons.AddonDialect.MORNYE }) {
+                streamUrlCache.standInsForThisPlayOnly()
+            }
             on = now
             if (left.isEmpty()) return@collect
             val origins = left.mapTo(HashSet()) { com.stash.core.media.streaming.AddonStreamRung.ORIGIN_PREFIX + it }
@@ -2132,6 +2176,7 @@ class PlayerRepositoryImpl @Inject constructor(
             // replace the queue and start from the top.
             currentQueueTracks = firstBatch
             resetPlayHistory()
+            cascadeGuard.onUserTransport() // a new queue, as in setQueueBuilding
             controller.setMediaItems(firstBatch.map { it.toQueueMediaItem() }, 0, 0L)
             controller.prepare()
             controller.play()
@@ -2776,12 +2821,20 @@ class PlayerRepositoryImpl @Inject constructor(
     private fun Track.isPlayableForQueueAppend(streamAllowed: Boolean): Boolean =
         if (streamAllowed) !isUnavailableForDisplay else hasUsableLocalFile()
 
-    /** A downloaded (or All Songs) file that is on the phone and big enough to play. */
+    /** A downloaded (or All Songs) file that is on the phone and big enough to play, or the listener's own file for the song. */
     private fun Track.hasUsableLocalFile(): Boolean {
         val localPath = filePath
-        return (isDownloaded || isScannedSong) && !localPath.isNullOrBlank() &&
+        return ((isDownloaded || isScannedSong) && !localPath.isNullOrBlank() &&
             fileSizeBytes !in 1 until StashConstants.MIN_PLAYABLE_LOCAL_BYTES &&
-            filePathExistsOnDisk(localPath)
+            filePathExistsOnDisk(localPath)) || usableOwnFile() != null
+    }
+
+    /** The listener's own file that plays in place of this song ("Play my own files first"), if it has no download. */
+    private fun Track.ownFile(): OwnFile? = ownFiles?.standInFor(this)
+
+    /** [ownFile], when it is still there. One that isn't is not offered again. Reads the disk: call it on IO. */
+    private fun Track.usableOwnFile(): OwnFile? = ownFile()?.let { own ->
+        own.takeIf { filePathExistsOnDisk(it.uri) }.also { if (it == null) ownFiles?.markFailed(own.uri) }
     }
 
     /**
@@ -3189,12 +3242,15 @@ class PlayerRepositoryImpl @Inject constructor(
     ): Boolean {
         val localPath = target.filePath
         val hasRecordedDownload = target.isDownloaded && !localPath.isNullOrBlank()
-        if (!hasRecordedDownload) return true
+        val own = if (hasRecordedDownload) null else target.ownFile()
+        if (!hasRecordedDownload && own == null) return true
 
         val knownTooSmall =
             target.fileSizeBytes in 1 until StashConstants.MIN_PLAYABLE_LOCAL_BYTES
-        val hasUsableLocal = !knownTooSmall && withContext(Dispatchers.IO) {
-            filePathExistsOnDisk(localPath)
+        val hasUsableLocal = if (own != null) {
+            withContext(Dispatchers.IO) { target.usableOwnFile() } != null
+        } else {
+            !knownTooSmall && withContext(Dispatchers.IO) { filePathExistsOnDisk(localPath.orEmpty()) }
         }
         if (hasUsableLocal) return true
 
@@ -3427,6 +3483,7 @@ class PlayerRepositoryImpl @Inject constructor(
             playGhostQueueFrom(index)
             return
         }
+        cascadeGuard.onUserTransport() // a deliberate pick, like Play
         val controller = ensureController() ?: return
         // A big queue: the rows are the window's slots. The window then slides around the new song.
         activeWindow(controller)?.let { window ->
@@ -3989,6 +4046,8 @@ class PlayerRepositoryImpl @Inject constructor(
                     .build()
             )
         }
+        val song = track.toDomain()
+        withContext(Dispatchers.IO) { song.usableOwnFile() }?.let { return StreamRoutingResult.Item(song.toOwnFileMediaItem(it)) }
         if (!streamAllowed()) return StreamRoutingResult.DownloadMode
         if (!connectivity.isConnected()) return StreamRoutingResult.NoConnectivity
         // A browser plays it: it finds the song itself (the cast wrapper hands it the song, not a stream). The placeholder
@@ -4139,6 +4198,7 @@ class PlayerRepositoryImpl @Inject constructor(
         dropWindow("a single song replaced the queue")
         resetPlayHistory()
         tapRadioSeedId = if (tapRadio) mediaItem.queueTrackId() else null
+        cascadeGuard.onUserTransport() // a new queue, as in setQueueBuilding
         controller.setMediaItem(mediaItem)
         controller.prepare()
         controller.play()
@@ -4367,6 +4427,9 @@ class PlayerRepositoryImpl @Inject constructor(
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
+            // The listener picked another place in the song: loading from there is a first load too, not a stall
+            // (resolveAgainIfBusyFallbackStalls). The player says so before it says it is buffering.
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) playedTrackId = null
             controllerDeferred?.let { updateState(it) }
         }
 
@@ -4377,6 +4440,8 @@ class PlayerRepositoryImpl @Inject constructor(
          */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             val controller = controllerDeferred ?: return
+            // Play after a stop, pressed outside the app (the notification, a headset, a car): it never comes through [play].
+            if (playWhenReady) cascadeGuard.onPlayAgain()
             updateState(controller)
             // Play on a paused song whose audio can't be decoded: it would only "play" in silence.
             if (playWhenReady && undecodableAudioFormat(controller.currentTracks) != null) checkUndecodableSoon()
@@ -4518,6 +4583,28 @@ class PlayerRepositoryImpl @Inject constructor(
                 return
             }
 
+            // Nothing has the song while YouTube's search refuses this phone. Trying it again now would only ask the same
+            // sources again in silence, so it is no same-item retry: the queue moves on and the listener is told why. A run of
+            // such songs stops like any other. Paused, it is left as it is: nobody waits for it, and Play tries it again.
+            if (com.stash.core.media.streaming.YouTubeSearchRefusedException.isIn(error)) {
+                if (!resume) {
+                    note("SEARCH_REFUSED (paused, left as it is)")
+                    return
+                }
+                val verdict = cascadeGuard.onError(null)
+                note("SEARCH_REFUSED → $verdict")
+                Log.i(TAG, "onPlayerError: YouTube refuses searches and nothing else has track $failingId; verdict=$verdict")
+                if (verdict is StreamErrorCascadeGuard.Verdict.Halt) {
+                    controller?.pause()
+                    _userMessages.tryEmit(UnplayableMessages.SEARCH_REFUSED_STOPPED)
+                } else if (controller?.recoverOrStop(resume) == true) {
+                    _userMessages.tryEmit(UnplayableMessages.SEARCH_REFUSED_STOPPED)
+                } else if (cascadeGuard.firstNoticeInRun()) {
+                    _userMessages.tryEmit(UnplayableMessages.searchRefused(failingTitle))
+                }
+                return
+            }
+
             // The error code alone is NOT enough to decide recovery. A streamed
             // track that gets a 200 serving empty/garbage bytes fails with
             // ERROR_CODE_PARSING_CONTAINER_MALFORMED — a "non-IO" code. The old
@@ -4619,7 +4706,19 @@ class PlayerRepositoryImpl @Inject constructor(
                         // is never consulted — YouTube slots then self-heal via
                         // RefreshingDataSource, while qbdlx slots get
                         // nothing. Closing that is a separate change.
-                        StreamErrorCascadeGuard.Verdict.RetrySameItem -> {
+                        //
+                        // A Mornye extension's kept song that can't be opened (its verification ran out, its service refuses:
+                        // on the Pixel 5, 12-29, two songs in a row, 30 s of silence): its slot may hold that very link, so
+                        // opening it again would only fail again, and the song was skipped. It is resolved again instead, once
+                        // like any retry: the extension answers at once that it can't, and the next source plays the song.
+                        StreamErrorCascadeGuard.Verdict.RetrySameItem -> if (
+                            controller != null && current != null && failingId != null &&
+                            com.stash.core.media.streaming.MornyeSongLostException.isIn(error)
+                        ) {
+                            Log.i(TAG, "onPlayerError: an extension's kept song for track $failingId can't be opened; resolving it again")
+                            val failedIndex = controller.currentMediaItemIndex
+                            scope.launch { resolveAgainAfterRefusal(controller, current, failedIndex, failingId) }
+                        } else {
                             current?.mediaMetadata?.extras
                                 ?.getLong(EXTRA_TRACK_ID, 0L)
                                 ?.takeIf { it != 0L }
@@ -4682,8 +4781,8 @@ class PlayerRepositoryImpl @Inject constructor(
     }
 
     /**
-     * The song the player has played (reached READY on) since it last moved to a song: buffering on
-     * it after that is a stall, not its first load ([resolveAgainIfBusyFallbackStalls]). Main thread.
+     * The song the player has played (reached READY on) since it last moved to a song, or to another
+     * place in it: buffering on it after that is a stall, not its first load ([resolveAgainIfBusyFallbackStalls]). Main thread.
      */
     private var playedTrackId: Long? = null
 
@@ -4741,6 +4840,9 @@ class PlayerRepositoryImpl @Inject constructor(
         val failedId = failedItem.mediaMetadata.extras
             ?.getLong(EXTRA_TRACK_ID, -1L) ?: return false
         if (isScannedTrackId(failedId)) return false
+        // The listener's own file: the song streams from now on.
+        val fromOwnFile = failedItem.mediaMetadata.extras?.getString(EXTRA_STREAM_ORIGIN) == OwnFiles.ORIGIN
+        if (fromOwnFile) failedItem.localConfiguration?.uri?.let { ownFiles?.markFailed(it.toString()) }
         // Download mode never streams: a broken download is skipped, not swapped for a stream.
         if (!streamAllowed()) return false
         if (!connectivity.isConnected()) return false
@@ -4794,7 +4896,7 @@ class PlayerRepositoryImpl @Inject constructor(
                 isrc = track.isrc,
             )
         }
-        val replacement = failedItem.buildUpon().setUri(
+        val replacement = (if (fromOwnFile) track.toStreamPlaceholderMediaItem() else failedItem).buildUpon().setUri(
             if (track.soundCloudId != null) placeholder.buildUpon().appendQueryParameter("sc", "1").build() else placeholder,
         ).build()
         replaceMediaItemKeepingShuffle(controller, failedIndex, replacement)
@@ -5002,10 +5104,11 @@ class PlayerRepositoryImpl @Inject constructor(
      * http(s) [scheme] is the obvious case (kennyy/squid/youtube), but a
      * non-null [streamOrigin] also counts: antra plays its FLAC from a
      * `file://` cache file yet is a stream. Downloaded rows play `file://`
-     * with NO stream origin, so they correctly read as not-streaming.
+     * with NO stream origin, so they correctly read as not-streaming. So does the listener's
+     * own file, whose origin says only that ([OwnFiles.ORIGIN]).
      */
     internal fun computeIsStreaming(scheme: String?, streamOrigin: String?): Boolean =
-        scheme == "http" || scheme == "https" || streamOrigin != null
+        scheme == "http" || scheme == "https" || (streamOrigin != null && streamOrigin != OwnFiles.ORIGIN)
 
     /**
      * The song and stream last stamped (track id and the stream's URL). Guards the stamp against
@@ -5438,7 +5541,7 @@ class PlayerRepositoryImpl @Inject constructor(
         if (isDownloaded && !localPath.isNullOrBlank() && filePathExistsOnDisk(localPath)) {
             return toMediaItem()
         }
-        return toStreamPlaceholderMediaItem()
+        return usableOwnFile()?.let { toOwnFileMediaItem(it) } ?: toStreamPlaceholderMediaItem()
     }
 
     /**
@@ -5473,13 +5576,32 @@ class PlayerRepositoryImpl @Inject constructor(
         // placeholder unless it is confirmed unavailable; Download mode leaves it out.
         return when {
             hasUsableLocal -> QueueEntryKind.FILE
-            isUnavailableForDisplay || !streamAllowed -> null
+            // The listener's own file plays, stream or no stream. As with a download, only the selected song's
+            // file is looked for: one that has gone is not offered again, and the song streams.
+            validateLocalFile && usableOwnFile() != null -> QueueEntryKind.PLACEHOLDER
+            // Asked last, and only for a song that wouldn't play otherwise: a big queue asks this 70k times.
+            isUnavailableForDisplay || !streamAllowed -> if (ownFile() != null) QueueEntryKind.PLACEHOLDER else null
             else -> QueueEntryKind.PLACEHOLDER
         }
     }
 
-    private fun Track.toQueueItemOfKind(kind: QueueEntryKind): MediaItem =
-        if (kind == QueueEntryKind.FILE) toMediaItem() else toStreamPlaceholderMediaItem()
+    private fun Track.toQueueItemOfKind(kind: QueueEntryKind): MediaItem = when (kind) {
+        QueueEntryKind.FILE -> toMediaItem()
+        QueueEntryKind.PLACEHOLDER -> ownFile()?.let { toOwnFileMediaItem(it) } ?: toStreamPlaceholderMediaItem()
+    }
+
+    /**
+     * This song, playing from the listener's own [file]: the song's own identity and words, so likes, plays and lyrics are
+     * the song's, and the file's address and format. Never "stream-only": it plays with no connection.
+     */
+    private fun Track.toOwnFileMediaItem(file: OwnFile): MediaItem {
+        val item = copy(filePath = file.uri).toMediaItem()
+        val extras = Bundle(item.mediaMetadata.extras ?: Bundle.EMPTY).apply {
+            putString(EXTRA_STREAM_ORIGIN, OwnFiles.ORIGIN)
+            if (file.fileFormat.isNotBlank()) putString(EXTRA_STREAM_CODEC, file.fileFormat)
+        }
+        return item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
+    }
 
     /** What [setQueueBuilding] hands the player. */
     private class InitialQueue(
@@ -5777,7 +5899,10 @@ internal fun trackIdentity(title: String, artist: String): String {
     return norm(title) + "|" + norm(artist)
 }
 
-/** What a queue entry plays from: its downloaded file, or a stream placeholder resolved when reached. */
+/**
+ * What a queue entry plays from: its downloaded file, or a stream placeholder resolved when reached (the listener's own
+ * file in its place when "Play my own files first" has one).
+ */
 private enum class QueueEntryKind { FILE, PLACEHOLDER }
 
 /** MediaMetadata extra: an All Songs file's format (its file extension), see [toScannedTrack]. */

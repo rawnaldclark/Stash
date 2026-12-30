@@ -228,6 +228,7 @@ fun SettingsLibraryStorageScreen(
     listeningHistory: ListeningHistorySettingsViewModel = hiltViewModel(),
     stashBot: StashBotSettingsViewModel = hiltViewModel(),
     yourRecord: YourRecordSettingsViewModel = hiltViewModel(),
+    autoBackup: AutoBackupViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val webExportState by webExport.state.collectAsStateWithLifecycle()
@@ -796,9 +797,10 @@ fun SettingsLibraryStorageScreen(
         }
 
         // -- Backup & transfer ---------------------------------------------------------
+        val autoBackupRows = autoBackupRows(autoBackup)
         SettingsSectionLabel(stringResource(R.string.settings_backup_section))
         SettingsGroupCard(
-            rows = listOf(
+            rows = listOf<@Composable () -> Unit>(
                 {
                     SettingsNavRow(
                         title = stringResource(R.string.settings_storage_export_backup_button),
@@ -813,6 +815,7 @@ fun SettingsLibraryStorageScreen(
                         onClick = { importLauncher.launch(BACKUP_FILE_TYPES) },
                     )
                 },
+            ) + autoBackupRows + listOf<@Composable () -> Unit>(
                 {
                     SettingsNavRow(
                         title = stringResource(R.string.web_library_export_button),

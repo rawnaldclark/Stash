@@ -21,8 +21,10 @@ import com.stash.core.model.Track
 import com.stash.core.ui.util.withSearchFilter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
@@ -128,6 +131,8 @@ class PlaylistDetailViewModel @Inject constructor(
     private val orderDao: com.stash.core.data.db.dao.PlaylistOrderDao,
     /** Start radio from a song's menu (null in tests that don't need it). */
     private val radioStarter: com.stash.core.media.RadioStarter? = null,
+    /** "Play my own files first" (null in tests that don't need it). */
+    private val ownFiles: com.stash.core.data.library.OwnFiles? = null,
     /** Where each playlist's sort is saved (null in tests that don't need it: the playlist's own order, never saved). */
     private val libraryPreferencesStore: LibraryPreferencesStore? = null,
 ) : ViewModel() {
@@ -241,6 +246,16 @@ class PlaylistDetailViewModel @Inject constructor(
     private val playlistTracks = musicRepository.getSongsByPlaylist(playlistId)
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
+    /**
+     * The songs here that play from the listener's own files ("Play my own files first"): on the phone, though Stash
+     * downloaded none of them. Empty while the switch is off. Matched off the main thread: a playlist can be long.
+     */
+    private val playsFromOwnFile: Flow<Set<Long>> = ownFiles?.let { own ->
+        combine(playlistTracks, own.index) { tracks, index ->
+            if (index.isEmpty) emptySet<Long>() else tracks.filter { index.standInFor(it) != null }.mapTo(HashSet()) { it.id }
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
+    } ?: flowOf(emptySet())
+
     /** Non-null when this playlist is a followed mix (spec §6). */
     data class FollowUi(val readOnly: Boolean, val sharedBy: String?)
 
@@ -274,11 +289,11 @@ class PlaylistDetailViewModel @Inject constructor(
      */
     val downloadButton: StateFlow<DownloadButtonState?> = combine(
         combine(_playlist, streamingPreference.enabled, sharedMixRepository.observe(playlistId), ::Triple),
-        playlistTracks,
+        combine(playlistTracks, playsFromOwnFile, ::Pair),
         downloadQueueDao.observeGivenUpTrackIds(playlistId),
         downloadQueueDao.observeHasQueuedSongs(playlistId),
         queueingTaps,
-    ) { (playlist, streamOnly, shared), tracks, givenUpIds, queued, queueing ->
+    ) { (playlist, streamOnly, shared), (tracks, own), givenUpIds, queued, queueing ->
         val followed = shared?.role == com.stash.core.data.db.entity.SharedMixEntity.ROLE_FOLLOWER &&
             shared.status == com.stash.core.data.db.entity.SharedMixEntity.STATUS_ACTIVE
         val on = when {
@@ -290,10 +305,12 @@ class PlaylistDetailViewModel @Inject constructor(
         // A downloaded song always counts, even if a stale emission still lists it as given up.
         val givenUp = givenUpIds.toSet()
         on?.let {
+            // A song that plays from the listener's own file is on the phone: no Download fetches it.
+            val onPhone = tracks.filter { t -> t.isDownloaded || t.id in own }.mapTo(HashSet()) { t -> t.id }
             DownloadButtonState(
                 on = it,
-                downloaded = tracks.count { t -> t.isDownloaded },
-                total = tracks.count { t -> t.isDownloaded || (t.id !in givenUp && !t.soundCloudPreview) },
+                downloaded = tracks.count { t -> t.id in onPhone },
+                total = tracks.count { t -> t.id in onPhone || (t.id !in givenUp && !t.soundCloudPreview) },
                 followed = followed,
                 nothingQueued = !queued && queueing == 0,
             )
@@ -396,8 +413,8 @@ class PlaylistDetailViewModel @Inject constructor(
     private val pageSongs = combine(
         // Download mode lists only what it plays: the downloaded songs (as getShownTracksByPlaylist),
         // from the one shared tracks query.
-        combine(playlistTracks, streamingPreference.enabled) { tracks, streamOnly ->
-            if (streamOnly) tracks else tracks.filter { it.isDownloaded }
+        combine(playlistTracks, streamingPreference.enabled, playsFromOwnFile) { tracks, streamOnly, own ->
+            if (streamOnly) tracks else tracks.filter { it.isDownloaded || it.id in own }
         }.withSearchFilter(_searchQuery),
         pageSort,
         playlistTracks.map { it.isEmpty() }.distinctUntilChanged(),
@@ -510,7 +527,7 @@ class PlaylistDetailViewModel @Inject constructor(
         // (In Download mode such a track isn't listed, and the player refuses it.)
         viewModelScope.launch {
             val tapped = uiState.value.tracks.firstOrNull { it.id == trackId }
-            if (tapped != null && tapped.isStreamable && !tapped.isDownloaded) {
+            if (tapped != null && tapped.isStreamable && !tapped.isDownloaded && ownFiles?.standInFor(tapped) == null) {
                 if (!connectivityMonitor.isConnected()) {
                     _userMessages.tryEmit("No internet connection, and this song isn't downloaded.")
                     return@launch

@@ -10,6 +10,7 @@ import com.stash.core.data.repository.MusicRepository
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.actions.TrackActionsDelegate
 import com.stash.core.media.preview.PreviewState
+import com.stash.core.model.PlaybackSource
 import com.stash.core.model.Track
 import com.stash.data.ytmusic.model.AlbumDetail
 import com.stash.data.ytmusic.model.AlbumSummary
@@ -625,6 +626,45 @@ class ArtistProfileViewModelTest {
         // gated and the prior fill job was cancelled before it could append.
         verify(player, org.mockito.kotlin.times(2)).setQueue(any(), eq(0), any())
         verify(player, never()).addToQueue(any<List<Track>>())
+    }
+
+    /** Phones, 2026-12-27: songs Stash was still adding to a guest's own queue landed in the session they were in. */
+    @Test
+    fun `playArtist stops adding albums once its queue isn't the one playing`() = runTest {
+        fun album(id: String) = AlbumSummary(id = id, title = id, artist = "A", thumbnailUrl = null, year = null)
+        val profile = ArtistProfile(
+            id = "UC1",
+            name = "A",
+            avatarUrl = null,
+            subscribersText = null,
+            popular = listOf(t("p1")),
+            albums = listOf(album("ALB1"), album("ALB2")),
+            singles = emptyList(),
+            related = emptyList(),
+        )
+        val cache = mock<ArtistCache>()
+        whenever(cache.get(eq("UC1"), eq(false))).thenReturn(flowOf(CachedProfile.Fresh(profile)))
+        val firstAlbum = CompletableDeferred<AlbumDetail>()
+        val albumCache = mock<AlbumCache>()
+        whenever(albumCache.get(eq("ALB1"), any())).doSuspendableAnswer { firstAlbum.await() }
+        val player = mock<PlayerRepository>()
+        val vm = vmWith(cache = cache, albumCache = albumCache, playerRepository = player)
+        advanceUntilIdle()
+
+        vm.playArtist()
+        advanceUntilIdle() // the popular song plays; the first album is still on its way
+        verify(player).setQueue(any(), eq(0), eq(PlaybackSource.Artist("A")))
+        whenever(player.queueReplaced(PlaybackSource.Artist("A"))).thenReturn(true) // this phone joins a friend's session
+        firstAlbum.complete(
+            AlbumDetail(
+                id = "ALB1", title = "ALB1", artist = "A", artistId = "UC1", thumbnailUrl = null, year = null,
+                tracks = listOf(t("b")), moreByArtist = emptyList(),
+            ),
+        )
+        advanceUntilIdle()
+
+        verify(player, never()).addToQueue(any<List<Track>>())
+        verify(albumCache, never()).get(eq("ALB2"), any())
     }
 
     private fun t(id: String) = TrackSummary(

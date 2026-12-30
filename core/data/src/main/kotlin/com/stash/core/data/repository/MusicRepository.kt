@@ -572,14 +572,15 @@ interface MusicRepository {
      * 1. Row `(trackId, fromPlaylistId)` is always deleted from playlist_tracks.
      * 2. If the track still lives in at least one protected playlist (Liked
      *    Songs or an in-app custom playlist), nothing else happens — file
-     *    stays, blacklist is NOT applied (the user may not realize the
-     *    track is protected and we refuse to surprise them).
+     *    stays.
      * 3. Otherwise, if another non-protected playlist still claims it,
      *    the file stays and the track stays in the DB. Only the one
      *    membership row is gone.
-     * 4. Otherwise the file + album art + DB row are deleted. If
-     *    [alsoBlacklist] is `true`, the row is kept as a tombstone with
-     *    `is_blacklisted = 1` so future syncs skip its identity forever.
+     * 4. Otherwise the file + album art + DB row are deleted.
+     *
+     * With [alsoBlacklist] none of that spares it: the user picked this song to
+     * block, so it goes from every playlist and Liked Songs with its file, and
+     * future syncs skip its identity.
      */
     suspend fun removeTrackFromPlaylistAndMaybeDelete(
         trackId: Long,
@@ -592,6 +593,10 @@ interface MusicRepository {
      * track currently in [playlistId], then remove the playlist entity
      * itself. Summary aggregates the counts across all tracks so the UI
      * can tell the user "12 deleted, 3 kept in Liked Songs, 2 blacklisted."
+     *
+     * [alsoBlacklist] blocks only the songs it deletes. One that is also in
+     * Liked Songs or another playlist stays there with its file and isn't
+     * blocked: a blocked song is hidden everywhere, so it can't be both.
      */
     suspend fun deletePlaylistWithCascade(
         playlistId: Long,
