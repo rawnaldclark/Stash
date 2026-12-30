@@ -98,7 +98,7 @@ internal fun rememberMadeGrooves(made: MadeMix?): List<Color?>? {
 
 /** What is said under the mix's name while it fills, and once it is whole. */
 internal fun madeWords(made: MadeMix, resources: Resources): String {
-    val fresh = resources.getQuantityString(R.plurals.mix_made_new_to_you, made.fresh, made.fresh).takeIf { made.fresh > 0 }
+    val fresh = resources.getQuantityString(R.plurals.record_new_to_you, made.fresh, made.fresh).takeIf { made.fresh > 0 }
     fun count(n: Int) = resources.getQuantityString(R.plurals.library_songs_count, n, n)
     return when {
         made.songs.isEmpty() && made.done -> resources.getString(R.string.mix_made_nothing_fits)

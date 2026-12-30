@@ -38,13 +38,14 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowSystemClock
 
 /** A playlist goes on being made when its page is left, and is there, told once, when the listener comes back. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [33])
+@Config(sdk = [33])
 class BotMakingTest {
 
     private val none = ListeningSummary.Tile(0, emptyList())
@@ -83,6 +84,7 @@ class BotMakingTest {
     @Before fun setUp() {
         Dispatchers.setMain(Dispatchers.Unconfined)
         making = BotMaking(
+            context = RuntimeEnvironment.getApplication(),
             made = made,
             summary = mockk { coEvery { read(any()) } returns listening },
             supporter = mockk<SupporterRepository> { coEvery { opusPass(any(), any()) } returns OpusPass.None },

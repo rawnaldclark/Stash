@@ -452,10 +452,6 @@
         <item quantity="one">%d song from your library</item>
         <item quantity="other">%d songs from your library</item>
     </plurals>
-    <plurals name="mix_made_new_to_you">
-        <item quantity="one">%d new to you</item>
-        <item quantity="other">%d new to you</item>
-    </plurals>
     <!-- After how many songs it has while the phone is offline: the mix isn't as long as asked yet. -->
     <string name="mix_made_rest_online">the rest once you\'re online</string>
     <!-- The same when it is as long as asked, all from the library. -->
@@ -482,6 +478,11 @@
     <string name="record_share">Share</string>
     <!-- Screen reader: the round button while the music plays. -->
     <string name="record_cd_pause">Pause</string>
+    <!-- How many of its songs aren't the listener's: "15 songs · 9 new to you". -->
+    <plurals name="record_new_to_you">
+        <item quantity="one">%d new to you</item>
+        <item quantity="other">%d new to you</item>
+    </plurals>
     <!-- How long the mix or playlist will be: a − and a + with the number of songs between them. -->
     <string name="record_length">Length</string>
     <string name="record_cd_fewer">Fewer songs</string>
@@ -499,8 +500,8 @@
     <string name="record_without_more">Without %1$s +%2$d</string>
     <string name="record_leave_out_mix">Their songs never come into this mix.</string>
     <string name="record_leave_out_playlist">Their songs never come into this playlist.</string>
-    <!-- The hint in the sheet's search box. -->
-    <string name="record_leave_out_hint">Any artist</string>
+    <!-- The hint in a search box for artists. -->
+    <string name="record_any_artist">Any artist</string>
     <!-- Under an artist's name that was typed and isn't in the library. -->
     <string name="record_not_in_stash">Not in your Stash</string>
     <plurals name="record_leave_out_done">
@@ -513,6 +514,10 @@
     <string name="madeforyou_balance_mine">Mine</string>
     <string name="madeforyou_balance_blend">Blend</string>
     <string name="madeforyou_balance_new">New</string>
+    <!-- The same three on the chip that opens them. -->
+    <string name="madeforyou_balance_only_mine">Only mine</string>
+    <string name="madeforyou_balance_mine_and_new">Mine and new</string>
+    <string name="madeforyou_balance_only_new">Only new</string>
     <string name="madeforyou_stop">Stop</string>
     <string name="madeforyou_refill_note">A few of those didn\'t hold up. Finding others.</string>
     <!-- How long a playlist is, with the thousands set apart: "1,027 songs". -->
@@ -537,6 +542,17 @@
     <string name="madeforyou_err_month_full">This month\'s playlists are used up for everyone. They come back on the 1st.</string>
     <string name="madeforyou_err_slow_down">Give it a moment, then try again.</string>
     <string name="madeforyou_err_unreachable">Can\'t reach Stash right now. Check your connection and try again.</string>
+    <!-- Stash Bot makes one thing at a time. %s = the ask or the playlist it is busy with. -->
+    <string name="madeforyou_still_making">Stash Bot is still making “%s”. One at a time.</string>
+    <string name="madeforyou_still_changing">Stash Bot is still changing “%s”. One at a time.</string>
+    <!-- Words brought along from New mix while Stash Bot is busy: they are on the line for the next one. -->
+    <string name="madeforyou_still_on_this">Stash Bot is still on this one. Your words wait on its line.</string>
+    <!-- In a notification, when it couldn't finish and there is nothing more to say about it. -->
+    <string name="madeforyou_failed_open">Open Stash Bot to see why.</string>
+    <!-- Swapping one song for another: nothing was found for it. -->
+    <string name="madeforyou_swap_none">Nothing else fits its place. Stash Bot can change the playlist if you ask.</string>
+    <!-- %1$s = the new song, %2$s = the one it was swapped for. -->
+    <string name="madeforyou_swapped">%1$s took the place of %2$s.</string>
     <string name="madeforyou_err_generic">That didn\'t work. Try again.</string>
     <string name="madeforyou_err_save">Couldn\'t save the playlist.</string>
     <string name="madeforyou_err_delete">Couldn\'t delete the playlist.</string>
@@ -554,15 +570,13 @@
     <string name="madeforyou_change_only_mine">Only songs I have</string>
     <string name="madeforyou_change_slower_end">Slower at the end</string>
     <string name="madeforyou_allowance_free_week">%1$d of %2$d free this week</string>
-    <string name="madeforyou_allowance_free_left">%d free left</string>
     <string name="madeforyou_allowance_month_left">%d left this month</string>
-    <string name="madeforyou_allowance_left">%d left</string>
-    <string name="madeforyou_allowance_cd_free_week">%d free playlists left this week</string>
-    <string name="madeforyou_allowance_cd_month">%d playlists left this month</string>
     <string name="madeforyou_supporter_signin">Supporter sign-in</string>
-    <string name="madeforyou_supporter_signin_cd">Sign in as a supporter</string>
+    <!-- The same where there is little room. -->
+    <string name="madeforyou_signin_short">Sign in</string>
     <string name="madeforyou_cd_delete_playlist">Delete this playlist</string>
     <string name="madeforyou_take_out">Take out of this playlist</string>
+    <string name="madeforyou_swap">Swap for another song</string>
     <string name="madeforyou_offer_kick_supporters">Stash Bot · for supporters</string>
     <string name="madeforyou_offer_title">Playlists made from how you listen</string>
     <string name="madeforyou_offer_body">Say what you want to hear, or let it choose. Stash Bot reads your likes, plays, skips and playlists, builds from them, and finds new songs that fit.</string>
@@ -596,7 +610,7 @@
     <string name="madeforyou_turn_on_body">It makes playlists from how you listen. Each time you ask for one, or change one, Stash sends this to Claude, Anthropic\'s AI:</string>
     <string name="madeforyou_sent_1">Songs, artists and genres you play most, with counts</string>
     <string name="madeforyou_sent_2">What you liked, skipped and played lately, and when you listen</string>
-    <string name="madeforyou_sent_3">Your last few Stash Bot playlists, and any playlist you build around</string>
+    <string name="madeforyou_sent_3">Your last few Stash Bot playlists, and what you build around or leave out</string>
     <string name="madeforyou_sent_4">The words you type</string>
     <string name="madeforyou_sent_never">Never your name, logins, files, where you are, or songs only in your cloud storage</string>
     <string name="madeforyou_turn_on_privacy">Stash\'s server passes it on and keeps no copy. Anthropic deletes it within 30 days, with a few exceptions. You can turn Stash Bot off again in Settings, under Library &amp; Storage.</string>
@@ -609,22 +623,24 @@
     <string name="madeforyou_ask_title">What do you want to hear?</string>
     <string name="madeforyou_ask_cd">Say what you want to hear</string>
     <string name="madeforyou_ask_hint">Say it in your own words</string>
+    <!-- Screen reader: the X beside the words on the line, which empties it. -->
+    <string name="madeforyou_cd_clear_line">Clear the line</string>
     <string name="madeforyou_thin_listening">Play and like a little more first: there isn\'t enough listening yet to make one from.</string>
     <string name="madeforyou_thin_cloud_note">" Songs from your cloud storage don\'t count, because Stash Bot never sees them."</string>
     <string name="madeforyou_surprise_title">Surprise me</string>
-    <string name="madeforyou_surprise_body">It reads what you play, like and skip, then decides.</string>
     <string name="madeforyou_tray_around">Build it around</string>
-    <string name="madeforyou_tray_around_cd">Choose artists and playlists</string>
-    <string name="madeforyou_around_anything">Anything</string>
-    <string name="madeforyou_tray_length">Length</string>
-    <string name="madeforyou_cd_fewer_songs">Fewer songs</string>
-    <string name="madeforyou_cd_more_songs">More songs</string>
-    <string name="madeforyou_tray_songs">Songs</string>
+    <!-- The chip that opens that list, while nothing is picked. -->
+    <string name="madeforyou_around_add">Build around +</string>
+    <!-- %s = the artist or playlist picked. -->
+    <string name="madeforyou_around">Around %s</string>
+    <!-- %1$s = the first one picked, %2$d = how many more. -->
+    <string name="madeforyou_around_more">Around %1$s +%2$d</string>
+    <plurals name="madeforyou_around_done">
+        <item quantity="one">Done, %d picked</item>
+        <item quantity="other">Done, %d picked</item>
+    </plurals>
     <string name="madeforyou_make_it">Make it</string>
     <string name="madeforyou_about_free">About %s</string>
-    <string name="madeforyou_about_opus">About %s · curated by Claude Opus 5.5</string>
-    <string name="madeforyou_picker_close_cd">Close</string>
-    <string name="madeforyou_picker_hint_artist">Any artist</string>
     <string name="madeforyou_picker_hint_playlist">One of your playlists</string>
     <string name="madeforyou_picker_tab_artists">Artists</string>
     <string name="madeforyou_picker_tab_playlists">Your playlists</string>
@@ -639,6 +655,8 @@
     <string name="madeforyou_building_swapping">Swapping a few</string>
     <string name="madeforyou_building_looking">Looking up songs</string>
     <string name="madeforyou_building_thinking">Thinking it through</string>
+    <!-- Under "Reading your Stash", before the first thought is written down. -->
+    <string name="madeforyou_can_leave">You can leave. It keeps going, and the playlist will be on Home.</string>
     <string name="madeforyou_cd_jump_latest">Jump to the newest line</string>
     <string name="madeforyou_latest">Latest</string>
     <plurals name="madeforyou_thoughts_waiting">
@@ -649,25 +667,33 @@
     <string name="madeforyou_show_now_cd">Show the waiting thoughts now</string>
     <string name="madeforyou_show_now">Show now</string>
     <string name="madeforyou_the_playlist">The playlist</string>
-    <string name="madeforyou_new_to_you">%d new to you</string>
     <string name="madeforyou_open_playlist">Open the playlist</string>
-    <string name="madeforyou_new_badge">NEW</string>
     <string name="madeforyou_off_title">Want it longer, or slower?</string>
     <string name="madeforyou_off_body">Turn on Stash Bot to ask for changes.</string>
     <string name="madeforyou_ask_change_hint">Ask Stash Bot for a change</string>
     <string name="madeforyou_changing_it">Changing it…</string>
     <string name="madeforyou_cd_send">Send</string>
+    <!-- Under what Stash Bot says about a playlist: which AI wrote it. -->
     <string name="madeforyou_opus_kick">Claude Opus 5.5</string>
     <string name="madeforyou_saved">Saved</string>
     <string name="madeforyou_save">Save</string>
-    <string name="madeforyou_shuffle">Shuffle</string>
+    <!-- The same button while it saves. -->
+    <string name="madeforyou_saving">Saving</string>
     <string name="madeforyou_saved_hint">"On Home and in your Library. "</string>
     <string name="madeforyou_show_me">Show me</string>
-    <string name="madeforyou_saving_hint">Saving to your Library</string>
     <string name="madeforyou_undo">Undo</string>
     <string name="madeforyou_cd_more_for">More for %s</string>
-    <string name="madeforyou_cd_new_to_you">New to you</string>
     <string name="madeforyou_cd_take_out">Take out %s</string>
+    <!-- Screen reader: the button that finds another song for this one. -->
+    <string name="madeforyou_cd_swap">Swap %s for another song</string>
+    <string name="madeforyou_cd_swapping">Finding another song for %s</string>
+    <!-- A song's second line. %s = its artist. -->
+    <string name="madeforyou_artist_new">%s · new to you</string>
+    <!-- After a change, over the songs it put in. -->
+    <plurals name="madeforyou_came_in">
+        <item quantity="one">%d song came in, marked below</item>
+        <item quantity="other">%d songs came in, marked below</item>
+    </plurals>
     <string name="madeforyou_span_hours">%1$d h %2$02d</string>
     <string name="madeforyou_span_mins">%d min</string>
 

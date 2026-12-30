@@ -93,7 +93,7 @@ internal fun LeaveOutList(artists: List<ArtistRow>, out: List<String>, says: Str
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.9f).imePadding().navigationBarsPadding()) {
         Text(stringResource(R.string.record_leave_out), style = question(26), color = Paper, modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() })
         Text(says, style = small(), color = Soft, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp))
-        SearchBox(query, { query = it.take(80) }, stringResource(R.string.record_leave_out_hint), Modifier.padding(horizontal = 16.dp))
+        SearchBox(query, { query = it.take(80) }, stringResource(R.string.record_any_artist), Modifier.padding(horizontal = 16.dp))
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
             if (typed.length >= 2 && all.none { ArtistKey.of(it.name) == ArtistKey.of(typed) }) {
                 item(key = "typed") { TickRow(typed, stringResource(R.string.record_not_in_stash), null, on = ArtistKey.of(typed) in keys) { onToggle(typed) } }

@@ -1,5 +1,6 @@
 package com.stash.feature.library.madeforyou
 
+import android.content.Context
 import android.os.SystemClock
 import com.stash.core.data.db.dao.ArtistImageDao
 import com.stash.core.data.madeforyou.BotNow
@@ -15,6 +16,7 @@ import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.supporter.SupporterRepository
 import com.stash.core.media.PlayerRepository
 import com.stash.core.media.RadioStarter
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +31,7 @@ import kotlinx.coroutines.SupervisorJob
  */
 @Singleton
 class BotMaking @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     private val made: MadeForYou,
     private val summary: ListeningSummary,
     private val supporter: SupporterRepository,
@@ -66,7 +69,7 @@ class BotMaking @Inject constructor(
     }
 
     private fun create(playlistId: Long?, ask: String) = BotSession(
-        made, summary, supporter, artistImages, music, savedPlaylists, player, bot,
+        context, made, summary, supporter, artistImages, music, savedPlaylists, player, bot,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), opening = playlistId, ask = ask,
         deletes = deletes, radioStarter = radioStarter, openings = openings, swaps = swaps, watch = this,
     )

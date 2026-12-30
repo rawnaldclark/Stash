@@ -64,6 +64,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -79,6 +82,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stash.core.ui.ambient.rememberReducedMotion
+import com.stash.feature.library.R
 import com.stash.feature.library.record.Cta
 import com.stash.feature.library.record.Kick
 import com.stash.feature.library.record.LARGE_TEXT
@@ -194,13 +198,13 @@ internal fun MakingPane(state: MadeForYouUiState, pacer: Pacer, stage: MakingSta
     // Whole and every song on the list: only then is it Ready (before that, the list is still filling).
     val listFull = ready && pacer.slots >= songs
     // What it says before the first thought is written down.
-    val reading = if (making.change) "Changing the playlist" else "Reading your Stash"
+    val reading = stringResource(if (making.change) R.string.madeforyou_building_changing else R.string.madeforyou_building_reading)
     val phase = when {
-        listFull -> "Ready · ${making.count} songs"
-        pacer.slots > 0 -> "Choosing songs"
-        story.any { it.entry is Feed.Note && (it.entry as Feed.Note).text.startsWith("A few of those") } -> "Swapping a few"
-        story.any { it.entry is Feed.Note && (it.entry as Feed.Note).text.startsWith("Looking") } -> "Looking up songs"
-        docked -> "Thinking it through"
+        listFull -> stringResource(R.string.madeforyou_building_ready, making.count)
+        pacer.slots > 0 -> stringResource(R.string.madeforyou_building_choosing)
+        story.any { (it.entry as? Feed.Note)?.about == Feed.Note.About.Refill } -> stringResource(R.string.madeforyou_building_swapping)
+        story.any { (it.entry as? Feed.Note)?.about == Feed.Note.About.Looking } -> stringResource(R.string.madeforyou_building_looking)
+        docked -> stringResource(R.string.madeforyou_building_thinking)
         else -> reading
     }
     SideEffect {
@@ -237,13 +241,13 @@ internal fun MakingPane(state: MadeForYouUiState, pacer: Pacer, stage: MakingSta
                 }
                 if (!follow && docked) {
                     // Inside the faded zone at the bottom, so it never sits on readable text; the touch target is 48 dp.
-                    Box(Modifier.align(Alignment.BottomCenter).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Jump to the newest line") { follow = true }.padding(horizontal = 6.dp), contentAlignment = Alignment.BottomCenter) {
+                    Box(Modifier.align(Alignment.BottomCenter).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = stringResource(R.string.madeforyou_cd_jump_latest)) { follow = true }.padding(horizontal = 6.dp), contentAlignment = Alignment.BottomCenter) {
                         Row(
                             Modifier.padding(bottom = 4.dp).heightIn(min = 36.dp).clip(CircleShape).background(Color(0xF0161620)).border(1.dp, paper(0.16f), CircleShape).padding(start = 10.dp, end = 16.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(Icons.Filled.ArrowDownward, contentDescription = null, tint = Paper, modifier = Modifier.size(18.dp))
-                            Text("Latest", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = Paper)
+                            Text(stringResource(R.string.madeforyou_latest), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = Paper)
                         }
                     }
                 }
@@ -254,17 +258,13 @@ internal fun MakingPane(state: MadeForYouUiState, pacer: Pacer, stage: MakingSta
                 val waiting = pacer.waitingThoughts(feed)
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 20.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        when {
-                            waiting > 1 -> "$waiting more thoughts waiting"
-                            waiting == 1 -> "1 more thought waiting"
-                            else -> "More of this thought waiting"
-                        },
+                        if (waiting > 0) pluralStringResource(R.plurals.madeforyou_thoughts_waiting, waiting, waiting) else stringResource(R.string.madeforyou_thought_waiting_more),
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 20.sp), color = Soft, modifier = Modifier.weight(1f),
                     )
                     Box(
-                        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Show the waiting thoughts now") { pacer.showNow(feed); follow = true }.padding(horizontal = 14.dp),
+                        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = stringResource(R.string.madeforyou_show_now_cd)) { pacer.showNow(feed); follow = true }.padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center,
-                    ) { Text("Show now", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = Paper) }
+                    ) { Text(stringResource(R.string.madeforyou_show_now), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = Paper) }
                 }
             }
 
@@ -276,10 +276,10 @@ internal fun MakingPane(state: MadeForYouUiState, pacer: Pacer, stage: MakingSta
                 val fresh = making.landed.take(got).count { it.isNew }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(paper(0.1f)))
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (textScale() < LARGE_TEXT) Kick("The playlist") // the count says enough where there is no room for both
-                    Text(making.tally(got), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = Paper)
+                    if (textScale() < LARGE_TEXT) Kick(stringResource(R.string.madeforyou_the_playlist)) // the count says enough where there is no room for both
+                    Text(making.tally(got, LocalResources.current), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 17.sp), color = Paper)
                     Spacer(Modifier.weight(1f))
-                    if (fresh > 0) Text("$fresh new to you", style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp), color = Soft)
+                    if (fresh > 0) Text(pluralStringResource(R.plurals.record_new_to_you, fresh, fresh), style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp), color = Soft)
                 }
                 // The newest song at the top.
                 val rows = making.landed.take(got).asReversed()
@@ -292,7 +292,7 @@ internal fun MakingPane(state: MadeForYouUiState, pacer: Pacer, stage: MakingSta
             }
             AnimatedVisibility(visible = ready, enter = fadeIn(tween(300)) + slideInVertically(tween(400)) { it / 3 }) {
                 Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp)) {
-                    Cta("Open the playlist", onClick = onOpen)
+                    Cta(stringResource(R.string.madeforyou_open_playlist), onClick = onOpen)
                 }
             }
         }
@@ -306,7 +306,7 @@ internal fun MakingPane(state: MadeForYouUiState, pacer: Pacer, stage: MakingSta
             ) {
                 Text(reading, style = question(28), color = Paper, textAlign = TextAlign.Center)
                 Text(note, style = small().copy(fontSize = 15.sp, lineHeight = 22.sp), color = Soft, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
-                Text("You can leave. It keeps going, and the playlist will be on Home.", style = small(), color = paper(.55f), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp))
+                Text(stringResource(R.string.madeforyou_can_leave), style = small(), color = paper(.55f), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp))
             }
         }
     }

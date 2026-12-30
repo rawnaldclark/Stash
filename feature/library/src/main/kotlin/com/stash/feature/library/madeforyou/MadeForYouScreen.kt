@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -249,19 +250,22 @@ private fun TopBar(state: MadeForYouUiState, actions: BotActions, onBack: () -> 
         Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 12.dp, top = 6.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        IconBtn(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onBack)
+        IconBtn(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.library_back), onClick = onBack)
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            if (state.stage == Stage.Building && !state.making.ready) Chip("Stop", over = true, onClick = actions::backToAsk)
+            if (state.stage == Stage.Building && !state.making.ready) Chip(stringResource(R.string.madeforyou_stop), over = true, onClick = actions::backToAsk)
             // On the ask it stands on the button itself.
             state.allowance?.takeIf { state.stage == Stage.Result }?.let { a ->
                 // Whole on one line where there is room, and on two between Back and the bin with large text.
                 Box(Modifier.weight(1f, fill = false).heightIn(min = 36.dp).clip(RoundedCornerShape(18.dp)).background(Smoke).padding(horizontal = 13.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
-                    Text(leftWords(a), style = small().copy(fontSize = 13.sp), color = Paper, textAlign = TextAlign.Center, maxLines = 2)
+                    Text(leftWords(a, LocalResources.current), style = small().copy(fontSize = 13.sp), color = Paper, textAlign = TextAlign.Center, maxLines = 2)
                 }
             }
             // A supporter this phone doesn't know yet signs in here, in sight on every phone.
-            if (state.free && state.stage == Stage.Ask) Chip(if (LocalConfiguration.current.screenWidthDp < 390 || textScale() >= LARGE_TEXT) "Sign in" else "Supporter sign-in", over = true, onClick = actions::signInAsSupporter)
-            if (state.stage == Stage.Result && (state.saved || state.saving) && !state.changing) IconBtn(Icons.Filled.Delete, "Delete this playlist", onClick = actions::askDelete)
+            if (state.free && state.stage == Stage.Ask) {
+                val short = LocalConfiguration.current.screenWidthDp < 390 || textScale() >= LARGE_TEXT
+                Chip(stringResource(if (short) R.string.madeforyou_signin_short else R.string.madeforyou_supporter_signin), over = true, onClick = actions::signInAsSupporter)
+            }
+            if (state.stage == Stage.Result && (state.saved || state.saving) && !state.changing) IconBtn(Icons.Filled.Delete, stringResource(R.string.madeforyou_cd_delete_playlist), onClick = actions::askDelete)
         }
     }
 }
@@ -291,8 +295,8 @@ private fun SongMenus(menu: SongMenu?, vm: BotSession) {
                 onViewArtist = pages.viewArtistOf { vm.closeMenu() },
                 onDismiss = vm::closeMenu,
                 extraOptions = {
-                    SheetOptionRow(icon = Icons.Filled.Loop, label = "Swap for another song", onClick = { vm.swap(m.pick); vm.closeMenu() })
-                    SheetOptionRow(icon = Icons.Outlined.RemoveCircleOutline, label = "Take out of this playlist", onClick = { vm.drop(m.pick); vm.closeMenu() })
+                    SheetOptionRow(icon = Icons.Filled.Loop, label = stringResource(R.string.madeforyou_swap), onClick = { vm.swap(m.pick); vm.closeMenu() })
+                    SheetOptionRow(icon = Icons.Outlined.RemoveCircleOutline, label = stringResource(R.string.madeforyou_take_out), onClick = { vm.drop(m.pick); vm.closeMenu() })
                 },
             )
         }

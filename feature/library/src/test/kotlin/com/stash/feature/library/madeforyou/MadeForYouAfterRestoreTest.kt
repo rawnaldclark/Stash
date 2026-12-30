@@ -46,6 +46,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
@@ -55,7 +56,7 @@ import org.robolectric.annotation.Config
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [33])
+@Config(sdk = [33])
 class MadeForYouAfterRestoreTest {
 
     @get:Rule val tmp = TemporaryFolder()
@@ -139,6 +140,7 @@ class MadeForYouAfterRestoreTest {
         )
         val client = mockk<MadeForYouClient> { coEvery { allowance() } returns Answer.Unreachable }
         return BotSession(
+            context = RuntimeEnvironment.getApplication(),
             made = MadeForYou(client, library.trackDao(), library.playlistDao(), mockk(relaxed = true), music),
             summary = ListeningSummary(library.listeningSummaryDao()),
             supporter = mockk<SupporterRepository> { coEvery { opusPass(any(), any()) } returns OpusPass.None },
