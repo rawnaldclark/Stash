@@ -198,7 +198,11 @@ android {
         applicationId = "com.stash.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 166
+        // 167 = upstream's 166 plus one for this fork's v0.9.130 build (rama «Transiciones de
+        // carátulas 2»): a step above the last published APK, so updating installs cleanly
+        // over it. versionName stays 0.9.130 — the version whose one-time migration turns
+        // Cover animations off by default.
+        versionCode = 167
         versionName = "0.9.130"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Cloud storage sign-in. OneDrive redirects to `${applicationId}://oauth/onedrive` (the

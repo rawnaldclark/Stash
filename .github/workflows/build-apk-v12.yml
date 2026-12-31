@@ -7,8 +7,8 @@
 #        de carátulas 2)" → "Run workflow", dejando esa misma rama).
 #     2. El build corre los tests unitarios de los módulos del sistema de
 #        carátulas y, si pasan, arma el APK debug (arm64-v8a) y lo publica
-#        como prerelease "transiciones-de-caratulas-2" en este mismo
-#        repositorio.
+#        como prerelease "transiciones-de-caratulas-2-v2" (v2 de la rama)
+#        en este mismo repositorio.
 #
 #   DIAGNÓSTICO REMOTO: si algo falla, el log completo de Gradle (tests y
 #     assemble) queda guardado en la rama ci/build-logs, dentro de ci-logs/,
@@ -19,21 +19,29 @@
 #
 # QUÉ COMPILA:
 #   La punta de Transicionesdecarátulas2 tal cual: la base del original
-#   (upstream/master, PR #1177, 30-dic-2026) más el motor de transiciones
-#   de carátulas completo, DESACOPLADO del crossfade y ahora UNIFICADO en
-#   un solo sistema (rama «Transiciones de carátulas 2»): la transición
-#   dispara estrictamente al cambiar de pista (manual o automático, en
-#   reproducción o en pausa) con duración fija de 2 s (la elegida, antes
-#   que los 1.5 s de la ronda previa); Corner reveal con barrido completo
-#   e inversa fluida; cadena de cambios sin "tirón y otro tirón"; FUERA el
-#   interruptor redundante "Cover transitions in the app" (el mini player,
-#   Now Playing y la portada expandida usan SIEMPRE el sistema unificado:
-#   Cover animations decide si, Cover transition decide cómo); Venetian
-#   blinds sin la línea residual al terminar (progreso 1.0/0.0 limpia el
-#   clipping por completo, láminas con bordes compartidos alineados a
-#   píxel); y la portada en grande expandida juega EXACTAMENTE la misma
-#   transición seleccionada al cambiar de pista (mismo estilo, dirección,
-#   curva y duración que el mini player y la carátula cuadrada).
+#   (upstream/master, release/january-1 PR #1188, 1-ene-2027) más el motor
+#   de transiciones de carátulas completo, DESACOPLADO del crossfade y
+#   UNIFICADO en un solo sistema, MÁS la regla de estado inicial de
+#   0.9.130: al actualizar desde 0.9.129 (o en instalación limpia de
+#   0.9.130), «Cover animations» queda DESACTIVADA por defecto mediante
+#   una migración ejecutada UNA sola vez (bandera cover_animations_
+#   migrated_v0_9_130, marcada en la misma escritura que el estado
+#   inicial); después el usuario la enciende o apaga libremente y NINGUNA
+#   versión posterior vuelve a forzar ni sobrescribir el valor — la
+#   preferencia elegida se conserva entre sesiones y futuras
+#   actualizaciones, sin resets inesperados.
+#
+#   Lo demás, como se acordó: la transición dispara estrictamente al
+#   cambiar de pista (manual o automático, en reproducción o en pausa)
+#   con duración fija de 2 s (la elegida, antes que los 1.5 s de la ronda
+#   previa); Corner reveal con barrido completo e inversa fluida; FUERA
+#   el interruptor redundante "Cover transitions in the app" (el mini
+#   player, Now Playing y la portada expandida usan SIEMPRE el sistema
+#   unificado: Cover animations decide si, Cover transition decide cómo);
+#   Venetian blinds sin la línea residual al terminar (progreso 1.0/0.0
+#   limpia el clipping por completo, láminas con bordes compartidos
+#   alineados a píxel); y la portada en grande expandida juega EXACTAMENTE
+#   la misma transición seleccionada al cambiar de pista.
 #
 # GATE DE TESTS: los tests unitarios de core:data, core:ui, feature:settings
 #   y feature:nowplaying corren ANTES de ensamblar el APK; si alguno falla, no
@@ -137,11 +145,11 @@ jobs:
       - name: Renombrar el APK
         run: |
           mkdir -p "$RUNNER_TEMP/out"
-          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/out/Stash-transiciones-de-caratulas-2.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/out/Stash-transiciones-de-caratulas-2-v2.apk"
           ls -la "$RUNNER_TEMP/out"
 
       # Diagnóstico remoto: si el build falló (tests o assemble), el log completo de
-      # Gradle queda en la rama ci/build-logs, en ci-logs/, legible sin sesión.
+      # Gradle queda en la rama ci/build-logs, dentro de ci-logs/, legible sin sesión.
       - name: Guardar el log de CI en el repo (si algo falló)
         if: failure()
         run: |
@@ -156,37 +164,41 @@ jobs:
           git commit -q -m "ci: logs de la run fallida ${GITHUB_RUN_ID} (sha ${GITHUB_SHA})" || echo "sin cambios que registrar"
           git push --force origin HEAD:refs/heads/ci/build-logs
 
-      - name: Crear la prerelease con el APK (desacopladas del crossfade)
+      - name: Crear la prerelease con el APK (v2: sistema unificado + Cover animations apagadas por defecto)
         if: success()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: transiciones-de-caratulas-2
-          name: "Stash transiciones de carátulas 2 — desacopladas del crossfade (rama Transicionesdecarátulas2)"
+          tag_name: transiciones-de-caratulas-2-v2
+          name: "Stash transiciones de carátulas 2 (v2) — sistema unificado y Cover animations apagadas por defecto (0.9.130)"
           draft: false
           prerelease: true
           fail_on_unmatched_files: true
           body: |
-            **Transiciones de carátulas 2** — APK de verificación de la rama [`Transicionesdecarátulas2`](https://github.com/japonxdantetodo1423/Stash/tree/Transicionesdecarátulas2), creada sobre la punta del original (upstream/master, PR #1177 del 30-dic-2026). El motor de transiciones completo, **desacoplado del crossfade y unificado en un solo sistema**:
+            **Transiciones de carátulas 2 — v2** — APK de verificación de la rama [`Transicionesdecarátulas2`](https://github.com/japonxdantetodo1423/Stash/tree/Transicionesdecarátulas2), sobre la punta del original (upstream/master con el release de enero-1, PR #1188 del 1-ene-2027). Todo lo de la rama, ahora con el **sistema unificado** y la **regla de estado inicial para «Cover animations» (0.9.130)**:
 
             1. **Desacoplamiento total del crossfade**: la transición de portada dispara **estrictamente al cambiar de pista** — manual (Next/Prev) o automático (cuando la pista termina y pasa a la siguiente) — y se comporta igual **con reproducción activa y en pausa**. Ningún tiempo, estado, duración o activación del fundido cruzado se consulta ya.
-            2. **Duración fija de 2 segundos** (la elegida, antes que los 1.5 s de la ronda previa): bidireccional, manual y automática, reproduciendo o en pausa, a ritmo constante y sin cortes bruscos, sea cual sea el crossfade configurado.
-            3. **Interruptor redundante eliminado**: «Cover transitions in the app» ya **no existe** en Ajustes → Apariencia → Album covers, ni su estado ni su lógica. El mini reproductor, Now Playing y la portada expandida usan **siempre** el sistema unificado: **Cover animations** decide si algo se anima, y **Cover transition** decide cómo — sin bifurcaciones.
+            2. **Duración fija de 2 segundos** (la elegida, antes que los 1.5 s de la ronda previa; dentro de la banda intermedia de 1 a 2 s): bidireccional, manual y automática, reproduciendo o en pausa, a ritmo constante y sin cortes bruscos, sea cual sea el crossfade configurado.
+            3. **Interruptores redundantes eliminados**: «Cover transitions in the app» y «Keep transitions without crossfade» ya **no existen** en Ajustes → Apariencia → Album covers, ni su estado ni su lógica. El mini reproductor, Now Playing y la portada expandida usan **siempre** el sistema unificado: **Cover animations** decide si algo se anima, y **Cover transition** decide cómo — sin bifurcaciones.
             4. **Venetian blinds termina limpia**: al llegar el progreso a 1.0 (o a 0.0 al retroceder) el clipping desaparece por completo — la portada final queda sin costuras ni restos del fotograma anterior, en ambos sentidos; las láminas recortan con bordes compartidos alineados a píxel, sin la línea residual de antes.
             5. **La portada en grande usa la misma transición**: al cambiar de pista con la portada expandida a pantalla completa, el relevo juega **exactamente la misma transición seleccionada** — mismo estilo, dirección, curva y duración que el mini player y la carátula cuadrada; los cambios encadenados continúan el barrido sin reinicios y retroceder lo retrae suavemente.
             6. **Animaciones bidireccionales y Corner reveal corregido**: todas las transiciones reproducen su variante inversa al retroceder; el **Corner reveal** barre la portada **completa** de esquina a esquina — al avanzar abre desde la esquina superior izquierda y al retroceder desde la opuesta, sin el "tirón y otro tirón".
-            7. **Preservado intacto**: el **Undo** en la barra superior de la hoja "Cover transition" (gris al entrar, rojo al elegir otra, un solo nivel de regreso, memoria de sesión sin caché), el selector **Cover transition** con el catálogo de 24 transiciones (4 bloques bidireccionales) y vista previa en vivo, **Cover animations**, y todo lo demás de la app (ajustes de audio/reproducción, biblioteca y estructura general).
+            7. **NUEVO — Cover animations apagada por defecto (0.9.130, migración única)**: al actualizar desde 0.9.129 o en una instalación limpia de 0.9.130, el interruptor maestro **queda desactivado (`false`)** mediante una migración que se ejecuta **una sola vez** por instalación y se marca con la bandera `cover_animations_migrated_v0_9_130` (escrita en la misma edición que el estado inicial, para que nunca queden separados). Después el usuario la enciende o apaga **libremente**, y **ninguna versión posterior vuelve a forzar ni sobrescribir el valor**: la preferencia elegida (activada o desactivada) se conserva entre sesiones y futuras actualizaciones, sin resets inesperados.
+            8. **Preservado intacto**: el **Undo** en la barra superior de la hoja "Cover transition" (gris al entrar, rojo al elegir otra, un solo nivel de regreso, memoria de sesión sin caché), el selector **Cover transition** con el catálogo de 24 transiciones (4 bloques bidireccionales) y vista previa en vivo, el interruptor **Cover animations**, y todo lo demás de la app (ajustes de audio/reproducción, biblioteca y estructura general, ahora con el release de enero-1 del original: fixes de TV, share y álbumes).
 
             ## Detalles
 
-            - **Arquitectura:** arm64-v8a · **Paquete:** `com.stash.app.debug` — convive con la app oficial sin conflicto (firma de depuración).
+            - **Arquitectura:** arm64-v8a · **Paquete:** `com.stash.app.debug` · **Versión:** 0.9.130 (versionCode 167) — convive con la app oficial sin conflicto (firma de depuración).
             - Solo para verificación; para el uso diario sigue con la app oficial.
 
             ## Cómo verificar
 
-            1. **El switch desaparecido**: Ajustes → Apariencia → Album covers — ya **no aparece** «Cover transitions in the app»; solo quedan **Cover animations** y el selector **Cover transition**.
-            2. **Venetian blinds limpia**: selecciona *Venetian blinds* y cambia de pista hacia adelante y hacia atrás — al terminar el barrido **no queda línea ni franja residual** en ningún sentido.
-            3. **La misma transición al expandir**: abre la portada en grande (pantalla completa) y cambia de pista — el relevo usa **exactamente la misma transición** que el mini player y la carátula cuadrada; encadena varios saltos con la portada expandida — un solo barrido continuo, sin tirones ni pérdida del estilo activo.
-            4. **Desacoplamiento**: reproduce dos canciones con crossfade de 12 s — la carátula hace su relevo **al cambiar de pista**, a su ritmo de 2 s; apaga el crossfade (0 s) y repite — **la transición sigue igual**; y con el reproductor **en pausa**, cambia de canción — también transiciona.
-            5. **Undo**: en la hoja "Cover transition" sigue arriba a la derecha — gris al abrir, rojo al elegir otra transición, un toque vuelve a la de entrada.
+            1. **La migración (actualización desde 0.9.129)**: instala este APK **encima** del anterior (el de la release "transiciones-de-caratulas-2"), sin desinstalar — al abrir, Ajustes → Apariencia → Album covers muestra **Cover animations apagado**, y la bandera de migración queda marcada (solo esa vez).
+            2. **La migración (instalación limpia)**: desinstala y vuelve a instalar — Cover animations también arranca **apagado**.
+            3. **La preferencia se conserva**: enciende Cover animations, cambia de canción (las transiciones corren), cierra la app y vuelve a abrirla — sigue **activado**; apágala y repite — sigue **desactivada**. Ninguna actualización posterior lo resetea.
+            4. **Los switches desaparecidos**: Ajustes → Apariencia → Album covers — ya **no aparecen** «Cover transitions in the app» ni «Keep transitions without crossfade»; solo quedan **Cover animations** y el selector **Cover transition**.
+            5. **Venetian blinds limpia**: selecciona *Venetian blinds* y cambia de pista hacia adelante y hacia atrás — al terminar el barrido **no queda línea ni franja residual** en ningún sentido.
+            6. **La misma transición al expandir**: abre la portada en grande (pantalla completa) y cambia de pista — el relevo usa **exactamente la misma transición** que el mini player y la carátula cuadrada; encadena varios saltos con la portada expandida — un solo barrido continuo, sin tirones ni pérdida del estilo activo.
+            7. **Desacoplamiento y duración**: reproduce dos canciones con crossfade de 12 s — la carátula hace su relevo **al cambiar de pista**, a su ritmo fijo de 2 s; apaga el crossfade (0 s) y repite — **la transición sigue igual**; y con el reproductor **en pausa**, cambia de canción — también transiciona.
+            8. **Undo**: en la hoja "Cover transition" sigue arriba a la derecha — gris al abrir, rojo al elegir otra transición, un toque vuelve a la de entrada.
           files: |
-            ${{ runner.temp }}/out/Stash-transiciones-de-caratulas-2.apk
+            ${{ runner.temp }}/out/Stash-transiciones-de-caratulas-2-v2.apk

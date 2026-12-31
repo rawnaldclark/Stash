@@ -20,7 +20,10 @@ import kotlinx.coroutines.flow.Flow
  * preferences.
  *
  * Animations are never mandatory: the master switch turns them ALL off — every in-app
- * surface at once — whatever the crossfade does. Nothing is refused.
+ * surface at once — whatever the crossfade does. Nothing is refused. And since v0.9.130 the
+ * master starts OFF: [migrateMasterDefaultOnce] applies that initial state once per install
+ * (an update from 0.9.129 or a clean install of 0.9.130 alike) and marks it done with its own
+ * flag, so no later version ever writes the listener's choice again.
  *
  * Lives in `:core:data` so feature modules can inject it without depending on a concrete
  * preferences implementation. The DataStore-backed implementation is
@@ -31,7 +34,9 @@ interface CaratulasTransitionPreference {
     /**
      * The master switch for cover animations: everything everywhere, the ONE switch left.
      * Off, and no surface animates its cover — every surface swaps directly, whatever the
-     * crossfade does. Default true.
+     * crossfade does. Off by default since v0.9.130: the one-time [migrateMasterDefaultOnce]
+     * pass writes that initial state, and an absent key reads off; before, the default was
+     * true.
      */
     val masterEnabled: Flow<Boolean>
 
@@ -43,6 +48,18 @@ interface CaratulasTransitionPreference {
 
     /** Persists the selected transition id (one of the `:core:ui` catalog's ids). */
     suspend fun setSelectedTransitionId(id: String)
+
+    /**
+     * v0.9.130's ONE-TIME initial state for the master switch (rama «Transiciones de carátulas
+     * 2»): the first launch of this version — an update from 0.9.129 or a clean install of
+     * 0.9.130 alike — lands with Cover animations OFF, and the migration flag marks the pass
+     * done in the very same write, so the initial state and its "never again" mark can never
+     * be torn apart. After that single pass the flag stays for the install's whole life: NO
+     * later version ever writes the master switch again, so whatever the listener chose — on
+     * or off — survives every session and every future update, with no reset in sight. Free
+     * to call again: a set flag makes it a quiet no-op. Runs once from the app's startup.
+     */
+    suspend fun migrateMasterDefaultOnce()
 }
 
 /** The ids the preference stores. The catalog itself lives in `:core:ui` (CaratulasTransition). */
@@ -53,10 +70,11 @@ object CaratulasTransitions {
 
     /**
      * The cover transition's own duration, FIXED (rama «Transiciones de carátulas 2»): the
-     * 2 seconds the listener settled on — kept over the earlier round's 1.5 s — bidirectional
-     * and the same on every surface, manual or automatic, playing or paused. Steady of pace,
-     * with no abrupt cut, and not adjustable: it is never a function of the audio crossfade —
-     * the hand-over runs at this very beat whether the blend is on, off, long or short.
+     * 2 seconds the listener settled on — kept over the earlier round's 1.5 s, inside the
+     * agreed intermediate band of 1 to 2 seconds — bidirectional and the same on every
+     * surface, manual or automatic, playing or paused. Steady of pace, with no abrupt cut,
+     * and not adjustable: it is never a function of the audio crossfade — the hand-over
+     * runs at this very beat whether the blend is on, off, long or short.
      */
     const val TRANSITION_MS = 2_000L
 }

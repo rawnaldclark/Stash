@@ -35,13 +35,15 @@ class CaratulasSettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     /**
-     * The master switch — cover animations everywhere, the ONE switch left. On by default.
-     * Off, no surface animates its cover, whatever the crossfade does.
+     * The master switch — cover animations everywhere, the ONE switch left. Off by default
+     * since v0.9.130's one-time migration; the warm-up value matches, so the switch never
+     * flashes the wrong way while DataStore loads. Off, no surface animates its cover,
+     * whatever the crossfade does.
      */
     val master: StateFlow<Boolean> = caratulas.masterEnabled.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
-        true,
+        false,
     )
 
     /** Persists the master flip — freely: animations are never mandatory. */

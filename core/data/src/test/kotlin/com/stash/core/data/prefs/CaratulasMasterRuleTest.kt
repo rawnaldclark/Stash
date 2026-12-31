@@ -33,6 +33,9 @@ class CaratulasMasterRuleTest {
 
         override suspend fun setMasterEnabled(value: Boolean) { masterFlow.value = value }
         override suspend fun setSelectedTransitionId(id: String) { selectedFlow.value = id }
+
+        /** The migration is the real store's pass; the fake never runs it. */
+        override suspend fun migrateMasterDefaultOnce() = Unit
     }
 
     @Test fun `the master off stops the hand-over outright`() = runTest {

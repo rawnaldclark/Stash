@@ -155,6 +155,17 @@ class StashApplication : Application(), Configuration.Provider {
     lateinit var stashMixPreference: com.stash.core.data.prefs.StashMixPreference
 
     /**
+     * The carátulas (album-cover) transition preferences: only so [onCreate] can run v0.9.130's
+     * ONE-TIME initial state for Cover animations (rama «Transiciones de carátulas 2») — off by
+     * default, applied once per install (an update from 0.9.129 or a clean install of 0.9.130
+     * alike) and marked with its own flag in the very same write. After that single pass the
+     * flag keeps every later launch — and every later version — from writing the switch again:
+     * the listener's choice, on or off, is theirs to keep.
+     */
+    @Inject
+    lateinit var caratulasTransitionPreference: com.stash.core.data.prefs.CaratulasTransitionPreference
+
+    /**
      * Issue #255 — Last.fm-as-a-source lifecycle owner. Startup reconcile
      * activates/deactivates the "Recommended by Last.fm" recipe to match
      * the current session + preference state.
@@ -881,6 +892,22 @@ class StashApplication : Application(), Configuration.Provider {
         // quality inherits their download choice instead of silently changing.
         // migrateIfNeeded() is internally idempotent (no-op after first run).
         applicationScope.launch { streamingQualityPreferences.migrateIfNeeded() }
+        // 0.9.130 (rama «Transiciones de carátulas 2»): Cover animations' initial state — OFF.
+        // Applied ONCE per install, on the first launch of this version: an update from 0.9.129
+        // (whatever it carried) and a clean install of 0.9.130 both land with the master switch
+        // off, and the migration's flag (cover_animations_migrated_v0_9_130) is marked in the
+        // same single write, so the initial state and its "never again" mark can never be torn
+        // apart. From then on NOTHING writes the switch except the listener's own flip: on or
+        // off, the choice survives every session and every future update — no version past
+        // 0.9.130 forces or resets it again. A failure leaves the flag unset, so the next launch
+        // tries once more; once applied, it is final.
+        applicationScope.launch {
+            runCatching { caratulasTransitionPreference.migrateMasterDefaultOnce() }
+                .onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    Log.w("StashMigration", "cover animations' initial state not applied; the next launch tries again", it)
+                }
+        }
         // Data saver: mirror the switch for the callers that can't suspend (worker constraints,
         // picture sizes) and re-schedule the art/metadata workers whenever it flips. For the app's
         // lifetime: a read error re-subscribes after a pause instead of ending the collection, so
