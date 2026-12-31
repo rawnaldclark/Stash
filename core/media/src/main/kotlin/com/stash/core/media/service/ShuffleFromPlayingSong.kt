@@ -57,6 +57,17 @@ internal class ShuffleFromPlayingSong(private val random: Random = Random.Defaul
         return true
     }
 
+    /** The play order a queue on its way comes back in ([orderNextQueue]). */
+    private var comingOrder: IntArray? = null
+
+    /**
+     * The next new queue keeps [order] (its timeline indexes in play order) instead of a fresh one: the last session, which
+     * the screen lists shuffled before it plays. Told ahead of the queue, whose songs the service still has to look up.
+     */
+    fun orderNextQueue(order: IntArray) {
+        comingOrder = order
+    }
+
     fun onShuffleModeChanged(player: ExoPlayer, ownOrder: Boolean) {
         if (ownOrder || !player.shuffleModeEnabled) return
         takeHeld(player.mediaItemCount)?.let { shuffleAs(player, it) } ?: startAtPlayingSong(player)
@@ -67,13 +78,17 @@ internal class ShuffleFromPlayingSong(private val random: Random = Random.Defaul
         val orderBefore = playOrder
         note(player)
         val now = queue
-        if (now.isEmpty() || now == before || ownOrder || !player.shuffleModeEnabled) return
+        if (now.isEmpty() || now == before) return
         val known = before.toHashSet()
         if (now.none { it in known }) {
+            val coming = comingOrder?.takeIf { it.size == now.size }
+            comingOrder = null
+            if (ownOrder || !player.shuffleModeEnabled) return
             held = null
-            startAtPlayingSong(player)
+            if (coming != null) shuffleAs(player, coming) else startAtPlayingSong(player)
             return
         }
+        if (ownOrder || !player.shuffleModeEnabled) return
         val told = takeHeld(now.size)
         val kept = when {
             orderBefore.size != before.size -> null

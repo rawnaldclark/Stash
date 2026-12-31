@@ -257,6 +257,13 @@ class StashPlaybackService : MediaLibraryService() {
         const val EXTRA_SHUFFLE_ORDER = "com.stash.extra.SHUFFLE_ORDER"
 
         /**
+         * With [COMMAND_SET_SHUFFLE_ORDER]: true when the order is for the queue the same controller sets next. Sent before
+         * it, since setMediaItems waits for this service's async onSetMediaItems and a custom command doesn't
+         * ([ShuffleFromPlayingSong.orderNextQueue]).
+         */
+        const val EXTRA_ORDERS_NEXT_QUEUE = "com.stash.extra.ORDERS_NEXT_QUEUE"
+
+        /**
          * A big queue (the repository's QueueWindow): its timeline is already in play order, shuffle
          * or not, so while [EXTRA_KEEP_TIMELINE_ORDER] is true the master player's shuffle order is put
          * back to the identity after every change ([keepTimelineOrder]). Done here because a shuffle
@@ -3661,9 +3668,11 @@ class StashPlaybackService : MediaLibraryService() {
                 COMMAND_SET_SHUFFLE_ORDER -> {
                     // Only on the master ExoPlayer holding the queue (not Listen Together's), and only a permutation of its
                     // timeline, now or once the edit it was sent with has landed (ShuffleFromPlayingSong.order).
-                    val order = args.getIntArray(EXTRA_SHUFFLE_ORDER)
+                    val order = args.getIntArray(EXTRA_SHUFFLE_ORDER)?.takeIf { it.sorted() == it.indices.toList() }
                     val master = queuePlayer(session)
-                    if (order == null || master == null || !shuffleFromPlayingSong.order(master, order)) {
+                    if (order != null && args.getBoolean(EXTRA_ORDERS_NEXT_QUEUE)) {
+                        shuffleFromPlayingSong.orderNextQueue(order)
+                    } else if (order == null || master == null || !shuffleFromPlayingSong.order(master, order)) {
                         android.util.Log.w("StashPlayback", "shuffle order refused (${order?.size} for ${master?.mediaItemCount})")
                     }
                 }

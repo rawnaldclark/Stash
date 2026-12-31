@@ -9,8 +9,11 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.google.common.util.concurrent.Futures
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.mapper.toDomain
@@ -21,6 +24,7 @@ import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.sync.TrackIdentityEvents
 import com.stash.core.media.handoff.HandoffQueuePlan
 import com.stash.core.media.listen.ListenTogetherController
+import com.stash.core.media.service.StashPlaybackService
 import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_TRACK_ID
 import com.stash.core.media.streaming.StreamUrlCache
 import com.stash.core.model.PlaybackSource
@@ -141,7 +145,9 @@ class PlayerRepositoryGhostQueueTest {
     private val walk = listOf(2, 0, 3, 1)
 
     /** A four-window timeline whose shuffle order is [walk]. Only the index methods matter here. */
-    private val timeline = object : Timeline() {
+    private val timeline = timelineOf(walk)
+
+    private fun timelineOf(walk: List<Int>) = object : Timeline() {
         override fun getWindowCount() = 4
         override fun getPeriodCount() = 4
         override fun getWindow(windowIndex: Int, window: Window, defaultPositionProjectionUs: Long): Window =
@@ -195,6 +201,15 @@ class PlayerRepositoryGhostQueueTest {
             timelineCurrent = secondArg()
             notifyTimeline()
         }
+        every { controller.sendCustomCommand(any(), any()) } answers {
+            val args = secondArg<Bundle>()
+            if (firstArg<SessionCommand>().customAction == StashPlaybackService.COMMAND_SET_SHUFFLE_ORDER) {
+                assertThat(args.getBoolean(StashPlaybackService.EXTRA_ORDERS_NEXT_QUEUE)).isTrue()
+                assertThat(timelineItems).isEmpty() // ahead of the songs
+                toldSlots = args.getIntArray(StashPlaybackService.EXTRA_SHUFFLE_ORDER)
+            }
+            Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
         every { controller.addMediaItem(any<Int>(), any()) } answers {
             timelineItems.add(minOf(firstArg<Int>(), timelineItems.size), secondArg())
             notifyTimeline()
@@ -209,6 +224,13 @@ class PlayerRepositoryGhostQueueTest {
         }
         every { controller.nextMediaItemIndex } returns C.INDEX_UNSET // no next-up prefetch to resolve
     }
+
+    /**
+     * The songs of the queue last loaded, in the order the service was told to play them under shuffle; null when it was told
+     * none and makes its own.
+     */
+    private val toldOrder: List<Long>? get() = toldSlots?.map { ids(timelineItems)[it] }
+    private var toldSlots: IntArray? = null
 
     /** The controller holds tracks 1-4 in timeline order with [current] playing (a fixed picture, not [livePlayer]). */
     private fun holding(current: Long) {
@@ -349,14 +371,18 @@ class PlayerRepositoryGhostQueueTest {
     @Test
     fun `with shuffle on, a tap on the cold-start ghost plays the tapped song with shuffle kept`() = runTest {
         val repo = coldStartGhost(shuffled = true)
+        val shown = repo.playerState.value.queue.map { it.id }
+        assertThat(shown.first()).isEqualTo(2L) // the paused song, every other one still to come
+        assertThat(shown).containsExactly(1L, 2L, 3L, 4L)
 
-        repo.skipToQueueIndex(2) // Nude
+        repo.skipToQueueIndex(2)
 
         verifyOrder {
             controller.shuffleModeEnabled = true
-            controller.setMediaItems(match<List<MediaItem>> { ids(it) == listOf(1L, 2L, 3L, 4L) }, 2, 0L)
+            controller.setMediaItems(match<List<MediaItem>> { ids(it) == listOf(1L, 2L, 3L, 4L) }, shown[2].toInt() - 1, 0L)
             controller.play()
         }
+        assertThat(toldOrder).isEqualTo(shown) // the songs after the tapped one are those the screen lists after it
     }
 
     @Test
@@ -389,6 +415,7 @@ class PlayerRepositoryGhostQueueTest {
             controller.setMediaItems(match<List<MediaItem>> { ids(it) == listOf(1L, 2L, 3L, 4L) }, 1, 0L)
             controller.play()
         }
+        assertThat(toldOrder).containsExactly(3L, 1L, 4L, 2L).inOrder()
     }
 
     @Test
@@ -816,6 +843,10 @@ class PlayerRepositoryGhostQueueTest {
         assertThat(stored?.isShuffled).isTrue()
         assertThat(stored?.repeatMode).isEqualTo(RepeatMode.ONE)
         assertThat(stored?.queueTrackIds).containsExactly(1L, 2L, 3L, 4L).inOrder()
+        val shown = repo.playerState.value.queue.map { it.id }
+        assertThat(shown.first()).isEqualTo(2L)
+        assertThat(shown).containsExactly(1L, 2L, 3L, 4L)
+        assertThat(repo.playerState.value.currentIndex).isEqualTo(0)
         verifyNothingLoaded()
         verify(exactly = 0) { controller.sendCustomCommand(any(), any()) } // the empty player has nothing to toggle
 
@@ -827,6 +858,117 @@ class PlayerRepositoryGhostQueueTest {
             controller.setMediaItems(match<List<MediaItem>> { ids(it) == listOf(1L, 2L, 3L, 4L) }, 1, 44_000L)
             controller.play()
         }
+        assertThat(toldOrder).isEqualTo(shown) // what Up next listed is what plays
+    }
+
+    @Test
+    fun `shuffle pressed on the ghost shuffles what Up next lists at once`() = runTest {
+        val many = (1L..40L).toList()
+        coEvery { trackDao.getByIds(any()) } answers {
+            firstArg<List<Long>>().map { library.getValue(1L).copy(id = it, title = "Song $it") }
+        }
+        val repo = coldStartGhost(ids = many, current = 7L)
+        assertThat(repo.playerState.value.queue.map { it.id }).isEqualTo(many)
+
+        repo.toggleShuffle()
+
+        val shown = repo.playerState.value.queue.map { it.id }
+        assertThat(shown.first()).isEqualTo(7L)
+        assertThat(shown).containsExactlyElementsIn(many)
+        assertThat(shown.drop(1)).isNotEqualTo(many - 7L)
+        assertThat(repo.playerState.value.currentTrack?.id).isEqualTo(7L)
+
+        repo.toggleShuffle()
+        assertThat(repo.playerState.value.queue.map { it.id }).isEqualTo(many)
+        assertThat(repo.playerState.value.currentIndex).isEqualTo(6)
+    }
+
+    @Test
+    fun `Next on a shuffled ghost goes to the song Up next lists first, and keeps the rest`() = runTest {
+        val repo = coldStartGhost(shuffled = true)
+        val shown = repo.playerState.value.queue.map { it.id }
+
+        repo.skipNext()
+
+        verify {
+            controller.setMediaItems(match<List<MediaItem>> { ids(it) == listOf(1L, 2L, 3L, 4L) }, shown[1].toInt() - 1, 0L)
+        }
+        assertThat(toldOrder).isEqualTo(shown)
+    }
+
+    @Test
+    fun `a song swiped off the shuffled ghost stays off, the others keep their order`() = runTest {
+        val repo = coldStartGhost(shuffled = true)
+        val shown = repo.playerState.value.queue.map { it.id }
+
+        repo.removeFromQueue(1)
+        repo.play()
+        idleMain()
+
+        assertThat(ids(timelineItems)).isEqualTo(listOf(1L, 2L, 3L, 4L) - shown[1])
+        assertThat(toldOrder).isEqualTo(shown - shown[1])
+    }
+
+    @Test
+    fun `Up next stays as listed while the new queue is on its way to the player`() = runTest {
+        val repo = coldStartGhost(shuffled = true)
+        val shown = repo.playerState.value.queue.map { it.id }
+        // The controller's own guess at the timeline has the songs in their own order.
+        every { controller.shuffleModeEnabled } returns true
+        every { controller.currentTimeline } returns timelineOf(listOf(0, 1, 2, 3))
+
+        repo.play()
+        idleMain()
+        repo.updateState(controller)
+        assertThat(repo.playerState.value.queue.map { it.id }).isEqualTo(shown)
+        assertThat(repo.playerState.value.currentIndex).isEqualTo(0)
+
+        // Then the service's: whatever it plays is what is listed.
+        every { controller.currentTimeline } returns timeline
+        repo.updateState(controller)
+        assertThat(repo.playerState.value.queue.map { it.id }).containsExactly(3L, 1L, 4L, 2L).inOrder()
+        every { controller.currentTimeline } returns timelineOf(listOf(0, 1, 2, 3))
+        repo.updateState(controller)
+        assertThat(repo.playerState.value.queue.map { it.id }).containsExactly(1L, 2L, 3L, 4L).inOrder()
+    }
+
+    @Test
+    fun `with shuffle off the player is told no order`() = runTest {
+        val repo = coldStartGhost(shuffled = false)
+
+        repo.play()
+        idleMain()
+
+        verify { controller.setMediaItems(any<List<MediaItem>>(), 1, 44_000L) }
+        assertThat(toldOrder).isNull()
+    }
+
+    @Test
+    fun `shuffle pressed twice on a radio's ghost leaves its songs as they were`() = runTest {
+        val repo = radioGhost()
+        val before = repo.playerState.value.queue.map { it.id }
+
+        repo.toggleShuffle()
+        val shown = repo.playerState.value.queue.map { it.id }
+        assertThat(shown.first()).isEqualTo(before.first())
+        assertThat(shown).containsExactlyElementsIn(before)
+
+        repo.toggleShuffle()
+        assertThat(repo.playerState.value.queue.map { it.id }).isEqualTo(before)
+    }
+
+    @Test
+    fun `a radio's ghost shuffled and played hands over its songs in their own order, to play as listed`() = runTest {
+        val repo = radioGhost()
+        val before = repo.playerState.value.queue.map { it.id }
+
+        repo.toggleShuffle()
+        val shown = repo.playerState.value.queue.map { it.id }
+        repo.skipToQueueIndex(2)
+
+        assertThat(ids(timelineItems)).isEqualTo(before)
+        assertThat(ids(timelineItems)[timelineCurrent]).isEqualTo(shown[2])
+        assertThat(toldOrder).isEqualTo(shown)
     }
 
     @Test
