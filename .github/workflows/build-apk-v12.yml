@@ -1,4 +1,13 @@
 # ═══════════════════════════════════════════════════════════════════
+# ⛔ RETIRADO (ronda v4): este workflow ya NO se dispara con los pushes —
+#    solo a mano (pestaña Actions → "Build APK (transiciones de carátulas
+#    2)" → "Run workflow"). Su prerelease «transiciones-de-caratulas-2-v3»
+#    queda congelada con el código v3 que ya publicó (el push de la punta
+#    v4 ya no puede volver a etiquetar código nuevo como v3). Desde la
+#    ronda v4, el build de la rama — DOS APK (A sin scrim / B con scrim)
+#    → prerelease «transiciones-de-caratulas-2-v4» — vive en
+#    .github/workflows/build-apk-v13.yml.
+#
 # COMPILAR EL APK DE LA RAMA DE TRABAJO (Transicionesdecarátulas2)
 #
 #   CÓMO USARLO:
@@ -67,8 +76,6 @@ name: Build APK (transiciones de carátulas 2)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [Transicionesdecarátulas2]
 
 permissions:
   contents: write
