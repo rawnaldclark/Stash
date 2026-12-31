@@ -587,4 +587,9 @@
     <string name="private_leave_body">Ela continua sem você e %1$s assume em seguida. Sua própria fila volta como você deixou.</string>
     <string name="private_end_all">Encerrar para todos</string>
     <string name="private_end_body_alone">Não há ninguém mais aqui. Sua própria fila volta como você deixou.</string>
+    <plurals name="private_suggestions_line">
+        <item quantity="one">%d música sugerida</item>
+        <item quantity="many">%d músicas sugeridas</item>
+        <item quantity="other">%d músicas sugeridas</item>
+    </plurals>
 </resources>
