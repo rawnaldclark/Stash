@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mood_back">Retour</string>
+    <string name="mood_retry">Réessayer</string>
+    <string name="mood_song_card">%1$s de %2$s</string>
+    <string name="search_section_songs">Titres</string>
+    <string name="search_section_artists">Artistes</string>
+    <string name="artist_latest_release">Dernière sortie</string>
+    <string name="search_section_albums">Albums</string>
+    <string name="artist_latest_releases">Dernières sorties</string>
+    <string name="artist_release_album">Album</string>
+    <string name="search_moods">Humeurs &amp; Ambiances</string>
+    <string name="search_genres">Genres</string>
+    <plurals name="artist_monthly_listeners">
+        <item quantity="one">%1$s auditeur par mois</item>
+        <item quantity="many">%1$s auditeurs par mois</item>
+        <item quantity="other">%1$s auditeurs par mois</item>
+    </plurals>
+    <string name="artist_release_single">Single</string>
+    <string name="artist_release_ep">EP</string>
+    <string name="artist_release_mixtape">Mixtape</string>
+    <string name="artist_release_compilation">Compilation</string>
+    <string name="mood_load_failed">Impossible de charger cette page. Vérifiez votre connexion et réessayez.</string>
+    <string name="mood_empty">Il n\'y a rien à écouter ici pour le moment.</string>
+    <string name="mood_offline">En mode hors ligne, seules vos musiques téléchargées sont lues. Passez en mode en ligne pour parcourir les ambiances et les genres musicaux.</string>
+    <string name="search_hint">Titres, artistes, albums…</string>
+</resources>

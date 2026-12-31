@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_tab_artists">Artista</string>
+    <string name="library_sort_artist">Artista</string>
+    <string name="mix_seeds_picked_count">%1$d di %2$d</string>
+    <string name="playlist_file_from">Dal file</string>
+    <string name="library_sort_most_played">Più riprodotto</string>
+    <string name="library_sort_duration">Durata</string>
+    <string name="mix_seeds_search_clear">Cancella la ricerca</string>
+    <string name="library_import_playlist_file">Importa un file di playlist</string>
+    <string name="playlist_file_kind">Playlist</string>
+    <string name="playlist_file_nothing">Non abbiamo potuto leggere nulla in questo file</string>
+    <string name="playlist_file_links">Questo file è un elenco di link. Aggiungili uno alla volta con + › Aggiungi da un link.</string>
+    <string name="playlist_file_cant_open">Impossibile aprire questo file.</string>
+    <string name="link_import_retry">Riprova</string>
+    <string name="library_tab_songs">Brano</string>
+    <string name="library_tab_liked">Mi è piaciuto</string>
+    <string name="library_tab_playlists">Playlist</string>
+</resources>

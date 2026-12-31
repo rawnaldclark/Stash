@@ -56,7 +56,28 @@
     <string name="lt_queue_full">会话队列已满</string>
     <string name="session_request_passed">已从 %1$s 切换到 %2$s</string>
     <string name="lt_suggestions_full">主持人还没处理你的推荐，等对方回复后再试。</string>
-    <string name="session_end_private_first">请先结束你的私密会话</string>
+    <string name="session_end_private_first">请先结束“一起听”</string>
     <string name="session_off_air">该电台已停止播出</string>
     <string name="radio_failed_download_mode">电台需要在线播放，请切换到“在线”模式后再开始。</string>
+    <string name="radio_depth_close">近距离</string>
+    <string name="radio_depth_close_note">都是你能猜到的歌手</string>
+    <string name="radio_depth_mixed">混合</string>
+    <string name="radio_depth_mixed_note">几首耳熟，大多是新歌</string>
+    <string name="radio_depth_far">远距离</string>
+    <string name="radio_depth_far_note">冷门好歌</string>
+    <string name="tidal_access_label">Stash：在你的 Tidal 应用中播放</string>
+    <string name="session_deck_out">你错过了两轮，已经退出直播</string>
+    <string name="auto_live_channel">你的电台</string>
+    <string name="auto_live_notice_title">%1$s 正在播出</string>
+    <string name="auto_live_notice_text">你的电台自动开始播出了。听众可以收听你正在播放的内容。</string>
+    <plurals name="away_requests_title">
+        <item quantity="one">%d request waiting</item>
+        <item quantity="other">%d 条点歌请求等待中</item>
+    </plurals>
+    <string name="away_requests_text">打开 Stash 播放或跳过它们。</string>
+    <string name="session_cohosts_full">一个会话最多可以有 3 位共同主持人</string>
+    <string name="session_request_no_room">队列已满，该点歌请求仍在等待中。</string>
+    <string name="auto_live_notice_end">结束会话</string>
+    <string name="session_host_reconnecting">%1$s 正在重新连接，请稍后重试。</string>
+    <string name="session_host_reconnecting_unnamed">主持人正在重新连接，请稍后重试。</string>
 </resources>

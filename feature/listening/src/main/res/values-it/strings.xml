@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recap_door_title">I tuoi %1$s</string>
+    <string name="listening_title">Il tuo ascolto</string>
+    <string name="listening_open">Il tuo ascolto</string>
+    <string name="listening_door_top">Le canzoni più popolari</string>
+    <string name="listening_history_paused">In pausa</string>
+    <string name="listening_history_last_played">Più riprodotto: %1$s</string>
+    <string name="listening_recent_stream_playlist_plain">Playlist</string>
+    <string name="listening_recent_liked">Canzoni preferite</string>
+    <string name="listening_recent_playing">In riproduzione</string>
+    <string name="recap_door_title_so_far">Il tuo %1$s finora</string>
+</resources>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mode_cd_offline">Desconectado. Só se reproducen as cancións descargadas</string>
+    <string name="mode_cd_change">Cambiar de modo</string>
+    <string name="mode_cd_online">Conectado. As cancións que non son descargadas son reproducidas en streaming</string>
+    <string name="track_options_view_album">Ver Álbum</string>
+    <string name="listen_suggest_to_host">Suxerido ao anfitrión</string>
+    <string name="listen_suggest_to">Suxerido a %1$s</string>
+    <string name="listen_request">Solicitude</string>
+    <string name="vote_up">Votar a prol</string>
+    <string name="vote_down">Votar en contra</string>
+    <string name="vote_listen_first">Escoitar primeiro</string>
+    <string name="mode_online_caption">Descárganse as reproduccións en streaming e as reproduccións</string>
+    <string name="mode_offline_caption">So descargas</string>
+    <string name="track_options_view_artist">Ver Artista</string>
+    <string name="mode_online">Conectado</string>
+    <string name="mode_offline">Desconectado</string>
+    <plurals name="votes">
+        <item quantity="one">%d voto</item>
+        <item quantity="many">%d votos</item>
+        <item quantity="other">%d votos</item>
+    </plurals>
+</resources>

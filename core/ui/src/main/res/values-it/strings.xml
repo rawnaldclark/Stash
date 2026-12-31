@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="track_options_view_album">Visualizza l\'album</string>
+    <string name="mode_cd_online">Online. I brani non scaricati vengono riprodotti in streaming</string>
+    <string name="track_options_view_artist">Visualizza l\'artista</string>
+    <string name="mode_cd_offline">Offline. Vengono riprodotti solo i brani scaricati</string>
+    <string name="mode_cd_change">Cambia modalità</string>
+    <string name="mode_offline">Offline</string>
+    <string name="vote_listen_first">Ascolta prima</string>
+    <string name="mode_online">Online</string>
+    <string name="vote_up">Vota a favore</string>
+    <string name="listen_request">Richiesta</string>
+    <plurals name="votes">
+        <item quantity="one">%d voto</item>
+        <item quantity="many">%d voti</item>
+        <item quantity="other">%d voti</item>
+    </plurals>
+    <string name="listen_suggest_to">Suggerisci a %1$s</string>
+    <string name="mode_offline_caption">Solo download</string>
+    <string name="listen_suggest_to_host">Suggeriscilo all\'host</string>
+    <string name="vote_down">Vota contro</string>
+    <string name="mode_online_caption">Riproduce in streaming e scarica brani</string>
+</resources>

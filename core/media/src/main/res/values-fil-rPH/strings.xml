@@ -1,2 +1,88 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources></resources>
+<resources>
+    <string name="cast_no_wifi">Hindi makapag-cast: ikonekta ang iyong telepono sa parehong Wi-Fi kung saan naka-speaker</string>
+    <string name="cast_on_browser_line">On %1$s</string>
+    <string name="radio_start_artist">Simulan ang radyo ni %1$s</string>
+    <string name="radio_failed_player_not_ready">Nagsisimula pa lang ang manlalaro. Subukan muli.</string>
+    <string name="radio_failed_no_station">Hindi ako makahanap ng mga katulad na kanta para dito.</string>
+    <plurals name="lt_guest_cap">
+        <item quantity="one">Maaari kang magkaroon ng %1$d na kanta na naghihintay. Magdagdag pa habang tumutugtog sila.</item>
+        <item quantity="other">Maaari kang magkaroon ng %1$d na kanta na naghihintay. Magdagdag pa habang pinapatugtog ang mga ito.</item>
+    </plurals>
+    <string name="lt_add_waiting">Hindi konektado sa ngayon. Papasok lang \'yan pagbalik mo.</string>
+    <string name="lt_your_song_skipped_by">Nilaktawan ang %1$s: hindi ito ma-play ni %2$s</string>
+    <string name="lt_stopped_cant_play">Nahinto ang sesyon: hindi mo maaaring laruin ang %1$s</string>
+    <string name="lt_stopped_cant_play_more">Naka-pause ang session: hindi mo maaaring patugtugin ang %1$s. I-tap ang Play para subukan ang susunod na kanta.</string>
+    <string name="lt_only_host_changes_song">Tanging ang host lang ang makakapagpalit ng kanta. Gamitin ang Play sa tabi para idagdag ito.</string>
+    <string name="session_update_needed">I-update ang Stash para makasali sa sesyon na ito</string>
+    <string name="session_end_private_first">Tapusin muna ang iyong pribadong sesyon</string>
+    <string name="session_leave_first">Umalis muna sa sesyon na ito</string>
+    <string name="session_live_off">Hindi available ang live streaming sa ngayon</string>
+    <string name="session_not_your_station">Hindi sa iyo ang istasyong iyon</string>
+    <string name="session_live_blocked">Hindi ka maaaring mag-live sa Komunidad</string>
+    <string name="session_slow_down">Dahan-dahanin sandali, pagkatapos ay subukan muli</string>
+    <string name="session_live_failed">Hindi makapag-live. Subukan muli.</string>
+    <string name="session_live_offline">Hindi makapag-live. Suriin ang iyong koneksyon at subukang muli.</string>
+    <string name="session_only_host_changes_song">Tanging ang host lang ang maaaring magpalit ng kanta. Hilingin na lang.</string>
+    <string name="radio_depth_mixed_note">May ilang kilala, karamihan ay bago</string>
+    <string name="tidal_access_label">Stash: i-play sa iyong Tidal app</string>
+    <string name="radio_depth_close">Isara</string>
+    <string name="radio_depth_close_note">Sino ang inaasahan mo</string>
+    <string name="radio_depth_mixed">Mixed</string>
+    <string name="radio_depth_far">Malayo</string>
+    <string name="radio_depth_far_note">Malalim na hiwa</string>
+    <string name="lt_your_song_skipped">Nilaktawan ang %1$s: hindi ito mapatugtog ng host</string>
+    <string name="session_removed">Inalis ka sa sesyon na ito</string>
+    <string name="notification_action_repeat_one">Ulitin ang Isa</string>
+    <string name="notification_action_shuffle_off">I-off ang Pag-shuffle</string>
+    <string name="lt_added_queue">Idinagdag sa pila ng sesyon</string>
+    <string name="notification_action_shuffle_on">Naka-on ang Pag-shuffle</string>
+    <string name="lt_queue_full">Puno na ang pila ng sesyon</string>
+    <string name="session_your_station_off_air">Hindi na pinapakinggan ang istasyon mo</string>
+    <string name="notification_action_unlike">Alisin sa Mga Nagustuhang Kanta</string>
+    <string name="notification_action_repeat_off">Ulitin Patayin</string>
+    <string name="notification_action_repeat_all">Ulitin Lahat</string>
+    <string name="resuming_notification_title">Ipagpapatuloy…</string>
+    <string name="radio_failed_download_mode">Mga stream ng radyo. Lumipat sa Online para magsimula ng isa.</string>
+    <string name="lt_added_next">Susunod na maglalaro sa sesyon</string>
+    <string name="lt_suggested">Iminungkahi sa host</string>
+    <string name="lt_suggestions_full">Nasa host pa rin ang mga mungkahi mo. Subukan muli kapag nasagot na nila.</string>
+    <string name="shuffle_play">I-shuffle ang playback</string>
+    <string name="notification_action_like">Idagdag sa Mga Nagustuhang Kanta</string>
+    <string name="lt_suggested_to">Iminungkahi sa %1$s</string>
+    <string name="resuming_channel_name">Pag-playback</string>
+    <string name="session_couldnt_join">Hindi makasali sa sesyon na ito</string>
+    <plurals name="session_requests_sent_to">
+        <item quantity="one">%1$d kahilingan ng kanta ang ipinadala kay %2$s</item>
+        <item quantity="other">%1$d kahilingan ng kanta ang ipinadala kay %2$s</item>
+    </plurals>
+    <plurals name="session_requests_sent">
+        <item quantity="one">%1$d kahilingan ng kanta ang naipadala</item>
+        <item quantity="other">%1$d kahilingan ng kanta ang naipadala</item>
+    </plurals>
+    <plurals name="session_requests_cap">
+        <item quantity="one">May %1$d kahilingan ng kanta kang naghihintay</item>
+        <item quantity="other">May %1$d kahilingan ng kanta kang naghihintay</item>
+    </plurals>
+    <string name="session_requests_full">Hindi na maaaring tumanggap ng karagdagang mga kahilingan ang sesyon sa ngayon</string>
+    <string name="session_request_passed">Ipinasa ni %1$s kay %2$s</string>
+    <string name="session_request_passed_unnamed">Ipinasa ng host ang %1$s</string>
+    <string name="session_ended_named">Natapos na ang session ni %1$s</string>
+    <string name="session_ended">Natapos ang sesyon</string>
+    <string name="session_deck_out">Nakaligtaan mo ang dalawang turno, kaya wala ka na sa kubyerta</string>
+    <string name="auto_live_channel">Ang iyong istasyon</string>
+    <string name="auto_live_notice_title">Naka-live si %1$s</string>
+    <string name="auto_live_notice_text">Nag-live nang mag-isa ang istasyon mo. Maaaring makinig ang mga tao sa pinapatugtog mo.</string>
+    <string name="auto_live_notice_end">Tapusin ang sesyon</string>
+    <plurals name="away_requests_title">
+        <item quantity="one">May %d kahilingan ng kanta na naghihintay</item>
+        <item quantity="many">%d pedidos aguardando</item>
+        <item quantity="other">May %d kahilingan ng kanta na naghihintay</item>
+    </plurals>
+    <string name="session_cohosts_full">Ang isang sesyon ay maaaring magkaroon ng 3 co-host</string>
+    <string name="session_request_no_room">Puno na ang pila. Naghihintay pa rin ang kahilingang iyon.</string>
+    <string name="session_host_reconnecting">Muling kumokonekta si %1$s. Subukan muli pagkalipas ng ilang sandali.</string>
+    <string name="session_host_reconnecting_unnamed">Kumokonekta muli ang host. Subukan muli maya-maya.</string>
+    <string name="session_off_air">Hindi na pinapalabas ang istasyong ito</string>
+    <string name="away_requests_text">Buksan ang Stash para laruin ang mga ito o ipasa.</string>
+</resources>

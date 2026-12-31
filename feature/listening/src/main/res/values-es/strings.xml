@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="listening_recent_album">Álbum · %1$s</string>
+    <plurals name="listening_history_today">
+        <item quantity="one">%d reproducción hoy</item>
+        <item quantity="many">%d reproducciones hoy</item>
+        <item quantity="other">%d reproducciones hoy</item>
+    </plurals>
+    <string name="recap_door_title">Tu %1$s</string>
+    <string name="listening_door_history">Historial</string>
+    <string name="listening_history_last_played">Última reproducción: %1$s</string>
+    <string name="recap_door_title_so_far">Tu %1$s hasta ahora</string>
+    <string name="listening_door_history_spoken">Historial, %1$s.</string>
+    <string name="recap_door_eyebrow">Resumen</string>
+    <string name="listening_week_nothing">Nada en los últimos 7 días</string>
+    <string name="listening_recent_song">Canción · %1$s</string>
+    <string name="listening_recent_playing">Reproduciendo</string>
+    <string name="listening_door_top">Canciones más escuchadas</string>
+    <string name="listening_recent_liked">Canciones que te gustan</string>
+    <plurals name="listening_week_streak">
+        <item quantity="one">Racha de %1$s día</item>
+        <item quantity="many">Racha de %1$s días</item>
+        <item quantity="other">Racha de %1$s días</item>
+    </plurals>
+    <string name="recap_door_cd">%1$s, %2$s. Abre tu resumen.</string>
+    <string name="listening_recent_stream_playlist">Lista de reproducción · %1$s</string>
+    <plurals name="listening_stat_artists">
+        <item quantity="one">artista</item>
+        <item quantity="many">artistas</item>
+        <item quantity="other">artistas</item>
+    </plurals>
+    <plurals name="listening_stat_streak">
+        <item quantity="one">día de racha</item>
+        <item quantity="many">días de racha</item>
+        <item quantity="other">días de racha</item>
+    </plurals>
+    <string name="listening_door_top_range">30 días</string>
+    <string name="listening_recent_stream_playlist_plain">Lista de reproducción</string>
+    <string name="listening_week_spoken">Últimos 7 días: escuchaste %1$s. %2$s. Abre tu escucha.</string>
+    <plurals name="listening_stat_plays">
+        <item quantity="one">reproducción</item>
+        <item quantity="many">reproducciones</item>
+        <item quantity="other">reproducciones</item>
+    </plurals>
+    <plurals name="listening_stat_songs">
+        <item quantity="one">canción</item>
+        <item quantity="many">canciones</item>
+        <item quantity="other">canciones</item>
+    </plurals>
+    <string name="listening_week_eyebrow">Últimos 7 días</string>
+    <string name="listening_about">aproximadamente</string>
+    <string name="recap_door_eyebrow_watch">Mira tu resumen</string>
+    <plurals name="listening_recent_playlist">
+        <item quantity="one">Lista de reproducción · %d canción</item>
+        <item quantity="many">Lista de reproducción · %d canciones</item>
+        <item quantity="other">Lista de reproducción · %d canciones</item>
+    </plurals>
+    <string name="listening_door_top_spoken">Canciones más escuchadas, últimos 30 días. Número 1: %1$s.</string>
+    <string name="listening_history_paused">En pausa</string>
+    <string name="listening_open">Abrir Tu escucha</string>
+    <string name="listening_title">Tu escucha</string>
+    <string name="listening_door_top_none_spoken">Canciones más escuchadas, últimos 30 días. Aún no hay nada.</string>
+    <string name="listening_door_top_none">Nada en 30 días</string>
+</resources>

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_sort_album">Album</string>
+    <string name="playlist_file_kind">Playlist</string>
+    <string name="link_import_retry">Réessayer</string>
+    <string name="library_tab_liked">Aimé</string>
+    <string name="library_sort_sheet_title">Trier &amp; filtrer</string>
+    <string name="library_sort_by">Trier par</string>
+    <string name="library_album_view_artist">Voir l\'artiste</string>
+    <string name="library_sort_sheet_title_sort_only">Trier</string>
+    <string name="library_sort_file_size">Taille du fichier</string>
+    <string name="library_sort_recently_liked">Aimés récemment</string>
+    <string name="library_sort_a_to_z">A - Z</string>
+    <string name="library_sort_total_length">Durée totale</string>
+    <string name="library_sort_artist_page_button">Trier les morceaux</string>
+    <string name="library_sort_recently_added">Ajoutés récemment</string>
+    <string name="library_sort_title">Titre</string>
+    <string name="library_sort_artist">Artiste</string>
+    <string name="library_sort_most_played">Les plus écoutés</string>
+    <string name="library_sort_recently_played">Écoutés récemment</string>
+    <string name="library_sort_duration">Durée</string>
+    <string name="library_sort_genre">Genres</string>
+    <string name="library_genre_none_note">Last.fm ne propose pas de genre pour ces artistes. La plupart sont des chaînes qui mettent en ligne les morceaux d\'autres personnes, et non des artistes.</string>
+    <string name="library_sort_genre_hint">Le genre est attribué par l\'artiste (Last.fm). Un morceau est classé dans le genre principal de son artiste.</string>
+    <string name="library_genre_none">Aucun genre</string>
+    <string name="library_playlist_deleted_on_all_devices">Elle a été supprimée sur tous vos appareils.</string>
+    <string name="library_playlist_removed_on_all_devices">Elle a été supprimée de tous vos appareils.</string>
+    <string name="library_tab_songs">Titres</string>
+    <string name="library_empty_title">Aucun titre pour l\'instant</string>
+    <string name="library_empty_body_not_connected">Connectez-vous à Spotify ou YouTube Music pour que les titres de vos playlists s\'affichent ici. Vous pouvez également rechercher des titres via la fonction « Recherche » ou importer des fichiers audio depuis ce téléphone.</string>
+    <string name="library_empty_connect">Connecter un service de musique</string>
+    <string name="library_empty_import">Importer depuis ce téléphone</string>
+    <plurals name="library_genre_looking_up">
+        <item quantity="one">Je suis toujours en train de chercher le genre musical de %1$d artiste. Il sera classé dans la bonne catégorie dès son arrivée.</item>
+        <item quantity="many">Je suis toujours en train de rechercher les genres musicaux des %1$d artistes. Ils sont classés au fur et à mesure de leur arrivée.</item>
+        <item quantity="other">Je suis toujours en train de rechercher les genres musicaux des %1$d artistes. Ils sont classés au fur et à mesure de leur arrivée.</item>
+    </plurals>
+    <plurals name="library_genre_header_description">
+        <item quantity="one">%1$s, %2$d titre</item>
+        <item quantity="many">%1$s, %2$d titres</item>
+        <item quantity="other">%1$s, %2$d titres</item>
+    </plurals>
+    <string name="library_tab_playlists">Playlists</string>
+    <string name="library_empty_body_connected">Les morceaux issus des playlists que vous synchronisez s\'affichent ici. Vous pouvez également rechercher des morceaux via la fonction « Recherche » ou importer des fichiers audio depuis ce téléphone.</string>
+    <string name="playlist_file_from">À partir d\'un fichier</string>
+    <string name="library_empty_sync">Synchroniser vos playlists</string>
+    <string name="library_empty_search">Rechercher des morceaux dans la rubrique « Recherche »</string>
+    <string name="playlist_file_cant_open">Impossible d\'ouvrir ce fichier.</string>
+    <string name="playlist_file_nothing">Nous n\'avons rien pu lire dans ce fichier</string>
+    <string name="library_import_playlist_file">Importer un fichier de playlist</string>
+    <string name="playlist_file_links">Ce fichier contient une liste de liens. Ajoutez-les un par un à l\'aide de l\'option « + › Ajouter à partir d\'un lien ».</string>
+    <string name="library_tab_artists">Artistes</string>
+    <string name="library_tab_albums">Albums</string>
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_notification_title">Handa na ang Stash %1$s</string>
+    <string name="notif_rate_limited_text">Hiniling ng YouTube na maghintay muna tayo. Susubukan ulit bandang %1$s.</string>
+    <string name="notif_summary_failed">Nabigo ang %1$d</string>
+    <string name="update_notification_tap_to_see">I-tap para makita kung ano ang bago.</string>
+    <string name="update_notification_tap_to_download">I-tap para makuha ito mula sa GitHub.</string>
+    <string name="update_ready_notification_title">Handa nang i-install ang Stash %1$s</string>
+    <string name="update_ready_notification_text">I-tap para i-install ito.</string>
+    <string name="notif_downloads_title">Nagda-download ng mga kanta</string>
+    <string name="notif_downloads_preparing">Naghahanda…</string>
+    <string name="notif_downloads_progress">%1$d of %2$d</string>
+    <string name="notif_downloads_progress_waiting">%1$d sa %2$d · %3$d naghihintay ng lossless</string>
+    <string name="notif_action_pause">Pause</string>
+    <string name="notif_action_resume">Resume</string>
+    <string name="notif_storage_full_title">Nahinto ang mga pag-download</string>
+    <string name="notif_storage_full_text">Wala nang espasyo ang telepono mo. Magbakante ng espasyo, pagkatapos ay i-tap ang Ipagpatuloy.</string>
+    <string name="notif_rate_limited_title">Bumagal ang mga pag-download</string>
+    <string name="notif_summary_try_later">Susubukan muli ang %1$d mamaya</string>
+    <string name="notif_summary_paused">Naka-pause ang %1$d</string>
+    <string name="notif_summary_no_space">%1$d naghihintay ng espasyo</string>
+    <plurals name="notif_summary_downloaded">
+        <item quantity="one">Nakapag-download ng %d kanta</item>
+        <item quantity="many">%d músicas baixadas</item>
+        <item quantity="other">Nakapag-download ng %d kanta</item>
+    </plurals>
+    <string name="auto_backup_channel">Mga awtomatikong pag-backup</string>
+    <string name="auto_backup_problem_title">Hindi na-save ang iyong backup</string>
+    <string name="auto_backup_folder_gone_text">Hindi mabuksan ng Stash ang backup folder. Piliin itong muli sa Mga Setting, sa ilalim ng Library at Storage.</string>
+    <string name="auto_backup_not_saved_text">Tiyaking may espasyo sa backup folder. Susubukan muli ng Stash kapag nakatakda na ang susunod.</string>
+</resources>

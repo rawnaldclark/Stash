@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_summary_try_later">%1$d réessaiera plus tard</string>
+    <string name="notif_summary_no_space">%1$d en attente d\'espace</string>
+    <string name="update_notification_title">Stash %1$s est prêt</string>
+    <string name="notif_summary_paused">%1$d en pause</string>
+    <string name="notif_action_resume">Reprendre</string>
+    <string name="update_notification_tap_to_download">Appuyez ici pour le télécharger depuis GitHub.</string>
+    <string name="notif_downloads_progress_waiting">%1$d sur %2$d · %3$d en attente d\'une version sans perte</string>
+    <plurals name="notif_summary_downloaded">
+        <item quantity="one">%d morceau téléchargé</item>
+        <item quantity="many">%d morceaux téléchargés</item>
+        <item quantity="other">%d morceaux téléchargés</item>
+    </plurals>
+    <string name="notif_summary_failed">%1$d a échoué</string>
+    <string name="notif_action_pause">Pause</string>
+    <string name="update_ready_notification_text">Appuyez pour l\'installer.</string>
+    <string name="notif_downloads_title">Téléchargement de morceaux</string>
+    <string name="notif_downloads_preparing">Préparation…</string>
+    <string name="update_ready_notification_title">Stash %1$s est prêt à être installé</string>
+    <string name="notif_downloads_progress">%1$d sur %2$d</string>
+    <string name="notif_rate_limited_title">Les téléchargements ont ralenti</string>
+    <string name="update_notification_tap_to_see">Appuyez ici pour découvrir les nouveautés.</string>
+    <string name="notif_storage_full_title">Téléchargements en pause</string>
+    <string name="notif_storage_full_text">Votre téléphone manque d\'espace. Libérez de l\'espace, puis appuyez sur « Reprendre ».</string>
+    <string name="notif_rate_limited_text">YouTube nous a demandé de patienter. Nous réessaierons vers %1$s.</string>
+</resources>

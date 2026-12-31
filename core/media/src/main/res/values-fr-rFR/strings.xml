@@ -19,7 +19,7 @@
     <string name="session_live_off">La diffusion en direct n’est pas disponible pour le moment</string>
     <string name="session_your_station_off_air">Votre diffusion est hors antenne</string>
     <string name="session_only_host_changes_song">Seul l’hôte peut changer de titre. Demandez-le.</string>
-    <string name="session_end_private_first">Terminez d’abord votre session privée</string>
+    <string name="session_end_private_first">Terminez d’abord « Écouter ensemble »</string>
     <string name="session_leave_first">Quitter d’abord cette session</string>
     <string name="session_not_your_station">Cette diffusion n’est pas la vôtre</string>
     <string name="session_live_blocked">Vous ne pouvez pas diffuser en direct dans Communauté</string>
@@ -67,4 +67,19 @@
     <string name="radio_failed_player_not_ready">Le lecteur démarre encore. Réessayez.</string>
     <string name="session_request_passed_unnamed">L’hôte a passé %1$s</string>
     <string name="session_off_air">Cette diffusion est hors antenne</string>
+    <string name="session_deck_out">Vous avez manqué deux tours : vous n\'êtes plus aux platines</string>
+    <string name="auto_live_channel">Votre station</string>
+    <string name="auto_live_notice_title">%1$s est à l\'antenne</string>
+    <string name="auto_live_notice_text">Votre station a commencé à diffuser d\'elle-même. Les auditeurs peuvent écouter ce que vous diffusez.</string>
+    <string name="away_requests_text">Ouvrez Stash pour les lancer ou les ignorer.</string>
+    <string name="session_request_no_room">La file d\'attente est pleine. Cette demande reste en attente.</string>
+    <string name="session_host_reconnecting_unnamed">L\'hôte est en cours de reconnexion. Réessayez dans un instant.</string>
+    <string name="auto_live_notice_end">Fin de session</string>
+    <plurals name="away_requests_title">
+        <item quantity="one">%d demande en attente</item>
+        <item quantity="many">%d demandes en attente</item>
+        <item quantity="other">%d demandes en attente</item>
+    </plurals>
+    <string name="session_host_reconnecting">%1$s est en cours de reconnexion. Réessayez dans un instant.</string>
+    <string name="session_cohosts_full">Une session peut compter 3 co-hôtes</string>
 </resources>

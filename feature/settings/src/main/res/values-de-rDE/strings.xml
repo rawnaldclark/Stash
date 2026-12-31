@@ -1045,7 +1045,7 @@
     <string name="settings_mode_online">Online</string>
     <string name="settings_search_battery_saver">Energiesparmodus</string>
     <string name="settings_send_computer_usb_no_mtp">Angeschlossen, aber „Dateiübertragung“ ist aus: Tippe auf die USB-Benachrichtigung und wähle „Dateiübertragung“.</string>
-    <string name="settings_send_computer_waiting_desc">Öffne Stash an deinem Computer: Er beginnt von selbst, sie zu übernehmen.</string>
+    <string name="settings_send_computer_waiting_desc">Öffne Stash auf deinem Computer und wähle aus, welche Songs du mitnehmen möchtest.</string>
     <string name="update_sheet_close">Schließen</string>
     <string name="settings_picker_likes">„Gefällt mir“</string>
     <string name="settings_picker_playlists_none">keine</string>

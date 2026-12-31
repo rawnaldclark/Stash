@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_track_view_album">Ver álbum</string>
+    <string name="search_track_view_artist">Ver artista</string>
+    <string name="search_section_songs">Canciones</string>
+    <string name="artist_latest_release">Lanzamiento reciente</string>
+    <string name="artist_release_ep">EP</string>
+    <string name="artist_latest_releases">Lanzamientos recientes</string>
+    <string name="search_moods">Estados de ánimo y momentos</string>
+    <string name="mood_empty">No hay nada para reproducir aquí por ahora.</string>
+    <string name="artist_release_album">Álbum</string>
+    <string name="artist_release_single">Sencillo</string>
+    <string name="artist_release_mixtape">Mixtape</string>
+    <string name="mood_retry">Reintentar</string>
+    <string name="artist_release_compilation">Compilación</string>
+    <string name="search_genres">Géneros</string>
+    <string name="mood_back">Atrás</string>
+    <string name="mood_load_failed">No se pudo cargar esta página. Comprueba tu conexión e inténtalo de nuevo.</string>
+    <string name="search_hint">Canciones, artistas, álbumes…</string>
+    <string name="search_section_artists">Artistas</string>
+    <string name="search_section_albums">Álbumes</string>
+    <plurals name="artist_monthly_listeners">
+        <item quantity="one">%1$s oyente mensual</item>
+        <item quantity="many">%1$s oyentes mensuales</item>
+        <item quantity="other">%1$s oyentes mensuales</item>
+    </plurals>
+    <string name="mood_offline">Sin conexión solo reproduce tus descargas. Cambia a En línea para explorar estados de ánimo y géneros.</string>
+    <string name="mood_song_card">%1$s de %2$s</string>
+</resources>

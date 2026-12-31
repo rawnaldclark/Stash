@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="track_options_view_album">Ver álbum</string>
+    <string name="track_options_view_artist">Ver artista</string>
+    <string name="made_playlist_delete">Eliminar lista de reproducción</string>
+    <string name="made_playlist_delete_title">¿Eliminar «%1$s»?</string>
+    <string name="made_playlist_delete_text">Las canciones que descargaste o que te gustan se quedan. Si compartiste la lista de reproducción, su enlace deja de funcionar. Esta acción no se puede deshacer.</string>
+    <string name="made_playlist_delete_everywhere">Se elimina en todos tus dispositivos.</string>
+    <string name="made_playlist_delete_confirm">Eliminar</string>
+    <string name="vote_up">Votar a favor</string>
+    <plurals name="votes">
+        <item quantity="one">%d voto</item>
+        <item quantity="many">%d votos</item>
+        <item quantity="other">%d votos</item>
+    </plurals>
+    <string name="vote_listen_first">Escuchar primero</string>
+    <string name="mode_offline_caption">Solo descargas</string>
+    <string name="mode_online">En línea</string>
+    <string name="mode_offline">Sin conexión</string>
+    <string name="mode_cd_online">En línea. Las canciones sin descargar se transmiten</string>
+    <string name="mode_cd_offline">Sin conexión. Solo se reproducen las canciones descargadas</string>
+    <string name="mode_cd_change">Cambiar de modo</string>
+    <string name="listen_suggest_to_host">Sugerir al anfitrión</string>
+    <string name="mode_online_caption">Transmite y reproduce descargas</string>
+    <string name="listen_request">Solicitar</string>
+    <string name="vote_down">Votar en contra</string>
+    <string name="listen_suggest_to">Sugerir a %1$s</string>
+</resources>

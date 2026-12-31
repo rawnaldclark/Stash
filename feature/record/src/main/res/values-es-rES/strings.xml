@@ -41,16 +41,16 @@
     <string name="record_share">Compartir</string>
     <string name="record_waiting_title">Esperando a Spotify</string>
     <string name="record_waiting_body">Solicitud enviada el %1$s. Mientras tanto, pueden llegar los datos de Last.fm.</string>
-    <string name="record_waiting_bring">Añadir el zip</string>
+    <string name="record_waiting_bring">Agregar el zip</string>
     <string name="record_waiting_how">Otras formas</string>
     <string name="record_pressing_title">Presionando tu disco</string>
     <string name="record_pressing_open">Abrir</string>
     <string name="record_ready_title">Listo para presionar tu disco</string>
     <string name="record_ready_body">No se guarda nada hasta que importes.</string>
     <string name="record_ready_review">Revisar</string>
-    <string name="record_import_intro">Cada año que has escuchado, en un solo lugar. Tus reproducciones en Stash ya están aquí: empieza con Spotify o Last.fm, y añade el otro cuando quieras.</string>
+    <string name="record_import_intro">Cada año que has escuchado, en un solo lugar. Tus reproducciones en Stash ya están aquí: empieza con Spotify o Last.fm, y agrega el otro cuando quieras.</string>
     <string name="record_import_ask_title">Pide tus datos a Spotify</string>
-    <string name="record_import_ask_body">En la página de privacidad de Spotify, marca las dos: %1$s (unos 5 días: playlists, Me gusta y tu último año) y %2$s (hasta 30 días: todo, desde tu primera canción).</string>
+    <string name="record_import_ask_body">En la página de privacidad de Spotify, marca las dos: %1$s (unos 5 días: listas de reproducción, Me gusta y tu último año) y %2$s (hasta 30 días: todo, desde tu primera canción).</string>
     <string name="record_import_account_data">Datos de la cuenta</string>
     <string name="record_import_extended_history">Historial de reproducción ampliado</string>
     <string name="record_import_ask_button">Abrir la página de privacidad de Spotify</string>
@@ -60,7 +60,7 @@
     <string name="record_import_open_title">Abre el zip con Stash</string>
     <string name="record_import_open_body">Desde el correo o tus archivos, usa Abrir con o Compartir y elige Stash. O elígelo aquí.</string>
     <string name="record_import_choose">Elegir archivos</string>
-    <string name="record_import_each">Añade cada uno cuando llegue.</string>
+    <string name="record_import_each">Agrega cada uno cuando llegue.</string>
     <string name="record_import_private">Stash lee el archivo en este dispositivo. No se sube nada.</string>
     <string name="record_import_private_lastfm">Tus scrobbles vienen de Last.fm. La duración de las canciones se busca por su nombre.</string>
     <string name="record_import_working_title">Trayendo tu historial</string>
@@ -69,8 +69,8 @@
     <string name="record_import_reading">Leyendo tus archivos: %1$d de %2$d</string>
     <string name="record_import_saving">Guardando tus reproducciones: %1$s de %2$s</string>
     <string name="record_import_saving_start">Guardando…</string>
-    <string name="record_import_library">Añadiendo tus playlists y Me gusta: %1$s de %2$s canciones</string>
-    <string name="record_import_library_start">Añadiendo tus playlists y Me gusta…</string>
+    <string name="record_import_library">Agregando tus listas de reproducción y Me gusta: %1$s de %2$s canciones</string>
+    <string name="record_import_library_start">Agregando tus listas de reproducción y Me gusta…</string>
     <string name="record_import_year">Leyendo %1$d</string>
     <string name="record_import_channel">Tu disco</string>
     <string name="record_preview_title">Aquí está tu Spotify</string>
@@ -96,7 +96,7 @@
         <item quantity="other">%1$s reproducciones ya están aquí y se cuentan una sola vez.</item>
     </plurals>
     <string name="record_preview_account_title">Solo está tu último año</string>
-    <string name="record_preview_account_body">Tu historial completo llega en el otro correo, Historial de reproducción ampliado. Añade ese zip aquí cuando llegue.</string>
+    <string name="record_preview_account_body">Tu historial completo llega en el otro correo, Historial de reproducción ampliado. Agrega ese zip aquí cuando llegue.</string>
     <plurals name="record_preview_songs">
         <item quantity="one">%1$d canción</item>
         <item quantity="many">%1$d canciones</item>
@@ -114,14 +114,14 @@
         <item quantity="other">Las %1$s reproducciones de estos archivos ya están aquí.</item>
     </plurals>
     <string name="record_preview_no_plays">No hay reproducciones en este archivo.</string>
-    <string name="record_preview_still">Tus playlists y Me gusta pueden llegar igualmente.</string>
-    <string name="record_preview_playlists">Playlists</string>
+    <string name="record_preview_still">Tus listas de reproducción y Me gusta pueden llegar igualmente.</string>
+    <string name="record_preview_playlists">Listas de reproducción</string>
     <string name="record_preview_picked">%1$d de %2$d</string>
     <string name="record_preview_already">Ya está en tu biblioteca</string>
     <plurals name="record_preview_liked_added">
-        <item quantity="one">%1$s canción, añadida a tus Me gusta</item>
-        <item quantity="many">%1$s canciones, añadidas a tus Me gusta</item>
-        <item quantity="other">%1$s canciones, añadidas a tus Me gusta</item>
+        <item quantity="one">%1$s canción, agregada a tus Me gusta</item>
+        <item quantity="many">%1$s canciones, agregadas a tus Me gusta</item>
+        <item quantity="other">%1$s canciones, agregadas a tus Me gusta</item>
     </plurals>
     <string name="record_preview_liked_download_title">Las canciones que te gustan se descargan en este dispositivo</string>
     <plurals name="record_preview_liked_download">
@@ -131,25 +131,25 @@
     </plurals>
     <string name="record_preview_import">Importar</string>
     <string name="record_preview_cancel">Cancelar</string>
-    <string name="record_preview_add">Añadir otro archivo</string>
+    <string name="record_preview_add">Agregar otro archivo</string>
     <string name="record_preview_private">No se guarda nada hasta que importes. Stash lee el archivo en este dispositivo. No se sube nada.</string>
-    <string name="record_error_nothing_new_title">Ya has añadido este</string>
-    <string name="record_error_nothing_new_body">No tiene nada nuevo. Cuando tengas una copia más reciente, añade esa.</string>
+    <string name="record_error_nothing_new_title">Ya agregaste este</string>
+    <string name="record_error_nothing_new_body">No tiene nada nuevo. Cuando tengas una copia más reciente, agrega esa.</string>
     <string name="record_error_not_export_title">Eso no es una exportación de Spotify</string>
-    <string name="record_error_not_export_body">Añade el zip del correo de Spotify tal como llegó (su nombre empieza por «my_spotify_data»).</string>
+    <string name="record_error_not_export_body">Agrega el zip del correo de Spotify tal como llegó (su nombre empieza por «my_spotify_data»).</string>
     <string name="record_preview_nothing_title">Nada nuevo que volver a escuchar</string>
     <string name="record_error_unreadable_title">Ese zip no se abrió</string>
-    <string name="record_error_unreadable_body">Puede que no terminara de descargarse. Vuelve a descargarlo desde el correo de Spotify y añade la copia nueva.</string>
+    <string name="record_error_unreadable_body">Puede que no terminara de descargarse. Vuelve a descargarlo desde el correo de Spotify y agrega la copia nueva.</string>
     <string name="record_error_storage_title">Este dispositivo no tiene espacio</string>
-    <string name="record_error_storage_body">Libera algo de espacio y vuelve a intentarlo. No se ha añadido nada nuevo.</string>
+    <string name="record_error_storage_body">Libera algo de espacio y vuelve a intentarlo. No se agregó nada nuevo.</string>
     <string name="record_error_storage_saving_body">Libera algo de espacio y vuelve a intentarlo: nada se contará dos veces.</string>
     <string name="record_error_other_title">Algo ha salido mal</string>
-    <string name="record_error_other_body">No se ha añadido nada nuevo. Vuelve a intentarlo o añade el zip de nuevo.</string>
+    <string name="record_error_other_body">No se agregó nada nuevo. Vuelve a intentarlo o agrega el zip de nuevo.</string>
     <string name="record_error_saving_title">Algo ha salido mal al guardar</string>
     <string name="record_error_saving_body">Vuelve a intentarlo: nada se contará dos veces.</string>
     <string name="record_error_too_big_title">Es demasiado grande para exportarlo a Spotify</string>
-    <string name="record_error_too_big_body">Las exportaciones de Spotify son mucho más pequeñas, así que no se ha leído. No se ha añadido nada.</string>
-    <string name="record_unfinished_title">Tu importación no ha terminado</string>
+    <string name="record_error_too_big_body">Las exportaciones de Spotify son mucho más pequeñas, así que no se leyó. No se agregó nada.</string>
+    <string name="record_unfinished_title">Tu importación no terminó</string>
     <string name="record_unfinished_notice">Abre Stash para volver a intentarlo: nada se contará dos veces.</string>
     <string name="record_unfinished_dismiss">Descartar</string>
     <string name="record_error_choose_another">Elegir otro archivo</string>
@@ -164,9 +164,9 @@
         <item quantity="other">%1$s reproducciones</item>
     </plurals>
     <plurals name="record_done_playlists">
-        <item quantity="one">%1$s playlist</item>
-        <item quantity="many">%1$s playlists</item>
-        <item quantity="other">%1$s playlists</item>
+        <item quantity="one">%1$s lista de reproducción</item>
+        <item quantity="many">%1$s listas de reproducción</item>
+        <item quantity="other">%1$s listas de reproducción</item>
     </plurals>
     <plurals name="record_done_likes">
         <item quantity="one">%1$s canción que te gusta</item>
@@ -174,12 +174,12 @@
         <item quantity="other">%1$s canciones que te gustan</item>
     </plurals>
     <string name="record_done_nothing">Tu disco está al día</string>
-    <string name="record_way_spotify_what">Todo tu historial, playlists y Me gusta. Sin iniciar sesión.</string>
+    <string name="record_way_spotify_what">Todo tu historial, listas de reproducción y Me gusta. Sin iniciar sesión.</string>
     <string name="record_way_spotify_time">Spotify te lo envía por correo en unos días</string>
     <string name="record_way_spotify_waiting">Esperando a Spotify · solicitado el %1$s</string>
     <string name="record_way_lastfm_what">Todos tus scrobbles.</string>
     <string name="record_way_lastfm_time">Unos minutos, cuando te conectes</string>
-    <string name="record_lastfm_heading">Añade tus scrobbles de Last.fm</string>
+    <string name="record_lastfm_heading">Agrega tus scrobbles de Last.fm</string>
     <plurals name="record_lastfm_scrobbles">
         <item quantity="one">%1$s scrobble</item>
         <item quantity="many">%1$s scrobbles</item>
@@ -224,8 +224,8 @@
     <string name="record_lastfm_remove_confirm">Eliminar</string>
     <string name="record_lastfm_removing">Eliminando…</string>
     <string name="record_lastfm_cancel">Cancelar</string>
-    <string name="record_lastfm_removed">Se han eliminado tus scrobbles de Last.fm. Tu historial de Spotify se queda.</string>
-    <string name="record_lastfm_remove_failed">No se han podido eliminar ahora. Vuelve a intentarlo.</string>
+    <string name="record_lastfm_removed">Se eliminaron tus scrobbles de Last.fm. Tu historial de Spotify se queda.</string>
+    <string name="record_lastfm_remove_failed">No se pudieron eliminar ahora. Vuelve a intentarlo.</string>
     <string name="record_lastfm_remove_busy">Hay una importación en curso. Elimínalos cuando termine.</string>
     <string name="record_sources_label">Fuentes de tu disco</string>
     <string name="record_source_described">%1$s, %2$s</string>
@@ -254,7 +254,7 @@
     <string name="record_kept_out_putting_back">Recuperando…</string>
     <string name="record_kept_out_put_back_label">Recuperar %1$s de %2$s</string>
     <string name="record_kept_out_put_back_done">%1$s puede sonar en tus próximos mixes</string>
-    <string name="record_kept_out_put_back_failed">No se ha podido recuperar ahora. Vuelve a intentarlo.</string>
+    <string name="record_kept_out_put_back_failed">No se pudo recuperar ahora. Vuelve a intentarlo.</string>
     <!-- Your record's history mixes (phase 5c). -->
     <string name="record_mix_locale">es-ES</string>
     <string name="record_mix_span">%1$s – %2$s</string>
@@ -320,7 +320,7 @@
     <string name="record_mixes_show_all">Mostrar todo</string>
     <string name="record_mixes_open">Abrir %1$s</string>
     <string name="record_mix_play_label">Reproducir %1$s</string>
-    <string name="record_mix_shuffle_label">[\'Reproducir %1$s en aleatorio\']</string>
+    <string name="record_mix_shuffle_label">Reproducir %1$s en aleatorio</string>
     <string name="record_tab_record">El disco</string>
     <string name="record_tab_mixes">Mixes</string>
     <string name="record_mixes_from_years">Mixes de tus años</string>
@@ -329,15 +329,15 @@
     <string name="record_mixes_none_action">Traer lo que has escuchado</string>
     <string name="record_mix_eyebrow">Mix de tu disco</string>
     <string name="record_mix_play">Reproducir</string>
-    <string name="record_mix_shuffle">[\'Aleatorio\']</string>
-    <string name="record_mix_save">Guardar como playlist</string>
+    <string name="record_mix_shuffle">Aleatorio</string>
+    <string name="record_mix_save">Guardar como lista de reproducción</string>
     <string name="record_mix_saving">Guardando…</string>
     <string name="record_mix_open_saved">Abrir «%1$s»</string>
-    <string name="record_mix_saved">«%1$s» guardada en tus playlists</string>
-    <string name="record_mix_save_failed">No se ha podido guardar ahora. Inténtalo de nuevo.</string>
+    <string name="record_mix_saved">«%1$s» guardada en tus listas de reproducción</string>
+    <string name="record_mix_save_failed">No se pudo guardar ahora. Inténtalo de nuevo.</string>
     <string name="record_mix_gone">Ese mix ya no está en tu disco: los mixes cambian según lo que escuchas.</string>
     <string name="record_mix_gone_back">Volver a tu disco</string>
-    <string name="record_mix_failed">No se ha podido leer tu disco ahora.</string>
+    <string name="record_mix_failed">No se pudo leer tu disco ahora.</string>
     <string name="record_mix_back">Atrás</string>
     <string name="record_mixes_top_artists">Artistas más escuchados</string>
     <plurals name="record_mixes_artist_hours">
@@ -364,15 +364,15 @@
     <string name="record_song_more">Más opciones para %1$s</string>
     <string name="record_song_like">Me gusta</string>
     <string name="record_song_unlike">Ya no me gusta</string>
-    <string name="record_like_failed">No se pudo añadir a «Canciones que te gustan»</string>
+    <string name="record_like_failed">No se pudo agregar a «Canciones que te gustan»</string>
     <string name="record_unlike_failed">No se pudo quitar de «Canciones que te gustan»</string>
     <string name="record_song_playing_next">Sonará a continuación</string>
-    <string name="record_song_added_to_queue">Añadida a la cola</string>
-    <string name="record_song_queue_failed">No se pudo añadir a la cola</string>
-    <string name="record_song_added_to_playlist">Añadida a %1$s</string>
-    <string name="record_song_playlist_failed">No se pudo añadir a la playlist</string>
+    <string name="record_song_added_to_queue">Agregada a la cola</string>
+    <string name="record_song_queue_failed">No se pudo agregar a la cola</string>
+    <string name="record_song_added_to_playlist">Agregada a %1$s</string>
+    <string name="record_song_playlist_failed">No se pudo agregar a la lista de reproducción</string>
     <string name="record_song_radio_failed">No se pudo crear una radio a partir de esta canción. Inténtalo de nuevo en un momento.</string>
-    <string name="record_song_blocked">No se puede añadir una canción bloqueada</string>
+    <string name="record_song_blocked">No se puede agregar una canción bloqueada</string>
     <string name="record_card_hidden_keep_mixes">Tarjeta oculta. Tus mixes siguen en Inicio. Ajustes › Apariencia › Disposición de Inicio la vuelve a mostrar.</string>
     <string name="record_in_mixes_page_label">Tu disco</string>
     <string name="record_card_more">Mostrar opciones</string>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="listening_recent_stream_playlist">播放列表 · %1$s</string>
+    <plurals name="listening_history_today">
+        <item quantity="one">%d play today</item>
+        <item quantity="other">今天 %d 次播放</item>
+    </plurals>
+    <string name="listening_title">你的收听</string>
+    <string name="recap_door_cd">%1$s，%2$s。打开你的回顾。</string>
+    <string name="listening_recent_album">专辑 · %1$s</string>
+    <string name="listening_recent_stream_playlist_plain">播放列表</string>
+    <string name="listening_recent_song">歌曲 · %1$s</string>
+    <string name="listening_recent_playing">正在播放</string>
+    <string name="listening_door_top">热门歌曲</string>
+    <string name="listening_door_top_none_spoken">热门歌曲，最近 30 天。暂无内容。</string>
+    <string name="listening_history_paused">已暂停</string>
+    <string name="listening_week_eyebrow">最近 7 天</string>
+    <string name="listening_about">约</string>
+    <string name="listening_week_nothing">最近 7 天无内容</string>
+    <string name="listening_week_spoken">最近 7 天收听了 %1$s。%2$s。打开你的收听。</string>
+    <plurals name="listening_stat_plays">
+        <item quantity="one">play</item>
+        <item quantity="other">次播放</item>
+    </plurals>
+    <string name="recap_door_eyebrow_watch">查看你的回顾</string>
+    <string name="listening_history_last_played">上次播放：%1$s</string>
+    <string name="listening_door_history_spoken">历史记录，%1$s。</string>
+    <string name="recap_door_title">你的 %1$s</string>
+    <string name="recap_door_title_so_far">你目前的 %1$s</string>
+    <string name="recap_door_eyebrow">回顾</string>
+    <string name="listening_door_top_range">30 天</string>
+    <string name="listening_recent_liked">喜欢的歌曲</string>
+    <plurals name="listening_week_streak">
+        <item quantity="one">%1$s‑day streak</item>
+        <item quantity="other">连续收听 %1$s 天</item>
+    </plurals>
+    <string name="listening_door_top_spoken">热门歌曲，最近 30 天。第 1 名：%1$s。</string>
+    <string name="listening_open">打开你的收听</string>
+    <string name="listening_door_top_none">30 天无内容</string>
+    <plurals name="listening_recent_playlist">
+        <item quantity="one">Playlist · %d song</item>
+        <item quantity="other">播放列表 · %d 首歌曲</item>
+    </plurals>
+    <plurals name="listening_stat_songs">
+        <item quantity="one">song</item>
+        <item quantity="other">首歌曲</item>
+    </plurals>
+    <plurals name="listening_stat_artists">
+        <item quantity="one">artist</item>
+        <item quantity="other">位艺人</item>
+    </plurals>
+    <plurals name="listening_stat_streak">
+        <item quantity="one">day streak</item>
+        <item quantity="other">连续收听天数</item>
+    </plurals>
+    <string name="listening_door_history">历史记录</string>
+</resources>

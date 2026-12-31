@@ -1,4 +1,80 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="sync_continuing_shortly">Continua a breve...</string>
+    <string name="sync_title">Sincronizza</string>
+    <string name="sync_schedule_any_network">Qualsiasi rete</string>
+    <string name="sync_cancel">Elimina</string>
+    <string name="sync_downloads_title">Download</string>
+    <string name="sync_downloads_section_recent">Recente</string>
+    <string name="sync_downloads_queue_position">%1$d · %2$s</string>
+    <string name="sync_downloads_phase_queued">Coda</string>
+    <string name="sync_downloads_phase_downloaded">Scaricamento</string>
+    <string name="sync_blocked_songs_title">Brani bloccati</string>
+    <string name="sync_blocked_songs_none">Nessun brano bloccato</string>
+    <string name="sync_failed_downloads_title_artist">%1$s - %2$s</string>
+    <string name="sync_failed_downloads_playlist_reason">%1$s · %2$s</string>
+    <string name="sync_log_copy">Copia</string>
+    <string name="sync_time_just_now">proprio adesso</string>
+    <string name="sync_arrival_sync_now">Sincronizza ora</string>
+    <string name="sync_connect_spotify">Collega Spotify</string>
+    <string name="sync_connect_soundcloud">Collega SoundCloud</string>
+    <string name="sync_connect_youtube">Collega YouTube Music</string>
+    <string name="sync_account_summary">%1$s · %2$s</string>
+    <string name="sync_auto_sync_off">Spento</string>
+    <string name="sync_downloads_row">Download</string>
+    <string name="sync_stop">Stop</string>
+    <string name="sync_download_choose">Scegli cosa aggiungere</string>
+    <string name="sync_history_mixes_section">Le tue playlist</string>
+    <string name="sync_history_mode_online">Online</string>
+    <string name="sync_history_mode_offline">Offline</string>
+    <string name="sync_history_diagnostics">Diagnostica</string>
+    <string name="sync_manage_all_in_library">Già presente nella tua libreria</string>
+    <string name="sync_state_expanded">espanso</string>
+    <string name="sync_home_visibility_hidden">Lontano da casa</string>
+    <string name="failed_matches_find_clear">Cancella la ricerca</string>
+    <string name="failed_matches_find_song">Brano</string>
+    <string name="failed_matches_find_detail">%1$s · %2$s</string>
+    <string name="sync_saved_state">Salvato</string>
+    <string name="sync_auth_expired_both_headline">accesso scaduto</string>
+    <string name="sync_schedule_prefix">"Sincronizza "</string>
+    <string name="sync_schedule_preset_daily">Quotidiano</string>
+    <string name="sync_schedule_none">nessuno</string>
+    <string name="sync_time_set">Imposta</string>
+    <string name="sync_source_connected">Collegato</string>
+    <string name="sync_source_disconnected">Disconnetti</string>
+    <string name="sync_phase_error">Errore</string>
+    <string name="sync_phase_syncing">Sincronizzazione in corso…</string>
+    <string name="failure_auth_group">accesso scaduto</string>
+    <string name="failure_auth_short">accesso scaduto</string>
+    <string name="downloads_state_paused">In pausa</string>
+    <string name="downloads_pause">In pausa</string>
+    <string name="sync_downloads_section_downloading">Download in corso</string>
+    <string name="sync_downloads_phase_downloading">Download in corso</string>
+    <string name="sync_downloads_phase_processing">Elaborazione in corso</string>
+    <plurals name="sync_downloads_waiting">
+        <item quantity="one">%d in attesa</item>
+        <item quantity="many">%d in attesa</item>
+        <item quantity="other">%d in attesa</item>
+    </plurals>
+    <plurals name="sync_downloads_failed">
+        <item quantity="one">%d non riuscito</item>
+        <item quantity="many">%d non riuscito</item>
+        <item quantity="other">%d non riuscito</item>
+    </plurals>
+    <string name="sync_saved_cd">Salvato</string>
+    <plurals name="sync_history_failed_tracks">
+        <item quantity="one">%d non riuscito</item>
+        <item quantity="many">%d non riuscito</item>
+        <item quantity="other">%d non riuscito</item>
+    </plurals>
+    <plurals name="sync_manage_save_all_albums_title">
+        <item quantity="one">Salva %d album?</item>
+        <item quantity="many">Salva %d album?</item>
+        <item quantity="other">Salva %d album?</item>
+    </plurals>
+    <string name="downloads_state_connection">In attesa di una connessione</string>
+    <string name="sync_state_collapsed">Compresso</string>
+    <string name="sync_button">Sincronizza</string>
+    <string name="sync_mode_refresh">Ricarica</string>
+    <string name="sync_manage_tab_liked">Mi è piaciuto</string>
 </resources>

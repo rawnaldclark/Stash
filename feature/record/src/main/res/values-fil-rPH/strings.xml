@@ -348,4 +348,11 @@
     <string name="record_song_playlist_failed">Hindi maidagdag sa playlist</string>
     <string name="record_song_radio_failed">Hindi makapagsimula ng radio mula rito. Subukan ulit maya-maya.</string>
     <string name="record_song_blocked">Hindi maidagdag ang naka-block na kanta</string>
+    <string name="record_card_hidden">Nakatago ang card. Mga Setting › Hitsura › Ibinabalik ito ng layout ng Home.</string>
+    <string name="record_card_hide_keep_mixes">Itago ang card na ito — mananatili ang iyong mga mix</string>
+    <string name="record_in_mixes_page_label">Ang iyong rekord</string>
+    <string name="record_card_hide">Itago ang kard na ito</string>
+    <string name="record_card_more">Ipakita ang mga opsyon</string>
+    <string name="record_most_played_label">Pinakaginagamit</string>
+    <string name="record_card_hidden_keep_mixes">Nakatago ang card. Nanatili sa Home ang iyong mga mix. Mga Setting › Hitsura › Ibinabalik ito ng layout ng Home.</string>
 </resources>
