@@ -129,6 +129,10 @@ data class HomeMix(
     val trackCount: Int = 0,
     /** Set when the user showed this mix on Home from the manage screen; pinned mixes lead their rail. */
     val pinnedToHomeAt: Long? = null,
+    /** Set for a mix the listener made in New mix: its record is its picture, bent by these feels (none leaves it round). */
+    val feels: List<String>? = null,
+    /** The covers its picture is made of. */
+    val covers: List<String> = emptyList(),
 )
 
 /** Merged Liked Songs card on the "Your playlists" rail (null = toggle off). */

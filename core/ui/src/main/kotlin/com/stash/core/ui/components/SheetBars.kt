@@ -1,11 +1,15 @@
 package com.stash.core.ui.components
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
@@ -13,6 +17,9 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import android.os.Build
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -74,6 +81,8 @@ fun SheetNavigationBarUnscrimmed() {
  * status bar) has no height it can rest at: dragged up it jumps between two places (#1034, a realme GT 6T; any phone at the
  * wrong font or display size). Here the room for the status bar is outside the sheet, always, so its height is its content's.
  * Every sheet in the app is this one ([SheetsAreStashSheetsTest]).
+ *
+ * Flicking on at the end of its list doesn't close it ([ListEndFling]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,6 +107,48 @@ fun StashModalBottomSheet(
         dragHandle = dragHandle,
         contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom) },
         properties = properties,
-        content = content,
-    )
+    ) {
+        Column(Modifier.fillMaxWidth().nestedScroll(ListEndFling), content = content)
+    }
+}
+
+/**
+ * Takes what is left of an upward fling once a sheet's list has reached its end, before the sheet gets it.
+ *
+ * Material (1.4) hands that speed to the sheet, which has nowhere higher to go: it flies above its place and springs back.
+ * A second fling while it is up there closes it: with no resting place above it, the sheet picks the first one on its list,
+ * which is "hidden". So flicking on at the end of Up next closed Up next (Pixel 5, Dec 30). A downward fling still goes to
+ * the sheet, and so does an upward one while the sheet is below its place: that one it takes before the list does.
+ */
+internal object ListEndFling : NestedScrollConnection {
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        if (available.y < 0f) Velocity(0f, available.y) else Velocity.Zero
+}
+
+/**
+ * A menu's sheet: a song's options ([TrackOptionsSheet]), a playlist's, a mix's. Open, it shows every row, the last one above
+ * the navigation bar, and it scrolls where they don't all fit (landscape, a large font).
+ *
+ * Material's default stops halfway up the screen first when the content is taller than half of it. That left a menu's last
+ * rows below the screen's edge until dragged up, and with 3-button navigation the one at the edge ("Remove download", on a
+ * Pixel 5) under the buttons.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StashMenuSheet(
+    onDismissRequest: () -> Unit,
+    containerColor: Color = BottomSheetDefaults.ContainerColor,
+    contentColor: Color = contentColorFor(containerColor),
+    properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    StashModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = containerColor,
+        contentColor = contentColor,
+        properties = properties,
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), content = content)
+    }
 }

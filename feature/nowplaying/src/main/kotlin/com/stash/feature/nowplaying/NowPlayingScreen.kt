@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import com.stash.core.data.backcover.BackCoverAlbum
 import com.stash.core.data.prefs.NowPlayingAction
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.feature.nowplaying.ui.CompactCover
 import com.stash.feature.nowplaying.ui.LyricsMenuButton
 import com.stash.feature.nowplaying.ui.LyricsModeHeader
@@ -111,6 +112,7 @@ import coil3.compose.AsyncImage
 import com.stash.core.model.RepeatMode
 import com.stash.core.model.isFlac
 import com.stash.core.model.isScannedSong
+import com.stash.core.model.keepsFileWhenBlocked
 import com.stash.core.model.shownAlbum
 import com.stash.core.model.shownArt
 import com.stash.core.model.shownArtist
@@ -217,6 +219,8 @@ fun NowPlayingScreen(
     // Read as thresholds, so the grow's frames don't recompose the screen.
     val fullArtDark by remember { androidx.compose.runtime.derivedStateOf { fullArt.grow.value > 0.5f } }
     val fullArtCovers by remember { androidx.compose.runtime.derivedStateOf { fullArt.grow.value >= 1f } }
+    // Full art draws the art and its credit from the moment it leaves the square, whose own art is hidden then.
+    val fullArtDraws by remember { androidx.compose.runtime.derivedStateOf { fullArt.grow.value > 0f && fullArt.ready } }
     // Full art's box as the text block sees it, for a block placed under the art or at the bottom
     // while the art is out (NpSpacing.fullArtText). Read during layout only, and only then.
     var npRoot by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
@@ -240,13 +244,16 @@ fun NowPlayingScreen(
             art?.discogsPage?.takeIf { if (index == 0) art.backFromDiscogs else art.insideFromDiscogs }
         }
     }
+    // The square art's: none while full art draws the art and its credit. The square is only see-through then, and its
+    // credit hangs below it, where nothing of full art's takes the touches: a tap there opened Discogs unseen.
+    val squareCredit: (Int) -> String? = remember(discogsCredit) { { index -> if (fullArtDraws) null else discogsCredit(index) } }
     val backFace: (@Composable (Modifier) -> Unit)? = remember(backCover, insidePages, pageZoom, discogsCredit, packageStart) {
         backCover?.let { loaded ->
             { faceModifier: Modifier ->
                 com.stash.feature.nowplaying.ui.AlbumPackage(
                     pageCount = 1 + insidePages.size,
                     modifier = faceModifier,
-                    credit = discogsCredit,
+                    credit = squareCredit,
                     initialPage = packageStart,
                 ) { index ->
                     if (index == 0) {
@@ -967,7 +974,7 @@ fun NowPlayingScreen(
     // the file, delete + permanently block.
     val pendingBlock = pendingWrongMatchDelete
     if (pendingBlock != null && track != null) {
-        androidx.compose.material3.AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { pendingWrongMatchDelete = null },
             title = {
                 androidx.compose.material3.Text(
@@ -976,7 +983,14 @@ fun NowPlayingScreen(
             },
             text = {
                 androidx.compose.material3.Text(
-                    stringResource(if (pendingBlock) R.string.np_delete_block_body else R.string.np_delete_body),
+                    stringResource(
+                        when {
+                            // An imported song's file isn't Stash's: the block leaves it in its folder.
+                            pendingBlock && track.keepsFileWhenBlocked -> R.string.np_delete_block_body_file_stays
+                            pendingBlock -> R.string.np_delete_block_body
+                            else -> R.string.np_delete_body
+                        },
+                    ),
                 )
             },
             confirmButton = {
@@ -1000,7 +1014,7 @@ fun NowPlayingScreen(
         )
     }
     if (showWrongMatchDialog && track != null) {
-        androidx.compose.material3.AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { showWrongMatchDialog = false },
             title = {
                 androidx.compose.material3.Text(
@@ -1331,7 +1345,7 @@ fun NowPlayingScreen(
                                             .onGloballyPositioned { if (!reading && it.isAttached) artBounds = it.boundsInWindow() }
                                             .then(heroLayer(isCurrentMode = !reading, cornerDp = PlayerSheetMath.HERO_ART_CORNER_DP))
                                             // Full art draws the art while it's out (it grew from here).
-                                            .graphicsLayer { alpha = if (fullArt.grow.value > 0f && fullArt.ready) 0f else 1f },
+                                            .graphicsLayer { alpha = if (fullArtDraws) 0f else 1f },
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         // Swipe for the next / previous song, double-tap a side to seek
@@ -1398,6 +1412,7 @@ fun NowPlayingScreen(
                                                             ?.let { com.stash.feature.nowplaying.ui.loadPageImage(context, it) } == true
                                                     },
                                                     modifier = faceModifier,
+                                                    credit = { n -> if (n == 0) null else squareCredit(n - 1) },
                                                 ) { n ->
                                                     when (n) {
                                                         0 -> front(Modifier)

@@ -114,9 +114,13 @@ fun StashScaffold(
     onTidyNoticeShown: suspend () -> Unit = {},
     clipNotices: Flow<Int?> = emptyFlow(),
     onClipNoticeShown: suspend () -> Unit = {},
+    runOutNotices: Flow<com.stash.core.addons.MornyeRunOut.RanOut?> = emptyFlow(),
+    onRunOutNoticeShown: (key: String) -> Unit = {},
 ) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
+    // The app's one player state, the mini player's.
+    val nowPlaying: com.stash.feature.nowplaying.NowPlayingViewModel = hiltViewModel()
     val currentRoute = navBackStackEntry?.destination?.route
     // The Recap story and Your record are full screen: no mini player, no tab bar, drawn under the status bar.
     // So is the account flow (sign up, sign in): the listener's covers, edge to edge.
@@ -259,7 +263,9 @@ fun StashScaffold(
         when (pendingDeepLink) {
             // The media notification (A2): open the player over whatever screen is showing.
             PlayerSheetDeepLink.TARGET -> {
-                PlayerSheetDeepLink.handle(pendingDeepLink, playerSheet)
+                // A live station has no player to open: its page.
+                if (nowPlaying.stationOn) navController.navigate(LiveRadioRoute) { launchSingleTop = true }
+                else PlayerSheetDeepLink.handle(pendingDeepLink, playerSheet)
                 onDeepLinkConsumed()
             }
             com.stash.app.MainActivity.DEEP_LINK_OPEN_UPDATE -> {
@@ -293,6 +299,10 @@ fun StashScaffold(
                     // An add-on's link shared to Stash: Add from a link, at its preview. Nothing is added by this.
                     val link = pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_ADDON_LINK_PREFIX)
                     navController.navigate(SettingsAddonAddRoute(link = link)) { launchSingleTop = true }
+                } else if (pendingDeepLink.startsWith(com.stash.app.MainActivity.DEEP_LINK_STASH_BOT_PREFIX)) {
+                    val id = pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_STASH_BOT_PREFIX).toLongOrNull() ?: 0
+                    // In place of Stash Bot's page if that is what is open: Back then leads where it led.
+                    navController.navigate(MadeForYouRoute(playlistId = id)) { popUpTo<MadeForYouRoute> { inclusive = true } }
                 } else if (pendingDeepLink.startsWith(com.stash.app.MainActivity.DEEP_LINK_WEB_LINK_PREFIX)) {
                     val link = pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_WEB_LINK_PREFIX)
                     navController.navigate(WebLinkRoute(link))
@@ -359,6 +369,23 @@ fun StashScaffold(
                     duration = SnackbarDuration.Long,
                 )
                 onClipNoticeShown()
+            }
+        }
+    }
+
+    // A Mornye extension's verification ran out (Tidal's and Amazon Music's do): once each time, as above. "Verify" opens its page.
+    LaunchedEffect(lifecycleOwner, runOutNotices) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            runOutNotices.collect { n ->
+                if (n == null) return@collect
+                val result = snackbarHostState.showSnackbar(
+                    message = context.getString(com.stash.app.R.string.extension_ran_out, n.name),
+                    actionLabel = context.getString(com.stash.app.R.string.extension_ran_out_verify),
+                    withDismissAction = true,
+                    duration = SnackbarDuration.Long,
+                )
+                onRunOutNoticeShown(n.key)
+                if (result == SnackbarResult.ActionPerformed) navController.navigate(SettingsMornyeRoute(n.key, verify = true))
             }
         }
     }
@@ -464,6 +491,7 @@ fun StashScaffold(
                             onOpenQueue = { showQueue = true },
                             onExpand = playerSheet::expand,
                             sheet = playerSheet,
+                            onOpenRadio = { navController.navigate(LiveRadioRoute) { launchSingleTop = true } },
                         )
                     }
 

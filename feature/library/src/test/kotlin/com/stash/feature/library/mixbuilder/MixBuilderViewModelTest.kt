@@ -14,6 +14,7 @@ import com.stash.core.data.mix.v2.Seed
 import com.stash.core.data.repository.MusicRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -27,6 +28,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
@@ -62,11 +64,9 @@ class MixBuilderViewModelTest {
         }
         val vm = buildVm(recipeDao = recipeDao, savedStateHandle = SavedStateHandle())
 
-        // Collect the saved one-shot before save() runs. save()'s viewModelScope
-        // coroutine guards its StashMixRefreshWorker.enqueueOneTime call in
-        // runCatching (the unit-test JVM has no initialized WorkManager — the
-        // same untested static seam as HomeViewModel.refreshMix), so it never
-        // throws and the emission fires.
+        // save()'s viewModelScope coroutine guards its StashMixRefreshWorker.enqueueOneTime call in
+        // runCatching (the unit-test JVM has no initialized WorkManager — the same untested static seam
+        // as HomeViewModel.refreshMix), so it never throws and the mix's page comes up.
         val emissions = mutableListOf<Unit>()
         val collectJob = launch { vm.saved.collect { emissions.add(it) } }
         runCurrent()
@@ -86,8 +86,9 @@ class MixBuilderViewModelTest {
         assertThat(inserted.moodKeysCsv).isEqualTo("chill")
         assertThat(inserted.seedStrategy).isEqualTo("TAG_GRAPH")
         assertThat(inserted.isBuiltin).isFalse()
-        // The saved one-shot fired after the insert + guarded enqueue.
-        assertThat(emissions).isNotEmpty()
+        // Its page is up after the insert + guarded enqueue, and the screen doesn't close.
+        assertThat(vm.uiState.value.made).isEqualTo(MadeMix(recipeId = 7, name = "Late Night Jazz", moods = listOf("chill"), length = 40))
+        assertThat(emissions).isEmpty()
         collectJob.cancel()
     }
 
@@ -185,9 +186,6 @@ class MixBuilderViewModelTest {
     fun `make now early works from the first question`() = runTest {
         val recipeDao = mock<StashMixRecipeDao> { onBlocking { insert(any()) } doReturn 4L }
         val vm = buildVm(recipeDao = recipeDao)
-        val emissions = mutableListOf<Unit>()
-        val job = launch { vm.saved.collect { emissions.add(it) } }
-        runCurrent()
 
         assertThat(vm.uiState.value.canSave).isFalse() // nothing picked: no Make now
         vm.toggleMood("chill")
@@ -196,8 +194,101 @@ class MixBuilderViewModelTest {
         advanceUntilIdle()
 
         verifyBlocking(recipeDao) { insert(any()) }
-        assertThat(emissions).isNotEmpty()
-        job.cancel()
+        assertThat(vm.uiState.value.made!!.recipeId).isEqualTo(4)
+    }
+
+    @Test
+    fun `two quick taps on Make it make one mix`() = runTest {
+        val recipeDao = mock<StashMixRecipeDao> { onBlocking { insert(any()) } doReturn 4L }
+        val vm = buildVm(recipeDao = recipeDao)
+        vm.toggleMood("chill")
+        vm.save()
+        vm.save()
+        advanceUntilIdle()
+        verifyBlocking(recipeDao, times(1)) { insert(any()) }
+    }
+
+    @Test
+    fun `changing the mix just made changes that mix, and keeps its playlist`() = runTest {
+        val inPlace = StashMixRecipeEntity(id = 4L, name = "Chill Mix", moodKeysCsv = "chill", playlistId = 77L, lastRefreshedAt = 5L)
+        val recipeDao = mock<StashMixRecipeDao> {
+            onBlocking { insert(any()) } doReturn 4L
+            onBlocking { getById(4L) } doReturn inPlace
+        }
+        val vm = buildVm(recipeDao = recipeDao)
+        vm.toggleMood("chill")
+        vm.save()
+        advanceUntilIdle()
+
+        assertThat(followedSince).isNull()
+
+        vm.changeMade()
+        assertThat(vm.uiState.value.made).isNull()
+        assertThat(vm.uiState.value.step).isEqualTo(MixStep.Genre)
+        assertThat(vm.uiState.value.isEditing).isFalse() // still the new mix's screen: making it shows its page again
+        vm.toggleGenre("jazz")
+        vm.save()
+        advanceUntilIdle()
+
+        verifyBlocking(recipeDao, times(1)) { insert(any()) } // no second mix
+        val captor = argumentCaptor<StashMixRecipeEntity>()
+        verifyBlocking(recipeDao) { change(captor.capture()) }
+        assertThat(captor.firstValue.id).isEqualTo(4L)
+        assertThat(captor.firstValue.playlistId).isEqualTo(77L)
+        assertThat(captor.firstValue.includeTagsCsv).isEqualTo("jazz")
+        assertThat(vm.uiState.value.made!!.name).isEqualTo("Jazz · Chill Mix")
+        assertThat(followedSince).isEqualTo(5L) // so it waits for its new songs
+    }
+
+    @Test
+    fun `length goes by fives between ten and fifty`() = runTest {
+        val vm = buildVm()
+        fun length() = vm.uiState.value.form.targetLength
+        assertThat(length()).isEqualTo(40)
+        vm.more()
+        assertThat(length()).isEqualTo(45)
+        repeat(4) { vm.more() }
+        assertThat(length()).isEqualTo(50)
+        repeat(20) { vm.fewer() }
+        assertThat(length()).isEqualTo(10)
+    }
+
+    @Test
+    fun `an artist left out comes back in by any spelling, and is saved with the mix`() = runTest {
+        val recipeDao = mock<StashMixRecipeDao> { onBlocking { insert(any()) } doReturn 6L }
+        val vm = buildVm(recipeDao = recipeDao)
+        vm.toggleLeaveOut("Drake")
+        vm.toggleLeaveOut("Kanye West")
+        vm.toggleLeaveOut("drake")
+        assertThat(vm.uiState.value.form.leaveOut).containsExactly("Kanye West")
+
+        vm.toggleGenre("hip-hop")
+        vm.save()
+        advanceUntilIdle()
+        val captor = argumentCaptor<StashMixRecipeEntity>()
+        verifyBlocking(recipeDao) { insert(captor.capture()) }
+        assertThat(MixPicks.leaveOutOf(captor.firstValue.leaveOutJson)).containsExactly("Kanye West")
+    }
+
+    @Test
+    fun `the record lights the songs the listener has, up to their share of the mix`() = runTest {
+        val generator = mock<MixGenerator>()
+        generator.stub { onBlocking { fitsInLibrary(any()) } doReturn List(100) { TrackEntity(id = it + 1L, title = "t$it", artist = "a", albumArtUrl = "http://c/$it.jpg") } }
+        val vm = buildVm(mixGenerator = generator)
+        assertThat(vm.uiState.value.lit).isEqualTo(0)
+        vm.toggleGenre("dream pop")
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.lit).isEqualTo(20) // half and half of 40
+        assertThat(vm.uiState.value.recordCovers).hasSize(16)
+    }
+
+    @Test
+    fun `a line New mix can't read whole keeps its words for Stash Bot`() = runTest {
+        val vm = buildVm()
+        vm.setSay("shoegaze for rainy bicycles")
+        assertThat(vm.uiState.value.form.genreTags).containsExactly("shoegaze")
+        assertThat(vm.uiState.value.unknown).isNotEmpty()
+        assertThat(vm.uiState.value.say).isEqualTo("shoegaze for rainy bicycles")
     }
 
     @Test
@@ -242,25 +333,6 @@ class MixBuilderViewModelTest {
         assertThat(turns.fit!!.mode).isEqualTo(FitMode.Turns)
         assertThat(turns.fit!!.count).isEqualTo(30)
         assertThat(turns.form.blend).isTrue()
-    }
-
-    @Test
-    fun `feel and decade tiles get the covers of the songs that fit them`() = runTest {
-        val generator = mock<MixGenerator>()
-        generator.stub {
-            onBlocking { libraryMoods(any()) } doReturn mapOf(
-                "chill" to listOf(TrackEntity(id = 1, title = "t", artist = "a", albumArtUrl = "http://c/1.jpg")),
-            )
-            onBlocking { libraryDecades(any()) } doReturn mapOf(
-                1990 to listOf(TrackEntity(id = 2, title = "u", artist = "b", albumArtUrl = "http://c/2.jpg")),
-            )
-        }
-        val vm = buildVm(mixGenerator = generator)
-        advanceUntilIdle()
-
-        assertThat(vm.uiState.value.moodCovers["chill"]).containsExactly("http://c/1.jpg")
-        assertThat(vm.uiState.value.moodCovers).doesNotContainKey("focus") // nothing fits: no picture, a fallback colour
-        assertThat(vm.uiState.value.decadeCovers[1990]).containsExactly("http://c/2.jpg")
     }
 
     @Test
@@ -314,7 +386,7 @@ class MixBuilderViewModelTest {
         vm.save()
         advanceUntilIdle()
         val captor = argumentCaptor<StashMixRecipeEntity>()
-        verifyBlocking(recipeDao) { update(captor.capture()) }
+        verifyBlocking(recipeDao) { change(captor.capture()) }
         assertThat(captor.firstValue.id).isEqualTo(9L)
         assertThat(captor.firstValue.name).isEqualTo("Renamed")
         assertThat(captor.firstValue.algo).isEqualTo(2)
@@ -498,6 +570,18 @@ class MixBuilderViewModelTest {
     // Helpers
     // ------------------------------------------------------------------
 
+    /** When the mix last followed had been refreshed before it was changed; null for a new one. */
+    private var followedSince: Long? = null
+
+    /** Follows a mix as far as showing its page. */
+    private fun making(): MixMaking {
+        val made = MutableStateFlow<MadeMix?>(null)
+        return mock {
+            on { this.made } doReturn made
+            on { follow(any(), any(), anyOrNull()) } doAnswer { made.value = it.getArgument(0); followedSince = it.getArgument(2) }
+        }
+    }
+
     private fun buildVm(
         recipeDao: StashMixRecipeDao = mock(),
         musicRepository: MusicRepository = mock(),
@@ -513,6 +597,7 @@ class MixBuilderViewModelTest {
         downloadNetworkPreference = downloadNetworkPreference,
         mixGenerator = mixGenerator,
         trackDao = trackDao,
+        making = making(),
         context = context,
     )
 }

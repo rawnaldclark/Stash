@@ -42,6 +42,7 @@ import coil3.compose.AsyncImage
 import com.stash.core.model.MusicSource
 import com.stash.core.model.Track
 import com.stash.core.ui.theme.StashTheme
+import com.stash.core.ui.util.songLengthText
 
 /**
  * A reusable track row used in both the Library and Home screens.
@@ -267,7 +268,7 @@ private fun TrackListItemRow(
                 modifier = Modifier.size(PlayingIconSize),
             )
             else -> Text(
-                text = trailingText ?: formatDuration(track.durationMs),
+                text = trailingText ?: songLengthText(track.durationMs),
                 style = MaterialTheme.typography.bodySmall,
                 color = extendedColors.textTertiary,
             )
@@ -339,18 +340,3 @@ private fun previewTrack(
     source = MusicSource.SPOTIFY,
     isDownloaded = isDownloaded,
 )
-
-/**
- * Formats a duration in milliseconds to a human-readable "m:ss" or "h:mm:ss" string.
- */
-fun formatDuration(ms: Long): String {
-    val totalSeconds = ms / 1_000
-    val hours = totalSeconds / 3_600
-    val minutes = (totalSeconds % 3_600) / 60
-    val seconds = totalSeconds % 60
-    return if (hours > 0) {
-        "%d:%02d:%02d".format(hours, minutes, seconds)
-    } else {
-        "%d:%02d".format(minutes, seconds)
-    }
-}

@@ -60,6 +60,12 @@ class NowPlayingWidgetFeed(
                 lastShown = state
                 debouncer.submit(state)
             }
+            // A station stopped with no music behind it: gone, not paused. Play brings back the saved queue, so that shows.
+            shown?.isStation == true -> {
+                lastShown = null
+                debouncer.reset()
+                sink.serviceStopped()
+            }
             // Nothing loaded, so nothing plays, whatever the widget shows. After a song in this process
             // (the queue cleared, a cast or crossfade swap empty for a moment): that song, paused,
             // debounced like any change, so a swap that fills at once never flickers.

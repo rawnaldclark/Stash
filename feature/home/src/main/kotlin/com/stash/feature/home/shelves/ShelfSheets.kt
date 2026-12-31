@@ -11,9 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
@@ -25,9 +23,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import com.stash.core.ui.components.StashModalBottomSheet
+import com.stash.core.ui.components.StashMenuSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -68,7 +65,7 @@ import com.stash.feature.home.R
  * (`RecordSongMenu`). Not here: Post to Community (the song may have no row yet), Share (its links need ids a card
  * doesn't carry), Like (Search's songs have none either).
  *
- * Both shelf sheets open fully expanded ([sheetOpensFully]) and scroll when taller than the screen.
+ * Both shelf sheets are the app's menu sheet ([StashMenuSheet]): every row shows at once, or scrolls into view.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,26 +74,23 @@ internal fun ShelfSongSheet(song: TrackSummary?, viewModel: HomeShelvesViewModel
     val musicPages = LocalMusicPages.current
     if (song != null) {
         val surface = StashTheme.extendedColors.elevatedSurface
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = onDismiss,
-            sheetState = sheetOpensFully(),
             containerColor = surface,
             properties = sheetBarsFollow(surface),
         ) {
             CompositionLocalProvider(LocalPostToCommunity provides null) {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    TrackOptionsSheet(
-                        track = song.toStreamTrack(),
-                        onPlayNext = { viewModel.playNext(song); onDismiss() },
-                        onAddToQueue = { viewModel.addToQueue(song); onDismiss() },
-                        onStartRadio = { viewModel.startRadio(song); onDismiss() },
-                        onSaveToPlaylist = { saving = song; onDismiss() },
-                        onDownload = { viewModel.download(song); onDismiss() },
-                        onViewAlbum = musicPages.viewAlbumOf(onDismiss),
-                        onViewArtist = musicPages.viewArtistOf(onDismiss),
-                        onDismiss = onDismiss,
-                    )
-                }
+                TrackOptionsSheet(
+                    track = song.toStreamTrack(),
+                    onPlayNext = { viewModel.playNext(song); onDismiss() },
+                    onAddToQueue = { viewModel.addToQueue(song); onDismiss() },
+                    onStartRadio = { viewModel.startRadio(song); onDismiss() },
+                    onSaveToPlaylist = { saving = song; onDismiss() },
+                    onDownload = { viewModel.download(song); onDismiss() },
+                    onViewAlbum = musicPages.viewAlbumOf(onDismiss),
+                    onViewArtist = musicPages.viewArtistOf(onDismiss),
+                    onDismiss = onDismiss,
+                )
             }
         }
     }
@@ -139,13 +133,12 @@ internal fun ShelfAlbumSheet(
     if (album == null) return
     val surface = StashTheme.extendedColors.elevatedSurface
     val role = LocalListenTogetherRole.current
-    StashModalBottomSheet(
+    StashMenuSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetOpensFully(),
         containerColor = surface,
         properties = sheetBarsFollow(surface),
     ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 32.dp)) {
             AlbumSheetHeader(album)
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 20.dp),
@@ -190,16 +183,6 @@ internal fun ShelfAlbumSheet(
         }
     }
 }
-
-/**
- * A shelf sheet's state: it opens fully expanded, as the app's other row sheets do (Now Playing's options, the queue,
- * Settings' choices). Material's default stops halfway up the screen first when the content is taller than half of it,
- * which left the album sheet's last rows below the screen's edge, under the navigation bar, until dragged up (Pixel 5,
- * six rows). Fully open, the sheet's own window insets keep its last row above the navigation bar.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun sheetOpensFully() = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
 /** The album's cover, title and artist, laid out as the song sheet's header (`TrackOptionsSheet`). */
 @Composable

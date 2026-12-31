@@ -19,10 +19,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -371,7 +371,7 @@ internal fun MemberActionsRow(member: RoomMember, actions: MemberActions, viewMo
         if (actions.canBoot) RowButton(stringResource(R.string.dj_boot), onClick = { confirmBoot = true }, strong = false)
     }
     if (confirmBoot) {
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { confirmBoot = false },
             title = { Text(stringResource(R.string.dj_boot_title, name)) },
             text = { Text(stringResource(R.string.dj_boot_body)) },

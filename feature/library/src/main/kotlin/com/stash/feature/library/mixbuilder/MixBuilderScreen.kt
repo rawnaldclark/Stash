@@ -1,63 +1,50 @@
 package com.stash.feature.library.mixbuilder
 
+import android.content.res.Resources
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
+import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import com.stash.core.ui.components.StashModalBottomSheet
-import androidx.compose.material3.RangeSlider
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,1258 +55,428 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.stash.core.data.mix.MixRecipeForm
 import com.stash.core.data.mix.v2.Seed
-import com.stash.core.ui.ambient.atmosphereBackground
+import com.stash.core.ui.ambient.rememberReducedMotion
 import com.stash.core.ui.components.StashSwitch
+import com.stash.core.ui.components.record.GrooveFeel
+import com.stash.core.ui.components.record.MixRecord
+import com.stash.core.ui.components.record.grooveBands
+import com.stash.core.ui.components.record.rememberCoverTones
 import com.stash.core.ui.icons.BotMood
 import com.stash.core.ui.icons.StashBotFace
-import com.stash.core.ui.theme.StashTheme
+import com.stash.core.ui.theme.StashMotion
 import com.stash.feature.library.R
-import kotlin.math.abs
-import kotlin.math.roundToInt
+import com.stash.feature.library.record.ArtistRow
+import com.stash.feature.library.record.Chip
+import com.stash.feature.library.record.Cta
+import com.stash.feature.library.record.Dusk
+import com.stash.feature.library.record.IconBtn
+import com.stash.feature.library.record.Ink
+import com.stash.feature.library.record.KeyboardMakesRoom
+import com.stash.feature.library.record.LeaveOutSheet
+import com.stash.feature.library.record.OnStage
+import com.stash.feature.library.record.Paper
+import com.stash.feature.library.record.STAGE_MS
+import com.stash.feature.library.record.Smoke
+import com.stash.feature.library.record.Soft
+import com.stash.feature.library.record.StageEasing
+import com.stash.feature.library.record.Veil
+import com.stash.feature.library.record.Wash
+import com.stash.feature.library.record.bleed
+import com.stash.feature.library.record.paper
+import com.stash.feature.library.record.placeFor
+import com.stash.feature.library.record.question
+import com.stash.feature.library.record.textScale
+import kotlinx.coroutines.delay
 
-/** The years the "When" slider spans; both ends of it means any time. */
-private const val FIRST_YEAR = 1950
-private const val LAST_YEAR = 2029
+/** What the screen can ask of its view model. */
+interface MixBuilderActions {
+    fun setSay(text: String)
+    fun toggleGenre(tag: String)
+    fun toggleMood(key: String)
+    fun setEra(startYear: Int?, endYear: Int?)
+    fun tapDecade(start: Int)
+    fun setSeedTab(tab: SeedTab)
+    fun setSeedQuery(text: String)
+    fun toggleSeed(seed: Seed)
+    fun removeSeed(seed: Seed)
+    fun setDiscoveryRatio(value: Float)
+    fun fewer()
+    fun more()
+    fun loadArtists()
+    fun toggleLeaveOut(artist: String)
+    fun setClassic(classic: Boolean)
+    fun setName(name: String)
+    fun goTo(step: MixStep)
+    fun next()
+    fun back(): Boolean
+    fun save()
+    fun changeMade()
+    fun playOrPause()
+    fun shuffleMade()
+    fun playMade(song: MadeSong)
+}
 
-/** The decade tiles: label and first year. */
-private data class Decade(val label: String, val start: Int)
-
-private val DECADES: List<Decade> = listOf(
-    Decade("60s", 1960), Decade("70s", 1970), Decade("80s", 1980), Decade("90s", 1990),
-    Decade("00s", 2000), Decade("10s", 2010), Decade("20s", 2020),
-)
-
-/** "Yours or new": label resource and the share of the mix that is new songs. */
-private val SHARES: List<Pair<Int, Float>> = listOf(
-    R.string.mix_builder_share_mostly_yours to 0.25f,
-    R.string.mix_builder_share_half_and_half to 0.5f,
-    R.string.mix_builder_share_mostly_new to 0.85f,
-)
+/**
+ * New mix: the mix as a record on top, one question under it (genre, feel, when, songs), each with Next and Skip. Every answer is
+ * cut into the record at once: a colored groove for each song the listener has for it, a dark one for each still to be found, bent
+ * the way the feel goes. Make it, and the same record starts to turn: the mix plays with its first songs, and the dark grooves light
+ * up as the others come in. Editing a mix uses the same questions, with the mix's name over them.
+ *
+ * @param onMadeForYou Opens Stash Bot, with a line to start from when there is one: words the "say it" line couldn't place.
+ */
+@Composable
+fun MixBuilderScreen(
+    onBack: () -> Unit,
+    onMadeForYou: (String) -> Unit = {},
+    onOpenMix: (Long) -> Unit = {},
+    onShareMix: (Long) -> Unit = {},
+    viewModel: MixBuilderViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // An edited mix is saved: back to where it was opened from.
+    LaunchedEffect(Unit) { viewModel.saved.collect { onBack() } }
+    // Back goes to the previous question; on the first one, and from the mix once it is made, it leaves.
+    BackHandler(enabled = state.made == null && state.step != MixStep.Genre) { viewModel.back() }
+    MixBuilderPage(state, viewModel, onBack, onMadeForYou, onOpenMix, onShareMix)
+}
 
 /** The headline of each question. */
-@androidx.annotation.StringRes
-private fun questionResOf(step: MixStep): Int = when (step) {
+@StringRes
+private fun questionOf(step: MixStep): Int = when (step) {
     MixStep.Genre -> R.string.mix_builder_q_genre
     MixStep.Feel -> R.string.mix_builder_q_feel
     MixStep.When -> R.string.mix_builder_q_when
     MixStep.Songs -> R.string.mix_builder_q_songs
 }
 
-private val TileWhite = Color.White
-private val OnWhite = Color(0xFF0B0B10)
+/** The height each question needs for its words and answers with the button under them, larger with large [text]; the record gets the rest. */
+private fun needOf(step: MixStep, text: Float): Dp = when (step) {
+    MixStep.Genre -> 470.dp
+    MixStep.Feel -> 530.dp
+    MixStep.When -> 460.dp
+    MixStep.Songs -> 618.dp
+} * text.coerceAtLeast(1f)
+
+@Composable
+internal fun MixBuilderPage(
+    state: MixBuilderUiState,
+    actions: MixBuilderActions,
+    onBack: () -> Unit,
+    onMadeForYou: (String) -> Unit,
+    onOpenMix: (Long) -> Unit,
+    onShareMix: (Long) -> Unit,
+) {
+    KeyboardMakesRoom()
+    val form = state.form
+    val made = state.made
+    val covers = state.recordCovers
+    val tones = rememberCoverTones(covers)
+    val colors = remember(tones, covers) { covers.mapNotNull { tones[it] } }
+    val lit = if (covers.isNotEmpty() && colors.isEmpty()) 0 else state.lit // its covers are still being read
+    val asked = remember(colors, lit, form.targetLength) { grooveBands(colors, lit.coerceAtMost(form.targetLength)) + List<Color?>(form.targetLength - lit) { null } }
+    val coming = rememberMadeGrooves(made)
+
+    var allGenres by rememberSaveable { mutableStateOf(false) }
+    var leavingOut by rememberSaveable { mutableStateOf(false) }
+
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds().background(Ink)) {
+        val whole = maxHeight
+        Wash(colors.take(2))
+        Box(Modifier.fillMaxSize().imePadding()) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val asking = placeFor(maxWidth, maxHeight, needOf(state.step, textScale()))
+                val place = if (made != null) madePlace(maxWidth, whole, empty = made.songs.isEmpty()) else asking
+                val scroll = rememberScrollState()
+                val list = rememberLazyListState()
+                LaunchedEffect(state.step) { scroll.scrollTo(0) }
+                // The record goes up with the page.
+                val scrolled = {
+                    if (made == null) scroll.value.toFloat()
+                    else if (list.firstVisibleItemIndex > 0) 10_000f
+                    else list.firstVisibleItemScrollOffset.toFloat()
+                }
+                OnStage(place, scrolled) { at ->
+                    MixRecord(
+                        grooves = coming ?: asked,
+                        feel = GrooveFeel.of(made?.moods ?: form.moodKeys),
+                        size = place.size,
+                        modifier = at,
+                        art = made?.songs?.firstNotNullOfOrNull { it.cover } ?: covers.firstOrNull(),
+                        turning = made == null || made.playing || made.songs.isEmpty(),
+                        turnSeconds = if (made != null) 10 else 18,
+                    )
+                }
+                Dusk(place.words, alpha = if (made == null) 1f else .7f)
+
+                if (made != null) {
+                    MadeMixPage(made, words = place.words, list = list, actions = actions, onOpen = onOpenMix, onShare = onShareMix)
+                } else {
+                    // While a finger is on the years slider the page does not scroll: a drag along the slider is never exactly
+                    // level, and the page was taking it.
+                    var onYears by remember { mutableStateOf(false) }
+                    val words by animateDpAsState(place.words, tween(if (rememberReducedMotion()) 0 else STAGE_MS, easing = StageEasing), label = "words")
+                    Column(Modifier.fillMaxSize().verticalScroll(scroll, enabled = !onYears).padding(horizontal = 16.dp)) {
+                        Spacer(Modifier.height(words))
+                        Kicker(state, actions)
+                        AnimatedContent(
+                            targetState = state.step, label = "question",
+                            transitionSpec = {
+                                (fadeIn(tween(StashMotion.SCREEN_SWAP_MS)) + slideInVertically(tween(420, easing = StashMotion.EaseEnter)) { it / 14 }) togetherWith fadeOut(tween(StashMotion.DUR_SHORT_MS))
+                            },
+                        ) { step ->
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(stringResource(questionOf(step)), style = question(), color = Paper, modifier = Modifier.padding(top = 2.dp).semantics { heading() })
+                                if (step == MixStep.Genre && !state.isEditing) SayLine(state, actions, onMadeForYou)
+                                if (step != MixStep.Genre || state.isEditing) RecipeLine(state, onGo = actions::goTo)
+                                if (state.wasClassic && step == MixStep.Genre) ClassicRow(form.classic, actions::setClassic)
+                                when (step) {
+                                    MixStep.Genre -> GenrePane(state, actions, onAll = { allGenres = true })
+                                    MixStep.Feel -> FeelPane(state, actions)
+                                    MixStep.When -> WhenPane(form, actions, onHold = { onYears = it })
+                                    MixStep.Songs -> SongsPane(state, actions, onLeaveOut = { actions.loadArtists(); leavingOut = true })
+                                }
+                            }
+                        }
+                        Spacer(Modifier.navigationBarsPadding().height(118.dp))
+                    }
+                    Footer(state, onNext = actions::next, onMake = actions::save)
+                }
+                Veil { (scrolled() / 260f).coerceIn(0f, 1f) }
+                TopBar(state, actions, onBack, onMadeForYou)
+            }
+        }
+    }
+
+    if (allGenres) AllGenresSheet(state.families, form.genreTags, actions::toggleGenre) { allGenres = false }
+    if (leavingOut) {
+        LeaveOutSheet(state.artists.map { ArtistRow(it.name, it.image) }, form.leaveOut, stringResource(R.string.record_leave_out_mix), onToggle = actions::toggleLeaveOut) { leavingOut = false }
+    }
+}
+
+// -- On top ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun TopBar(state: MixBuilderUiState, actions: MixBuilderActions, onBack: () -> Unit, onMadeForYou: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 16.dp, top = 6.dp).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        IconBtn(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.library_back)) { if (state.made != null || !actions.back()) onBack() }
+        Spacer(Modifier.weight(1f))
+        if (state.made != null) {
+            Chip(stringResource(R.string.mix_made_change_it), over = true, onClick = actions::changeMade)
+            return@Row
+        }
+        // Ask Stash Bot: a pill on a new mix's first question, the face alone from the second on.
+        if (!state.isEditing) AskStashBot(wide = state.step == MixStep.Genre) { onMadeForYou("") }
+        // The shortcut past the questions left. A new mix's first question has the Stash Bot pill in its place.
+        if (state.canSave && state.step != MixStep.Songs && !(state.step == MixStep.Genre && !state.isEditing)) {
+            Chip(stringResource(if (state.isEditing) R.string.mix_builder_save else R.string.mix_builder_make_now), over = true, onClick = actions::save)
+        }
+    }
+}
 
 /**
- * The mix builder: one question per screen (genre, feel, when, songs), each with Next and Skip. The recipe so far
- * stays on screen as a line of chips (tap one to go back to its question), and "Make now" is there as soon as the
- * recipe holds enough to make a mix. Editing a mix uses the same screens with the mix's name as the headline.
+ * The way into Stash Bot from a new mix: on the first question a pill with its face and "Ask Stash Bot", from the second on the face
+ * alone. Looks 40 dp tall with a 48 dp touch area.
  */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun MixBuilderScreen(
-    onBack: () -> Unit,
-    onMadeForYou: () -> Unit = {},
-    viewModel: MixBuilderViewModel = hiltViewModel(),
-) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val form = state.form
-    val step = state.step
-    var allGenres by rememberSaveable { mutableStateOf(false) }
-    var renaming by rememberSaveable { mutableStateOf(false) }
-    var exactYears by rememberSaveable { mutableStateOf(false) }
-
-    // Navigate back once the recipe is persisted.
-    LaunchedEffect(Unit) { viewModel.saved.collect { onBack() } }
-    // Back goes to the previous question; on the first one it leaves.
-    BackHandler(enabled = step != MixStep.Genre) { viewModel.back() }
-
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            Footer(
-                state = state,
-                onNext = viewModel::next,
-                onMake = viewModel::save,
-            )
-        },
-    ) { padding ->
-        // While a finger is on the years slider the page does not scroll: a drag along the slider is never
-        // exactly level, and the page was taking it.
-        var onYears by remember { mutableStateOf(false) }
-        Column(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
-                .softBottomFade()
-                .verticalScroll(rememberScrollState(), enabled = !onYears)
-                .padding(horizontal = 16.dp),
-        ) {
-            // -- Back, and the Make now / Save shortcut ------------------------------------------------
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp),
-            ) {
-                IconButton(onClick = { if (!viewModel.back()) onBack() }, modifier = Modifier.offset(x = (-12).dp)) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.library_back),
-                        tint = MaterialTheme.colorScheme.onBackground,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                // Ask Stash Bot: a pill on a new mix's first question, the face alone from the second on.
-                if (!state.isEditing) AskStashBot(wide = step == MixStep.Genre, onClick = onMadeForYou)
-                // A new mix's first question has the Stash Bot pill instead of the shortcut.
-                if (state.canSave && step != MixStep.Songs && !(step == MixStep.Genre && !state.isEditing)) {
-                    Spacer(Modifier.width(10.dp))
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = Color.White.copy(alpha = 0.14f),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(24.dp))
-                            .clickable(role = Role.Button, onClick = viewModel::save),
-                    ) {
-                        Text(
-                            text = stringResource(if (state.isEditing) R.string.mix_builder_save else R.string.mix_builder_make_now),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
-                        )
-                    }
-                }
-            }
-
-            // -- Kicker (the mix's name when editing) with the progress dashes ------------------------
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                if (state.isEditing && renaming) {
-                    TextField(
-                        value = form.name,
-                        onValueChange = viewModel::setName,
-                        placeholder = { Text(form.displayName, color = StashTheme.extendedColors.textTertiary) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { renaming = false }),
-                        modifier = Modifier.weight(1f),
-                        colors = fieldColors(),
-                    )
-                } else {
-                    Text(
-                        text = (if (state.isEditing) form.displayName else stringResource(R.string.mix_builder_new_mix)).uppercase(),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (state.isEditing) {
-                        IconButton(onClick = { renaming = true }, modifier = Modifier.size(36.dp)) {
-                            Icon(
-                                imageVector = Icons.Filled.Edit,
-                                contentDescription = stringResource(R.string.mix_builder_cd_rename),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        MixStep.entries.forEach { s ->
-                            Box(
-                                Modifier
-                                    .width(if (s == step) 36.dp else 24.dp)
-                                    .height(3.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            s == step -> Color.White
-                                            s.ordinal < step.ordinal -> Color.White.copy(alpha = 0.55f)
-                                            else -> Color.White.copy(alpha = 0.22f)
-                                        },
-                                    ),
-                            )
-                        }
-                    }
-                }
-            }
-
-            // -- The question ------------------------------------------------------------------------
-            Text(
-                text = stringResource(questionResOf(step)),
-                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold, fontSize = 38.sp, lineHeight = 44.sp),
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(top = 4.dp, bottom = 0.dp),
-            )
-
-            // Say it: on a new mix's first question.
-            if (!state.isEditing && step == MixStep.Genre) {
-                TextField(
-                    value = state.say,
-                    onValueChange = viewModel::setSay,
-                    placeholder = {
-                        Text(
-                            text = stringResource(R.string.mix_builder_say_placeholder),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = StashTheme.extendedColors.textTertiary,
-                        )
-                    },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .offset(x = (-16).dp),
-                    colors = fieldColors(),
-                )
-                if (state.unknown.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.mix_builder_not_understood, state.unknown.joinToString(", ")),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StashTheme.extendedColors.textTertiary,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-            }
-
-            // Classic switch, on top, for a mix that was made with the first engine.
-            if (state.wasClassic && step == MixStep.Genre) ClassicRow(form.classic, viewModel::setClassic)
-
-            // -- The recipe so far ------------------------------------------------------------------
-            RecipeLine(state = state, onGo = viewModel::goTo)
-
-            // -- The question's answers --------------------------------------------------------------
-            when (step) {
-                MixStep.Genre -> GenrePane(state, viewModel, onAll = { allGenres = true })
-                MixStep.Feel -> FeelPane(state, viewModel)
-                MixStep.When -> WhenPane(
-                    form = form,
-                    exact = exactYears,
-                    onExact = { exactYears = !exactYears },
-                    onAny = { viewModel.setEra(null, null) },
-                    onDecade = viewModel::tapDecade,
-                    onChange = viewModel::setEra,
-                    onHold = { onYears = it },
-                    decadeCovers = state.decadeCovers,
-                )
-                MixStep.Songs -> SongsPane(state, viewModel)
-            }
-            Spacer(Modifier.height(24.dp))
-        }
-    }
-
-    if (allGenres) {
-        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        StashModalBottomSheet(onDismissRequest = { allGenres = false }, sheetState = sheet) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-              Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                Text(stringResource(R.string.mix_builder_all_genres), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
-                Text(
-                    text = stringResource(R.string.mix_builder_all_genres_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = StashTheme.extendedColors.textTertiary,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
-                )
-                state.families.forEach { family ->
-                    Text(
-                        text = family.name,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 14.dp, bottom = 8.dp),
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        family.genres.forEach { tag ->
-                            MixChip(
-                                label = genreLabel(tag),
-                                selected = tag in form.genreTags,
-                                onClick = { viewModel.toggleGenre(tag) },
-                            )
-                        }
-                    }
-                }
-              }
-                // Pinned under the list, so it is always on screen.
-                Button(
-                    onClick = { allGenres = false },
-                    modifier = Modifier
-                        .padding(top = 12.dp)
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(26.dp),
-                ) { Text(stringResource(R.string.mix_builder_done), style = MaterialTheme.typography.titleSmall) }
-            }
-        }
-    }
-}
-
-/** Fades the last bit of the page into the background, so a row that runs under the footer is never cut sharp. */
-private fun Modifier.softBottomFade(): Modifier = this
-    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        val fade = 28.dp.toPx()
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(Color.Black, Color.Transparent),
-                startY = size.height - fade,
-                endY = size.height,
-            ),
-            blendMode = BlendMode.DstIn,
-        )
-    }
-
-// -- The recipe line ------------------------------------------------------------------------------------
-
-/** What the recipe holds so far, one chip per pick; a chip goes back to the question it answers. */
-@Composable
-private fun RecipeLine(state: MixBuilderUiState, onGo: (MixStep) -> Unit) {
-    val form = state.form
-    val chips = buildList {
-        form.genreTags.forEach { add(MixStep.Genre to genreLabel(it)) }
-        form.moodKeys.forEach { add(MixStep.Feel to moodLabel(it)) }
-        form.eraStartYear?.let { from -> add(MixStep.When to whenLabel(from, form.eraEndYear)) }
-        if (form.seeds.isNotEmpty() && !form.classic) {
-            add(MixStep.Songs to pluralStringResource(R.plurals.library_songs_count, form.seeds.size, form.seeds.size))
-        }
-    }
-    // Always as tall as one row of chips, so the page does not jump when the first pick is made.
+private fun AskStashBot(wide: Boolean, onClick: () -> Unit) {
+    val label = stringResource(R.string.mix_builder_ask_stash_bot)
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .padding(vertical = 4.dp),
-        contentAlignment = Alignment.CenterStart,
+        Modifier.heightIn(min = 48.dp).clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            chips.forEach { (step, label) ->
-                val here = step == state.step
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = Color.White.copy(alpha = 0.12f),
-                    border = if (here) BorderStroke(2.dp, Color.White) else null,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(24.dp))
-                        .clickable(role = Role.Button) { onGo(step) },
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** "90s", "70s-90s" when the years are whole decades; the years themselves otherwise. */
-private fun whenLabel(from: Int, to: Int?): String {
-    val end = to ?: from
-    fun dec(y: Int) = "%02ds".format(y % 100)
-    return when {
-        from % 10 == 0 && end % 10 == 9 -> if (end - from == 9) dec(from) else "${dec(from)}-${dec(end - 9)}"
-        from == end -> "$from"
-        else -> "$from-$end"
-    }
-}
-
-// -- The four questions ---------------------------------------------------------------------------------
-
-/** Genre: six tiles from the listener's own library, the rest under "All genres". */
-@Composable
-private fun GenrePane(state: MixBuilderUiState, vm: MixBuilderViewModel, onAll: () -> Unit) {
-    val form = state.form
-    val top = state.tiles.map { it.tag }.take(6)
-        .ifEmpty { state.families.mapNotNull { it.genres.firstOrNull() }.take(6) }
-    // One picked from All genres comes in first.
-    val shown = (form.genreTags.filter { it !in top } + top).take(6)
-    PaneHeader(stringResource(R.string.mix_builder_pick_one_or_two)) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(role = Role.Button, onClick = onAll)
-                .padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.heightIn(min = 42.dp).clip(CircleShape).background(Smoke).padding(start = 6.dp, end = if (wide) 16.dp else 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(stringResource(R.string.mix_builder_all_genres), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
-            Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(20.dp))
-        }
-    }
-    Grid(columns = 3, items = shown) { tag, modifier ->
-        val tile = state.tiles.firstOrNull { it.tag == tag } ?: GenreTile(tag, 0, emptyList())
-        GenreTileCard(tile, selected = tag in form.genreTags, onClick = { vm.toggleGenre(tag) }, modifier = modifier)
-    }
-}
-
-/** Feel: the six feels as tiles. */
-@Composable
-private fun FeelPane(state: MixBuilderUiState, vm: MixBuilderViewModel) {
-    PaneHeader(stringResource(R.string.mix_builder_leans_this_way))
-    Grid(columns = 3, items = state.moods) { key, modifier ->
-        val tint = TilePalette.FEEL[key] ?: TilePalette.OTHER
-        PictureTile(
-            selected = key in state.form.moodKeys,
-            onClick = { vm.toggleMood(key) },
-            tint = tint,
-            cover = state.moodCovers[key]?.firstOrNull(),
-            aspect = 0.95f,
-            modifier = modifier,
-        ) {
-            MoodEmblems[key]?.let { Icon(it, null, tint = Color.White, modifier = Modifier.align(Alignment.TopStart).padding(12.dp).size(26.dp)) }
-            Text(
-                text = moodLabel(key),
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
-            )
+            StashBotFace(mood = BotMood.Idle, size = 31.dp)
+            if (wide) Text(label, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.sp), color = Paper, maxLines = 1)
         }
     }
 }
 
-/** When: any time or a decade (a second decade stretches the years), or exact years on a slider. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** "New mix", or the name of the mix being edited with a pen beside it, and how far along the questions are. */
 @Composable
-private fun WhenPane(
-    form: MixRecipeForm,
-    exact: Boolean,
-    onExact: () -> Unit,
-    onAny: () -> Unit,
-    onDecade: (Int) -> Unit,
-    onChange: (Int?, Int?) -> Unit,
-    onHold: (Boolean) -> Unit,
-    decadeCovers: Map<Int, List<String>>,
-) {
-    // "Any time" shows a few covers from across the library.
-    val anyTimeCovers = decadeCovers.values.mapNotNull { it.firstOrNull() }.distinct().take(2)
-    val from = form.eraStartYear
-    val lo = (from ?: FIRST_YEAR).coerceIn(FIRST_YEAR, LAST_YEAR)
-    val hi = (form.eraEndYear ?: from ?: LAST_YEAR).coerceIn(lo, LAST_YEAR)
-    PaneHeader(
-        title = when {
-            from == null -> stringResource(R.string.mix_builder_when_hint)
-            lo == hi -> "$lo"
-            else -> "$lo–$hi"
+private fun Kicker(state: MixBuilderUiState, actions: MixBuilderActions) {
+    var renaming by rememberSaveable { mutableStateOf(false) }
+    val style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.sp)
+    Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (state.isEditing && renaming) {
+            LineField(state.form.name, actions::setName, state.form.displayName, style.copy(fontSize = 17.sp), Modifier.weight(1f), label = stringResource(R.string.mix_builder_cd_name)) { renaming = false }
+            return@Row
+        }
+        Text(if (state.isEditing) state.form.displayName else stringResource(R.string.mix_builder_new_mix), style = style, color = Soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (state.isEditing) {
+            val rename = stringResource(R.string.mix_builder_cd_rename)
+            Box(Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = rename) { renaming = true }.semantics { contentDescription = rename }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Edit, null, tint = Soft, modifier = Modifier.size(15.dp))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            MixStep.entries.forEach { s ->
+                val wide by animateDpAsState(if (s == state.step) 34.dp else 22.dp, label = "dash")
+                Box(Modifier.width(wide).height(3.dp).clip(CircleShape).background(if (s == state.step) Paper else if (s < state.step) paper(.55f) else paper(.22f)))
+            }
+        }
+    }
+}
+
+// -- One box for both -----------------------------------------------------------------------------------
+
+/**
+ * The line to say a mix on. What it understands becomes picks as it is typed. Words it can't place are offered to Stash Bot, with
+ * the whole line, once the typing stops: nothing is sent anywhere before the listener says so over there.
+ */
+@Composable
+private fun SayLine(state: MixBuilderUiState, actions: MixBuilderActions, onMadeForYou: (String) -> Unit) {
+    var settled by remember { mutableStateOf(state.say) }
+    LaunchedEffect(state.say) { delay(SAY_SETTLES_MS); settled = state.say }
+    LineField(
+        state.say, actions::setSay, stringResource(R.string.mix_builder_say_placeholder), MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium, fontSize = 18.sp, letterSpacing = 0.sp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp), label = stringResource(R.string.mix_builder_cd_say),
+    )
+    if (state.unknown.isNotEmpty() && settled == state.say) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(18.dp)).background(paper(.14f))
+                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.mix_builder_ask_stash_bot)) { onMadeForYou(state.say.trim()) }.padding(start = 10.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            StashBotFace(mood = BotMood.Idle, size = 38.dp)
+            val words = state.unknown.take(3).map { stringResource(R.string.mix_builder_quoted, it) }.joinToString(", ")
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.mix_builder_ask_instead), style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp), color = Paper)
+                Text(
+                    stringResource(if (state.unknown.size > 3) R.string.mix_builder_cant_place_more else R.string.mix_builder_cant_place, words),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 17.sp, letterSpacing = 0.sp), color = Soft, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Paper, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+private const val SAY_SETTLES_MS = 700L
+
+/** A line to type on, without a box round it. */
+@Composable
+internal fun LineField(value: String, onChange: (String) -> Unit, hint: String, style: TextStyle, modifier: Modifier = Modifier, label: String = hint, onDone: () -> Unit = {}) {
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    BasicTextField(
+        value = value, onValueChange = onChange, singleLine = true, textStyle = style.copy(color = Paper), cursorBrush = SolidColor(Paper),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { keyboard?.hide(); onDone() }),
+        modifier = modifier.semantics { contentDescription = label },
+        decorationBox = { inner ->
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (value.isEmpty()) Text(hint, style = style, color = paper(.55f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                inner()
+            }
         },
-    ) {
-        Text(
-            text = stringResource(if (exact) R.string.mix_builder_done else R.string.mix_builder_exact_years),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(role = Role.Button, onClick = onExact)
-                .padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
-        )
-    }
-    val tiles: List<Decade?> = listOf<Decade?>(null) + DECADES
-    Grid(columns = 4, items = tiles) { decade, modifier ->
-        if (decade == null) {
-            PictureTile(
-                selected = from == null,
-                onClick = onAny,
-                tint = null,
-                covers = anyTimeCovers,
-                aspect = 1f,
-                modifier = modifier,
-            ) {
-                Text(
-                    text = stringResource(R.string.mix_builder_any_time),
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
-                )
-            }
-        } else {
-            PictureTile(
-                selected = from != null && lo <= decade.start && hi >= decade.start + 9,
-                onClick = { onDecade(decade.start) },
-                tint = TilePalette.DECADE[decade.start] ?: TilePalette.OTHER,
-                cover = decadeCovers[decade.start]?.firstOrNull(),
-                aspect = 1f,
-                modifier = modifier,
-            ) {
-                Text(
-                    text = decade.label,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
-                )
-            }
-        }
-    }
-    if (exact) {
-        RangeSlider(
-            value = lo.toFloat()..hi.toFloat(),
-            onValueChange = { range ->
-                val a = range.start.roundToInt()
-                val b = range.endInclusive.roundToInt()
-                if (a <= FIRST_YEAR && b >= LAST_YEAR) onChange(null, null) else onChange(a, b)
-            },
-            valueRange = FIRST_YEAR.toFloat()..LAST_YEAR.toFloat(),
-            // Watches the touch without taking it, so the slider still gets every move.
-            modifier = Modifier
-                .padding(top = 16.dp)
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        onHold(true)
-                        try {
-                            do {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                            } while (event.changes.any { it.pressed })
-                        } finally {
-                            onHold(false)
-                        }
-                    }
-                },
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color.White,
-                inactiveTrackColor = Color.White.copy(alpha = 0.2f),
-            ),
-        )
-        Row(Modifier.fillMaxWidth()) {
-            Text("$FIRST_YEAR", style = MaterialTheme.typography.labelMedium, color = StashTheme.extendedColors.textTertiary)
-            Spacer(Modifier.weight(1f))
-            Text("$LAST_YEAR", style = MaterialTheme.typography.labelMedium, color = StashTheme.extendedColors.textTertiary)
-        }
-    }
-}
-
-/** Songs: up to five of the listener's own to start from, and how much of the mix is new. */
-@Composable
-private fun SongsPane(state: MixBuilderUiState, vm: MixBuilderViewModel) {
-    val form = state.form
-    if (form.classic) {
-        Text(
-            text = stringResource(R.string.mix_builder_classic_no_songs),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 12.dp),
-        )
-    } else {
-        // Picked by the same loose key picking compares, so a song spelled a little differently on another
-        // tab or in the results still shows as picked.
-        val picked = remember(form.seeds) { state.pickedKeys }
-        val onToggle: (SeedSong) -> Unit = { vm.toggleSeed(it.seed) }
-        SeedSearchBox(query = state.seedQuery, onQuery = vm::setSeedQuery, modifier = Modifier.padding(top = 8.dp))
-        if (state.seedQuery.isNotBlank()) {
-            // The results take the tabs' place; clearing the box brings the tabs back.
-            val results = state.seedResults
-            when {
-                results == null -> Spacer(Modifier.height(140.dp))
-                results.isEmpty() -> Text(
-                    text = stringResource(R.string.mix_seeds_search_none),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = StashTheme.extendedColors.textTertiary,
-                    modifier = Modifier.padding(vertical = 12.dp),
-                )
-                else -> SeedSongRow(results, picked, state.seedsFull, onToggle)
-            }
-        } else {
-            SeedTabs(state, onTab = vm::setSeedTab, picked = picked, onToggle = onToggle)
-        }
-        // Every pick, wherever it was made (another tab, a search, the mix being edited), with its remove.
-        PickedSongs(form.seeds, onRemove = vm::removeSeed)
-    }
-    PaneHeader(stringResource(R.string.mix_builder_yours_or_new), Modifier.padding(top = 12.dp))
-    Segments(
-        labels = SHARES.map { stringResource(it.first) },
-        selected = SHARES.indices.minBy { abs(SHARES[it].second - form.discoveryRatio) },
-        onSelect = { vm.setDiscoveryRatio(SHARES[it].second) },
     )
 }
 
-/**
- * The search box over the songs: the Library search box's look (a glass field with a search icon and a clear
- * button), in this screen's field colours. Searches the listener's own songs.
- */
-@Composable
-private fun SeedSearchBox(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier) {
-    val extendedColors = StashTheme.extendedColors
-    val keyboard = LocalSoftwareKeyboardController.current
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp)),
-        color = extendedColors.glassBackground,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, extendedColors.glassBorder),
-    ) {
-        TextField(
-            value = query,
-            onValueChange = onQuery,
-            placeholder = { Text(stringResource(R.string.mix_seeds_search_hint), color = extendedColors.textTertiary) },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = extendedColors.textTertiary) },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQuery("") }) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.mix_seeds_search_clear),
-                            tint = extendedColors.textTertiary,
-                        )
-                    }
-                }
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-            colors = fieldColors(),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
+// -- The recipe so far ----------------------------------------------------------------------------------
 
-/** Most played / Recent / Liked, and the open tab's songs. */
+/** What the mix holds so far, a chip for each pick; a chip goes back to the question it answers. */
 @Composable
-private fun SeedTabs(
-    state: MixBuilderUiState,
-    onTab: (SeedTab) -> Unit,
-    picked: Set<String>,
-    onToggle: (SeedSong) -> Unit,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-        SeedTab.entries.forEach { tab ->
-            val on = tab == state.seedTab
-            Column(
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .semantics { selected = on }
-                    .clickable(role = Role.Tab) { onTab(tab) }
-                    .padding(end = 20.dp, top = 6.dp, bottom = 4.dp),
-            ) {
-                Text(
-                    text = stringResource(tab.labelRes),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (on) FontWeight.Bold else FontWeight.Normal),
-                    color = if (on) MaterialTheme.colorScheme.onBackground else StashTheme.extendedColors.textTertiary,
-                )
-                Box(
-                    Modifier
-                        .padding(top = 6.dp)
-                        .width(32.dp)
-                        .height(2.dp)
-                        .background(if (on) Color.White else Color.Transparent),
-                )
-            }
-        }
-    }
-    val offered = state.seedSongs[state.seedTab]
-    when {
-        offered == null -> Spacer(Modifier.height(140.dp))
-        offered.isEmpty() -> Text(
-            text = stringResource(R.string.mix_builder_nothing_here_yet),
-            style = MaterialTheme.typography.bodySmall,
-            color = StashTheme.extendedColors.textTertiary,
-            modifier = Modifier.padding(vertical = 12.dp),
-        )
-        else -> SeedSongRow(offered, picked, state.seedsFull, onToggle)
-    }
-}
-
-/**
- * A row of song cards to pick from: a tab's songs or the search results. Sideways, so the page still scrolls as one
- * column. With five picked ([full]), a card not picked is dimmed and can't be picked; a picked one can still come out.
- */
-@Composable
-private fun SeedSongRow(songs: List<SeedSong>, picked: Set<String>, full: Boolean, onToggle: (SeedSong) -> Unit) {
-    LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier
-            .padding(top = 12.dp)
-            .fillMaxWidth(),
-    ) {
-        items(songs, key = { it.key }) { song ->
-            val isPicked = song.key in picked
-            SeedSongCard(
-                song = song,
-                selected = isPicked,
-                enabled = isPicked || !full,
-                onClick = { onToggle(song) },
-                modifier = Modifier.width(108.dp),
-            )
-        }
-    }
-}
-
-/**
- * The picks so far, as chips with a remove each, and how many of the five are used: every pick stays in sight and
- * can come out, also one from another tab, a search, or the mix being edited. Nothing until the first pick.
- */
-@Composable
-private fun PickedSongs(seeds: List<Seed>, onRemove: (Seed) -> Unit) {
-    if (seeds.isEmpty()) return
-    PaneHeader(stringResource(R.string.mix_seeds_picked), Modifier.padding(top = 16.dp)) {
-        Text(
-            text = stringResource(R.string.mix_seeds_picked_count, seeds.size, MixRecipeForm.MAX_SEEDS),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-        seeds.forEach { seed ->
-            // The recipe line's chip, with the radio sheet's remove: the button is the 48 dp touch target.
-            Surface(shape = RoundedCornerShape(24.dp), color = Color.White.copy(alpha = 0.12f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 18.dp)) {
-                    Column(Modifier.widthIn(max = 180.dp)) {
-                        Text(
-                            text = seed.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = seed.artist,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    IconButton(onClick = { onRemove(seed) }) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.mix_seeds_remove, seed.title, seed.artist),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-// -- The footer -----------------------------------------------------------------------------------------
-
-/**
- * The bottom of the screen. Nothing picked yet: Skip (or, on the last question, a hint). Once the recipe can make
- * a mix: the white button that moves on, saying how many of the listener's songs fit; on the last question it
- * makes (or saves) the mix.
- */
-@Composable
-private fun Footer(state: MixBuilderUiState, onNext: () -> Unit, onMake: () -> Unit) {
+private fun RecipeLine(state: MixBuilderUiState, onGo: (MixStep) -> Unit) {
     val form = state.form
-    val step = state.step
-    val last = step == MixStep.Songs
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            !state.canSave && !last -> Surface(
-                shape = RoundedCornerShape(30.dp),
-                color = Color.White.copy(alpha = 0.10f),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(30.dp))
-                    .clickable(role = Role.Button, onClick = onNext),
-            ) {
-                Text(
-                    text = stringResource(R.string.mix_builder_skip),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(horizontal = 48.dp, vertical = 18.dp),
-                )
-            }
-            !state.canSave -> Text(
-                text = stringResource(R.string.mix_builder_pick_anything),
-                style = MaterialTheme.typography.bodyLarge,
-                color = StashTheme.extendedColors.textTertiary,
-                modifier = Modifier.padding(vertical = 22.dp),
-            )
-            else -> {
-                val fit = state.fit
-                val sub = when {
-                    form.classic -> stringResource(R.string.mix_builder_fit_classic)
-                    fit == null -> stringResource(R.string.mix_builder_fit_counting)
-                    fit.count == 0 && state.noLibrary -> stringResource(R.string.mix_builder_fit_no_library)
-                    fit.count == 0 -> stringResource(R.string.mix_builder_fit_none)
-                    fit.mode == FitMode.Both -> pluralStringResource(R.plurals.mix_builder_fit_both, fit.count, fit.count)
-                    fit.mode == FitMode.Turns -> pluralStringResource(R.plurals.mix_builder_fit_turns, fit.count, fit.count)
-                    else -> pluralStringResource(R.plurals.mix_builder_fit_plain, fit.count, fit.count)
-                }
-                val covers = if (form.classic || fit?.count == 0) emptyList() else fit?.covers.orEmpty().take(3)
-                val title = when {
-                    !last -> stringResource(R.string.mix_builder_next_step, stringResource(MixStep.entries[step.ordinal + 1].labelRes))
-                    state.isEditing -> stringResource(R.string.mix_builder_save_mix)
-                    else -> stringResource(R.string.mix_builder_make_mix)
-                }
-                Surface(
-                    shape = RoundedCornerShape(36.dp),
-                    color = TileWhite,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(36.dp))
-                        .clickable(role = Role.Button, onClick = if (last) onMake else onNext),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    ) {
-                        if (covers.isNotEmpty()) {
-                            Box(Modifier.width((40 + 22 * (covers.size - 1)).dp).height(40.dp)) {
-                                covers.forEachIndexed { i, cover ->
-                                    AsyncImage(
-                                        model = cover,
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .offset(x = (22 * i).dp)
-                                            .size(40.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .border(2.dp, TileWhite, RoundedCornerShape(10.dp))
-                                            .background(Color(0xFFDDDDE2)),
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.width(14.dp))
-                        } else {
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = OnWhite,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = sub,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = OnWhite.copy(alpha = 0.7f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = OnWhite, modifier = Modifier.padding(horizontal = 8.dp).size(24.dp))
-                    }
-                }
-            }
-        }
-    }
-}
-
-// -- Sub-composables ------------------------------------------------------------------------------------
-
-/** A line that introduces a question's answers, with an optional action at the right. */
-@Composable
-private fun PaneHeader(title: String, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 40.dp)
-            .padding(bottom = 6.dp),
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
-        action()
-    }
-}
-
-/** [items] laid out in rows of [columns] equal cells; the last row is padded so cells keep their width. */
-@Composable
-private fun <T> Grid(columns: Int, items: List<T>, cell: @Composable (T, Modifier) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items.chunked(columns).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { cell(it, Modifier.weight(1f)) }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
+    val resources = LocalResources.current
+    val chips = buildList {
+        form.genreTags.forEach { add(MixStep.Genre to genreLabel(it)) }
+        form.moodKeys.forEach { add(MixStep.Feel to moodLabel(it)) }
+        form.eraStartYear?.let { from -> add(MixStep.When to whenLabel(from, form.eraEndYear, resources)) }
+        if (form.seeds.isNotEmpty() && !form.classic) add(MixStep.Songs to resources.getQuantityString(R.plurals.library_songs_count, form.seeds.size, form.seeds.size))
+    }.filter { it.first != state.step }
+    // Always as tall as one row of chips, so the page does not jump when the first pick is made.
+    Row(Modifier.bleed(16.dp).heightIn(min = 54.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        chips.forEach { (step, label) -> Chip(label, height = 36.dp) { onGo(step) } }
     }
 }
 
 /** The Classic switch of a mix that was made with the first engine. */
 @Composable
 private fun ClassicRow(classic: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp),
-    ) {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.mix_builder_classic_mix), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.onBackground)
-            Text(
-                text = stringResource(R.string.mix_builder_classic_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text(stringResource(R.string.mix_builder_classic_mix), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = Paper)
+            Text(stringResource(R.string.mix_builder_classic_desc), style = MaterialTheme.typography.bodyMedium, color = Soft)
         }
-        Spacer(Modifier.width(12.dp))
         StashSwitch(checked = classic, onCheckedChange = onChange)
     }
 }
 
-private fun genreLabel(tag: String): String = SPELLED[tag] ?: tag.replaceFirstChar { it.uppercase() }
-
-/** Genre names that are not written as a capital and small letters. */
-private val SPELLED = mapOf("idm" to "IDM", "r&b" to "R&B", "k-pop" to "K-pop")
+// -- The button -----------------------------------------------------------------------------------------
 
 /**
- * A tile with a ring and a tick when picked: the shape every question's answers share. It shows [cover] (or a few
- * [covers]) of the listener's own songs when there are some; without any it falls back to [tint]'s gradient, or
- * to the shared atmosphere colour when [tint] is null.
+ * The bottom of the screen: Skip while nothing is picked, then the white button that moves on and says how many of the listener's
+ * songs fit. On the last question it makes the mix, or saves it.
  */
 @Composable
-private fun PictureTile(
-    selected: Boolean,
-    onClick: () -> Unit,
-    tint: TilePalette.Tint?,
-    aspect: Float,
-    modifier: Modifier = Modifier,
-    cover: String? = null,
-    covers: List<String> = emptyList(),
-    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
-) {
-    val shape = RoundedCornerShape(18.dp)
-    val art = covers.ifEmpty { listOfNotNull(cover) }
+private fun BoxScope.Footer(state: MixBuilderUiState, onNext: () -> Unit, onMake: () -> Unit) {
+    val form = state.form
+    val last = state.step == MixStep.Songs
     Box(
-        modifier = modifier
-            .aspectRatio(aspect)
-            .clip(shape)
-            .then(
-                when {
-                    art.isNotEmpty() -> Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
-                    tint != null -> Modifier.background(Brush.verticalGradient(listOf(tint.top, tint.bottom)))
-                    else -> Modifier.atmosphereBackground(MaterialTheme.colorScheme.secondary)
-                },
-            )
-            .border(
-                width = if (selected) 3.dp else 1.dp,
-                color = if (selected) TileWhite else Color.White.copy(alpha = 0.08f),
-                shape = shape,
-            )
-            .semantics { this.selected = selected }
-            .clickable(role = Role.Button, onClick = onClick),
-    ) {
-        if (art.isNotEmpty()) {
-            Row(Modifier.fillMaxSize()) {
-                art.forEach { url ->
-                    AsyncImage(
-                        model = url,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.weight(1f).fillMaxSize(),
-                    )
-                }
-            }
-            // Darkens toward the bottom so the label reads on any cover.
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.15f), Color.Black.copy(alpha = 0.8f)))),
-            )
-        }
-        content()
-        if (selected) TickBadge(Modifier.align(Alignment.TopEnd).padding(8.dp))
-    }
-}
-
-/** The white circle with a tick that marks a pick. */
-@Composable
-private fun TickBadge(modifier: Modifier = Modifier, size: Int = 26) {
-    Box(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, .42f to Ink.copy(alpha = .94f), 1f to Ink))
+            .navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 30.dp, bottom = 14.dp),
         contentAlignment = Alignment.Center,
-        modifier = modifier
-            .size(size.dp)
-            .clip(CircleShape)
-            .background(TileWhite),
     ) {
-        Icon(Icons.Filled.Check, null, tint = OnWhite, modifier = Modifier.size((size - 8).dp))
-    }
-}
-
-/** A genre the library has songs of, drawn from their covers (a flat tile when it has none). */
-@Composable
-private fun GenreTileCard(
-    tile: GenreTile,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(18.dp)
-    Box(
-        modifier = modifier
-            .aspectRatio(1f)
-            .clip(shape)
-            // A genre with no cover of yours takes the playing album's colour, as other art-less tiles do.
-            .atmosphereBackground(MaterialTheme.colorScheme.secondary)
-            .border(
-                width = if (selected) 3.dp else 1.dp,
-                color = if (selected) TileWhite else Color.White.copy(alpha = 0.08f),
-                shape = shape,
-            )
-            .semantics { this.selected = selected }
-            .clickable(role = Role.Button, onClick = onClick),
-    ) {
-        Row(Modifier.fillMaxSize()) {
-            tile.covers.take(2).forEach { cover ->
-                AsyncImage(
-                    model = cover,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize(),
-                )
-            }
-        }
-        // Darkens toward the bottom so the name reads on any cover.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.15f), Color.Black.copy(alpha = 0.85f)))),
-        )
-        if (selected) TickBadge(Modifier.align(Alignment.TopEnd).padding(8.dp))
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(12.dp),
-        ) {
-            Text(
-                text = genreLabel(tile.tag),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = if (tile.songs == 0) stringResource(R.string.mix_builder_tile_none)
-                else pluralStringResource(R.plurals.mix_builder_tile_yours, tile.songs, tile.songs),
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.75f),
-                maxLines = 1,
+        when {
+            !state.canSave && last -> Cta(stringResource(R.string.mix_builder_pick_anything), enabled = false) {}
+            !state.canSave -> Cta(stringResource(R.string.mix_builder_skip), onClick = onNext)
+            else -> Cta(
+                label = if (!last) stringResource(R.string.mix_builder_next_step, stringResource(MixStep.entries[state.step.ordinal + 1].labelRes))
+                else stringResource(if (state.isEditing) R.string.mix_builder_save_mix else R.string.mix_builder_make_mix),
+                sub = fitWords(state, LocalResources.current), onClick = if (last) onMake else onNext,
             )
         }
     }
 }
 
-/**
- * One of the listener's songs, offered as a "sounds like" pick. Not [enabled] (five already picked): dimmed, as the
- * radio sheet dims a pick it can't take.
- */
-@Composable
-private fun SeedSongCard(
-    song: SeedSong,
-    selected: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(12.dp)
-    // Not clipped: the round corner would cut the first letter of the artist's line.
-    Column(
-        modifier = modifier
-            .toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onClick() })
-            .graphicsLayer { alpha = if (enabled) 1f else 0.4f },
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .border(
-                    width = if (selected) 3.dp else 1.dp,
-                    color = if (selected) TileWhite else Color.White.copy(alpha = 0.08f),
-                    shape = shape,
-                ),
-        ) {
-            AsyncImage(
-                model = song.cover,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (selected) TickBadge(Modifier.align(Alignment.TopEnd).padding(6.dp), size = 28)
-        }
-        Text(
-            text = song.title,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        Text(
-            text = song.artist,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/** A row of choices where one is picked. */
-@Composable
-private fun Segments(
-    labels: List<String>,
-    selected: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(26.dp))
-            .padding(4.dp),
-    ) {
-        labels.forEachIndexed { i, label ->
-            val on = i == selected
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(46.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(if (on) TileWhite else Color.Transparent)
-                    .semantics { this.selected = on }
-                    .clickable(role = Role.Tab) { onSelect(i) },
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (on) OnWhite else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+/** How many of the listener's songs the mix can take, in words. */
+internal fun fitWords(state: MixBuilderUiState, resources: Resources): String {
+    val fit = state.fit
+    return when {
+        state.form.classic -> resources.getString(R.string.mix_builder_fit_classic)
+        fit == null -> resources.getString(R.string.mix_builder_fit_counting)
+        fit.count == 0 && state.noLibrary -> resources.getString(R.string.mix_builder_fit_no_library)
+        fit.count == 0 -> resources.getString(R.string.mix_builder_fit_none)
+        else -> {
+            val words = when (fit.mode) {
+                FitMode.Both -> R.plurals.mix_builder_fit_both
+                FitMode.Turns -> R.plurals.mix_builder_fit_turns
+                FitMode.Plain -> R.plurals.mix_builder_fit_plain
             }
+            resources.getQuantityString(words, fit.count, fit.count)
         }
     }
 }
 
-/**
- * The way into Stash Bot ("Made for you": a playlist made from the listener's own listening) from a new mix. On
- * the first question a glass pill with the bot's face and "Ask Stash Bot"; from the second on, the face alone.
- * Looks 40 dp tall with a 48 dp touch area. Everything about the entry lives here, so it can be swapped in one place.
- */
-@Composable
-private fun AskStashBot(wide: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    val label = stringResource(R.string.mix_builder_ask_stash_bot)
-    // The 48 dp touch area wraps the 40 dp look.
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .then(if (wide) Modifier else Modifier.width(48.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label },
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .height(40.dp)
-                .clip(shape)
-                .background(Color.White.copy(alpha = 0.14f))
-                .padding(start = 5.dp, end = if (wide) 16.dp else 5.dp),
-        ) {
-            StashBotFace(mood = BotMood.Idle, size = 30.dp)
-            if (wide) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                    color = Color.White,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
+/** "Yours or new": label and the share of the mix that is new songs. */
+internal val SHARES: List<Pair<Int, Float>> =
+    listOf(R.string.mix_builder_share_mostly_yours to 0.25f, R.string.mix_builder_share_half_and_half to 0.5f, R.string.mix_builder_share_mostly_new to 0.85f)
 
-@Composable
-private fun fieldColors() = TextFieldDefaults.colors(
-    focusedContainerColor = Color.Transparent,
-    unfocusedContainerColor = Color.Transparent,
-    disabledContainerColor = Color.Transparent,
-    focusedIndicatorColor = Color.Transparent,
-    unfocusedIndicatorColor = Color.Transparent,
-    cursorColor = MaterialTheme.colorScheme.primary,
-    focusedTextColor = MaterialTheme.colorScheme.onBackground,
-    unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
-)
-
-/**
- * Glass selection chip used for the full genre list.
- *
- * Selected chips fill with a soft wash of the theme's primary, a brighter border and primary content; unselected
- * chips are transparent with a faint hairline border and tertiary-text content.
- */
-@Composable
-private fun MixChip(
-    label: String,
-    icon: ImageVector? = null,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val primary = MaterialTheme.colorScheme.primary
-    val contentColor = if (selected) primary else StashTheme.extendedColors.textTertiary
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = if (selected) primary.copy(alpha = 0.14f) else Color.Transparent,
-        border = BorderStroke(
-            1.dp,
-            if (selected) primary.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.10f),
-        ),
-        modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .semantics { this.selected = selected }
-            .clickable(role = Role.Button, onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (icon != null) {
-                Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(15.dp), tint = contentColor)
-            }
-            Text(text = label, style = MaterialTheme.typography.labelMedium, color = contentColor)
-        }
-    }
-}
+/** The form a new mix starts from: the record is half colored, half still to be found. */
+internal val NEW_MIX = MixRecipeForm(discoveryRatio = 0.5f)

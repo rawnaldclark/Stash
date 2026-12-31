@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
@@ -61,6 +62,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,7 +98,7 @@ import androidx.compose.ui.unit.toSize
 
 /*
  * The glass mini player, a port of the web player's phone mini player (stash-web
- * player/src/lib/ui/MiniPlayer.svelte, shell.css `.mini*`): a 60dp frosted card floating 8dp above
+ * player/src/lib/ui/MiniPlayer.svelte, shell.css `.mini*`): a 60dp frosted card (taller with large text) floating 8dp above
  * the tab bar with 8dp side margins and a 12dp radius; cover 44 (r6) | title / artist | queue 36 |
  * play 40 (filled with the album's accent, its onAccent ink on top) | next 36, 10dp apart; a 2dp
  * progress line in the accent along the top edge. The colours come from the app-wide album colour
@@ -105,6 +108,22 @@ import androidx.compose.ui.unit.toSize
 
 /** shell.css `.mini`: height 60, radius 12, 8 px from the tab bar and the sides. */
 private val MiniHeight = 60.dp
+
+/** The title (600 14/18) and the line under it (400 12/16). */
+private val TitleSize = 14.sp
+private val TitleLine = 18.sp
+private val UnderSize = 12.sp
+private val UnderLine = 16.sp
+
+/**
+ * The card's height: 60dp, and with large text as much more as its two lines need between the 8dp above and below (at the
+ * largest size the artist's name was cut in half). A line grows with its letters, which a phone set to large text may
+ * make grow less than twice, so it is counted from their size.
+ */
+internal fun miniPlayerHeight(density: Density): Dp = with(density) {
+    val lines = TitleSize.toDp() * (TitleLine.value / TitleSize.value) + UnderSize.toDp() * (UnderLine.value / UnderSize.value)
+    maxOf(MiniHeight, lines + 16.dp)
+}
 private val MiniShape = RoundedCornerShape(12.dp)
 val MiniPlayerMargin = 8.dp
 
@@ -146,8 +165,41 @@ fun MiniPlayer(
     listen: ListenTogetherViewModel = hiltViewModel(),
     cast: com.stash.feature.nowplaying.cast.CastViewModel = hiltViewModel(),
     session: com.stash.feature.nowplaying.session.SessionRoomViewModel = hiltViewModel(),
+    onOpenRadio: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    uiState.broadcast?.let { live ->
+        Row(
+            modifier.fillMaxWidth().padding(start = MiniPlayerMargin, end = MiniPlayerMargin, bottom = MiniPlayerMargin)
+                .height(MiniHeight).clip(MiniShape).chromeGlass(MiniShape)
+                .clickable(role = Role.Button, onClick = onOpenRadio).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(com.stash.core.ui.icons.RadioSignal.Icon, null, tint = LocalAlbumChrome.current.selectedTab)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(live.nowPlaying ?: live.station, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    when {
+                        live.failed -> stringResource(R.string.live_radio_failed_short)
+                        uiState.isBuffering -> stringResource(R.string.live_radio_connecting)
+                        live.nowPlaying != null -> live.station
+                        else -> stringResource(R.string.live_radio_title)
+                    },
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!live.failed) MiniIconButton(onClick = viewModel::onPlayPauseClick) {
+                Icon(
+                    if (uiState.playWhenReady) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    stringResource(if (uiState.playWhenReady) R.string.live_radio_pause else R.string.live_radio_resume),
+                )
+            }
+            MiniIconButton(onClick = viewModel::stopBroadcast) {
+                Icon(Icons.Default.Close, stringResource(R.string.live_radio_stop))
+            }
+        }
+        return
+    }
     // Where the music plays (Remote v2 §3): a speaker or a browser shows as a line under the title; a tap opens Play on.
     val playOn by cast.playOn.collectAsStateWithLifecycle()
     var showPlayOn by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
@@ -218,7 +270,7 @@ fun MiniPlayer(
                         )
                     }
                 }
-                .height(MiniHeight),
+                .height(miniPlayerHeight(LocalDensity.current)),
         ) {
             // The 2dp progress line along the top edge (clipped to the card's corners by the glass),
             // drawn in the draw phase so the album colour's crossfade only redraws it.
@@ -338,7 +390,7 @@ fun MiniPlayer(
                                         ) { append(" · $artist") }
                                     }
                                 },
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 18.sp),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = TitleSize, lineHeight = TitleLine),
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -375,7 +427,7 @@ fun MiniPlayer(
                                         } else {
                                             androidx.compose.ui.res.stringResource(R.string.mini_session_live, name)
                                         },
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = UnderSize, lineHeight = UnderLine),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -396,7 +448,7 @@ fun MiniPlayer(
                                     Spacer(Modifier.size(4.dp))
                                     Text(
                                         text = playOn.playingOn?.takeIf { playOn.browser?.link == com.stash.core.media.cast.WebCastRemote.Link.READY || playOn.browser == null } ?: playOnLine,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = UnderSize, lineHeight = UnderLine),
                                         color = chrome.accent,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -405,7 +457,7 @@ fun MiniPlayer(
                             } else {
                                 Text(
                                     text = artist ?: "",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = UnderSize, lineHeight = UnderLine),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -523,7 +575,7 @@ fun MiniPlayer(
     }
 }
 
-/** The cover, 8dp in from the card's top-left (PlayerSheetState.miniArtRect assumes both). */
+/** The cover, 8dp in from the card's left and centred in its height (PlayerSheetState.miniArtRect assumes both). */
 private val MiniArtSize = 44.dp
 
 /** The minimum touch target for every mini player control (Material's 48dp). */

@@ -169,8 +169,8 @@ class DownloadManagerEmbedStampTest {
     }
 
     @Test
-    fun `Normal quality asks JioSaavn for 96 kbps and keeps a 96 kbps file`() = runTest {
-        arrangeJioSaavnVariant(QualityTier.NORMAL, measuredKbps = 97)
+    fun `Low quality asks JioSaavn for 96 kbps and keeps a 96 kbps file`() = runTest {
+        arrangeJioSaavnVariant(QualityTier.LOW, measuredKbps = 97)
 
         val result = newSubject().tryJioSaavnDownload(stubTrack().copy(durationMs = 200_000L))
 
@@ -190,7 +190,7 @@ class DownloadManagerEmbedStampTest {
 
     @Test
     fun `a 30 second preview is rejected even at the 96 kbps asked for`() = runTest {
-        arrangeJioSaavnVariant(QualityTier.NORMAL, measuredKbps = 97, durationMs = 30_000L)
+        arrangeJioSaavnVariant(QualityTier.LOW, measuredKbps = 97, durationMs = 30_000L)
 
         val result = newSubject().tryJioSaavnDownload(stubTrack().copy(durationMs = 200_000L))
 

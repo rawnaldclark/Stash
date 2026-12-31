@@ -494,4 +494,14 @@ class PlayerRepositoryListenTogetherTest {
         verify(exactly = 1) { controller.addMediaItem(match<MediaItem> { !PlayNext.isTagged(it) }) }
         verify(exactly = 1) { controller.play() }
     }
+
+    @Test fun `in a session a pick from Up next is passed on, and starts nothing by itself`() = runTest {
+        val repo = build()
+        sessionPlayer()
+        repo.updateState(controller)
+        together.setActive(true)
+        repo.skipToQueueIndex(0)
+        verify(exactly = 1) { controller.seekToDefaultPosition(0) }
+        verify(exactly = 0) { controller.play() }
+    }
 }

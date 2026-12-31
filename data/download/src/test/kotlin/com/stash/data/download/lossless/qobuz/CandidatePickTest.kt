@@ -72,6 +72,49 @@ class CandidatePickTest {
         assertThat(pick(q210.copy(explicit = true), clean to 1.0f, unmarked to 1.0f)).isEqualTo("clean")
     }
 
+    // ── the guests ──
+
+    private data class Listed(val title: String, val artist: String, val sec: Int, val explicit: Boolean? = false)
+
+    private fun pickOf(query: TrackQuery, vararg listed: Listed): String? = QobuzCandidateMatcher.pickBest(
+        query,
+        listed.map { it to QobuzCandidateMatcher.confidence(query, it.title, it.artist, null, it.sec, candStreamable = true) },
+        explicit = { it.explicit },
+        credits = { it.title to it.artist },
+    ) { it.sec }?.first?.let { "${it.title}, ${it.artist}" }
+
+    /** Pixel 5, Dec 30: "bad guy" played as the one with Justin Bieber, as long as the original to the second. */
+    @Test fun `a song isn't taken for the one with a guest, nor the other way round`() {
+        val solo = Listed("bad guy", "Billie Eilish", 194)
+        val duet = Listed("bad guy (with Justin Bieber)", "Billie Eilish, Justin Bieber", 195)
+        val asked = TrackQuery(artist = "Billie Eilish", title = "bad guy", durationMs = 195_000)
+        assertThat(pickOf(asked, duet, solo)).isEqualTo("bad guy, Billie Eilish")
+        assertThat(pickOf(asked, solo, duet)).isEqualTo("bad guy, Billie Eilish")
+
+        for (wanted in listOf(asked.copy(title = "bad guy (with Justin Bieber)"), asked.copy(artist = "Billie Eilish, Justin Bieber", title = "bad guy (with Justin Bieber)"))) {
+            assertThat(pickOf(wanted.copy(durationMs = 194_000), solo, duet)).isEqualTo("bad guy (with Justin Bieber), Billie Eilish, Justin Bieber")
+        }
+    }
+
+    @Test fun `a guest the artists name is the song's own, however the title is written`() {
+        val funk = TrackQuery(artist = "Mark Ronson, Bruno Mars", title = "Uptown Funk", durationMs = 270_000)
+        val near = Listed("Uptown Funk (feat. Bruno Mars)", "Mark Ronson", 270)
+        val far = Listed("Uptown Funk", "Mark Ronson, Bruno Mars", 273)
+        assertThat(pickOf(funk, far, near)).isEqualTo("Uptown Funk (feat. Bruno Mars), Mark Ronson")
+        val written = TrackQuery(artist = "Mark Ronson", title = "Uptown Funk ft. Bruno Mars", durationMs = 273_000)
+        assertThat(pickOf(written, near, far)).isEqualTo("Uptown Funk, Mark Ronson, Bruno Mars")
+    }
+
+    @Test fun `the only recording listed is taken with its guest or without`() {
+        val funk = TrackQuery(artist = "Mark Ronson", title = "Uptown Funk", durationMs = 270_000)
+        assertThat(pickOf(funk, Listed("Uptown Funk (feat. Bruno Mars)", "Mark Ronson, Bruno Mars", 270))).isNotNull()
+    }
+
+    @Test fun `the explicit original still wins over a clean one without its guest`() {
+        val song = TrackQuery(artist = "A", title = "Song", durationMs = 210_000)
+        assertThat(pickOf(song, Listed("Song", "A", 210), Listed("Song (feat. B)", "A", 211, explicit = true))).isEqualTo("Song (feat. B), A")
+    }
+
     @Test fun `a single candidate is picked whatever its explicitness`() {
         for (wanted in listOf(true, false, null)) {
             for (cand in listOf(clean, dirty, unmarked)) {

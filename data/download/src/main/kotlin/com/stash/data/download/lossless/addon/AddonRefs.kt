@@ -452,7 +452,7 @@ class AddonRefs @Inject constructor(
     }
 
     private fun pickBest(query: TrackQuery, rows: List<Pair<Track, Float>>): Pair<Track, Float>? =
-        QobuzCandidateMatcher.pickBest(query, rows, explicit = { it.explicit }) { t -> t.durationMs?.let { ((it + 500) / 1000).toInt() } ?: 0 }
+        QobuzCandidateMatcher.pickBest(query, rows, explicit = { it.explicit }, credits = { it.title to it.artist }) { t -> t.durationMs?.let { ((it + 500) / 1000).toInt() } ?: 0 }
 
     /** What [lookUp] came to. */
     private sealed interface LookedUp {

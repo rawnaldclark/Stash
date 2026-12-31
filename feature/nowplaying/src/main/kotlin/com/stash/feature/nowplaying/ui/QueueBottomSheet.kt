@@ -37,6 +37,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import com.stash.core.ui.components.StashMenuSheet
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -624,10 +625,8 @@ fun QueueBottomSheet(
     // View Album / View Artist close the queue too: the page opens behind it (the player, if open, steps aside).
     val musicPages = com.stash.core.ui.components.LocalMusicPages.current
     menuTrack?.let { t ->
-        val menuSheetState = rememberModalBottomSheetState()
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = { menuTrack = null },
-            sheetState = menuSheetState,
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {

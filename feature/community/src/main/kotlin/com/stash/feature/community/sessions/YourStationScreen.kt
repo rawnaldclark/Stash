@@ -65,6 +65,7 @@ import com.stash.core.model.community.Station
 import com.stash.core.model.share.ShareLinks
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.MinTouch
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.bottomChromePadding
 import com.stash.core.ui.components.personColor
 import com.stash.core.ui.theme.StashTheme
@@ -174,7 +175,7 @@ fun YourStationScreen(
         null -> Unit
     }
     if (state.confirmingDelete) {
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = viewModel::cancelDelete,
             title = { Text(stringResource(R.string.station_delete_title)) },
             text = { Text(stringResource(if (onAir) R.string.station_delete_body_live else R.string.station_delete_body)) },

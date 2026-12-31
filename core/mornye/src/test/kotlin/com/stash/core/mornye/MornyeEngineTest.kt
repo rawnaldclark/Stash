@@ -269,6 +269,10 @@ class MornyeEngineTest {
             backend.replies["install"] = { reply }
             assertThat(trouble { engine.install("official", "x") }).isInstanceOf(MornyeTrouble.Failed::class.java)
         }
+        backend.replies["access"] = { """{"access":{"kind":"verification","verified":false,"ran_out":true,"missing":[],"ready":false}}""" }
+        assertThat(runBlocking { engine.access("jio") }.ranOut).isTrue()
+        backend.replies["access"] = { """{"access":{"kind":"verification","verified":false,"missing":[],"ready":false}}""" }
+        assertThat(runBlocking { engine.access("jio") }.ranOut).isFalse()
         backend.replies["access"] = { """{"access":"nope"}""" }
         assertThat(trouble { engine.access("jio") }).isInstanceOf(MornyeTrouble.Failed::class.java)
         backend.replies["addRepository"] = { """{"repository":[]}""" }

@@ -191,6 +191,11 @@ jobs:
         working-directory: infra/lossless-config
         run: node --no-warnings --test test/*.test.js
 
+      # The Discogs server (the two lookups it signs, the signature, the limit). Local imports only.
+      - name: Run the Discogs server's tests
+        working-directory: infra/discogs-proxy
+        run: node --no-warnings --test test/*.test.js
+
       # The Last.fm proxy (param allowlist, canonical cache key, per-network miss limit). Local imports only.
       - name: Run the Last.fm proxy's tests
         working-directory: infra/lastfm-proxy

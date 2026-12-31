@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -185,6 +186,26 @@ class HomeViewModelTest {
         assertThat(after.heroCards(minimized = false).map { it.key }).containsExactly("9", "discover", "8").inOrder()
         // Minimized for now, Daily Discover leaves the others' order as it is
         assertThat(after.heroCards(minimized = true).map { it.key }).containsExactly("9", "8").inOrder()
+    }
+
+    @Test
+    fun `a mix of the listener's own shows its record, bent by its feels, unless they chose a picture or it has no song`() = runTest {
+        fun own(id: Long, playlistId: Long, feels: String) = builtinRecipe(id = id, playlistId = playlistId).copy(name = "Mix $id", isBuiltin = false, moodKeysCsv = feels)
+        val covers = listOf("http://c/1.jpg", "http://c/2.jpg")
+        val chosen = "file:///data/files/playlist_covers/9.jpg"
+        val vm = buildVm(
+            playlists = listOf(
+                dailyDiscover(id = 8L, trackCount = 20).copy(artUrl = covers.first(), artTileUrls = covers),
+                dailyDiscover(id = 9L, trackCount = 20).copy(artUrl = chosen, artTileUrls = listOf(chosen)),
+                dailyDiscover(id = 10L, trackCount = 1).copy(artUrl = null, artTileUrls = emptyList()),
+            ),
+            recipes = flowOf(listOf(own(2L, 8L, "chill,sleep"), own(3L, 9L, "party"), own(4L, 10L, "focus"))),
+        )
+        val mixes = vm.uiState.first { !it.isLoading }.yourMixes.associateBy { it.id }
+        assertThat(mixes.getValue(8L).feels).containsExactly("chill", "sleep").inOrder()
+        assertThat(mixes.getValue(8L).covers).isEqualTo(covers)
+        assertThat(mixes.getValue(9L).feels).isNull()
+        assertThat(mixes[10L]?.feels).isNull()
     }
 
     @Test
@@ -512,6 +533,7 @@ class HomeViewModelTest {
             onBlocking { newReleases(anyOrNull()) } doReturn discoveryAlbums
             onBlocking { topAlbums(anyOrNull()) } doReturn emptyList()
             onBlocking { communityPlaylists(anyOrNull()) } doReturn emptyList()
+            on { reconnects } doReturn MutableStateFlow(0)
         }
         // Feeds the homePlaylistFlow combine — must emit or uiState never does.
         val discoveryQueueDao = mock<com.stash.core.data.db.dao.DiscoveryQueueDao> {
@@ -614,6 +636,7 @@ class HomeViewModelTest {
             onBlocking { newReleases(anyOrNull()) } doReturn emptyList()
             onBlocking { topAlbums(anyOrNull()) } doReturn emptyList()
             onBlocking { communityPlaylists(anyOrNull()) } doReturn emptyList()
+            on { reconnects } doReturn MutableStateFlow(0)
         }
         val vm = buildVm(homeDiscovery = repo)
         vm.uiState.first { !it.isLoading }
@@ -623,5 +646,25 @@ class HomeViewModelTest {
 
         assertThat(vm.uiState.value.selectedGenre).isEqualTo("Pop/Rock")
         verifyBlocking(repo) { newReleases(eq(112)) }   // Pop/Rock genre_id
+    }
+
+    @Test
+    fun `back online, the rows that couldn't load are asked for again`() = runTest {
+        val online = MutableStateFlow(0)
+        val repo = mock<HomeDiscoveryRepository> {
+            onBlocking { newReleases(anyOrNull()) } doReturn emptyList<AlbumSummary>() doReturn listOf(albumSummary("a1"))
+            onBlocking { topAlbums(anyOrNull()) } doReturn emptyList()
+            onBlocking { communityPlaylists(anyOrNull()) } doReturn emptyList()
+            on { reconnects } doReturn online
+        }
+        val vm = buildVm(homeDiscovery = repo)
+        backgroundScope.launch { vm.uiState.collect {} }
+        runCurrent()
+        assertThat(vm.uiState.value.newReleases).isEmpty()
+
+        online.value = 1
+        runCurrent()
+
+        assertThat(vm.uiState.value.newReleases.single().id).isEqualTo("a1")
     }
 }

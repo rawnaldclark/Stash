@@ -80,10 +80,21 @@ class SyncNotificationManager @Inject constructor(
         /** "Downloads slowed down": YouTube asked us to wait. */
         const val NOTIFICATION_ID_RATE_LIMITED = 9011
 
+        /** Stash Bot at work ([com.stash.core.data.madeforyou.BotRunWorker]; before Android 12 only), and its playlist when it is done. 9013 is automatic backups'. */
+        const val NOTIFICATION_ID_BOT_MAKING = 9014
+        const val NOTIFICATION_ID_BOT_DONE = 9015
+
+        /** Channel ID for a playlist Stash Bot finished while the listener was elsewhere. */
+        const val CHANNEL_STASH_BOT = "stash_bot"
+
+        /** On the launch intent: the playlist to open with Stash Bot (0: Stash Bot itself). */
+        const val EXTRA_OPEN_BOT_PLAYLIST = "com.stash.open_bot_playlist"
+
         /** Launch-intent extra: open the Downloads screen (a download notification was tapped). */
         const val EXTRA_OPEN_DOWNLOADS = "com.stash.open_downloads"
 
         private const val REQUEST_OPEN_DOWNLOADS = 9101
+        private const val REQUEST_OPEN_BOT = 9104
         private const val REQUEST_PAUSE = 9102
         private const val REQUEST_RESUME = 9103
 
@@ -225,6 +236,30 @@ class SyncNotificationManager @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
+
+    /**
+     * Stash Bot finished while its screen was not in front: [title] and [text], and a tap opens [playlistId] there (0: its own screen,
+     * where it says what went wrong). Its channel is made here, so only someone who has had one sees it in the settings.
+     */
+    fun showStashBot(title: String, text: String, playlistId: Long) {
+        notificationManager.createNotificationChannel(
+            NotificationChannel(CHANNEL_STASH_BOT, "Stash Bot", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "When a playlist you asked for is ready"
+            },
+        )
+        val open = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            ?.putExtra(EXTRA_OPEN_BOT_PLAYLIST, playlistId)
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            ?.let { PendingIntent.getActivity(context, REQUEST_OPEN_BOT, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) }
+        notificationManager.notify(
+            NOTIFICATION_ID_BOT_DONE,
+            NotificationCompat.Builder(context, CHANNEL_STASH_BOT).setContentTitle(title).setContentText(text)
+                .setSmallIcon(R.drawable.ic_stat_stash).setAutoCancel(true).setContentIntent(open).build(),
+        )
+    }
+
+    /** The playlist it was about is on screen now. */
+    fun cancelStashBot() = notificationManager.cancel(NOTIFICATION_ID_BOT_DONE)
 
     /** The download notifications' Pause: [DownloadControlReceiver] pauses the queue. */
     fun pauseDownloadsIntent(): PendingIntent = controlIntent(DownloadControlReceiver.ACTION_PAUSE, REQUEST_PAUSE)

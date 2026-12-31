@@ -9,15 +9,32 @@ import org.junit.Test
  * phone where its content is a little shorter than the screen (#1034).
  */
 class SheetsAreStashSheetsTest {
+    private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").exists() }
+
+    private fun screens(): Sequence<File> = root.walkTopDown()
+        .onEnter { it.name != "build" && it.name != ".gradle" && it.name != ".worktrees" && it.name != "node_modules" }
+        .filter { it.extension == "kt" && it.path.replace('\\', '/').contains("/src/main/") && it.name != "SheetBars.kt" }
+
     @Test fun `no screen uses Material's ModalBottomSheet directly`() {
-        val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").exists() }
         val direct = Regex("""(?<![A-Za-z])ModalBottomSheet\(""")
-        val offenders = root.walkTopDown()
-            .onEnter { it.name != "build" && it.name != ".gradle" && it.name != ".worktrees" && it.name != "node_modules" }
-            .filter { it.extension == "kt" && it.path.replace('\\', '/').contains("/src/main/") && it.name != "SheetBars.kt" }
+        val offenders = screens()
             .filter { file -> file.useLines { lines -> lines.any { !it.trimStart().startsWith("//") && !it.trimStart().startsWith("*") && direct.containsMatchIn(it) } } }
             .map { it.relativeTo(root).path }
             .toList()
         assertThat(offenders).isEmpty()
+    }
+
+    /** A song's menu in any other sheet can open with its last rows under the navigation buttons ([StashMenuSheet]). */
+    @Test fun `every song menu is in the sheet that shows all its rows`() {
+        val menu = Regex("""(?<!fun )TrackOptionsSheet\(""")
+        val sheet = Regex("""Stash[A-Za-z]*Sheet(?=\()""")
+        val menus = screens().flatMap { file ->
+            val text = file.readLines().filterNot { it.trimStart().startsWith("//") || it.trimStart().startsWith("*") }.joinToString("\n")
+            menu.findAll(text).map { found ->
+                file.relativeTo(root).path to sheet.findAll(text.substring(0, found.range.first)).lastOrNull()?.value
+            }
+        }.toList()
+        assertThat(menus.size).isAtLeast(10)
+        assertThat(menus.filter { it.second != "StashMenuSheet" }).isEmpty()
     }
 }

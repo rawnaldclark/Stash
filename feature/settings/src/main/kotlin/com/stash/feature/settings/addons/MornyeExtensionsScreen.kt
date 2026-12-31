@@ -53,6 +53,7 @@ import com.stash.core.mornye.MornyeAccess
 import com.stash.core.mornye.MornyeCatalogueEntry
 import com.stash.core.mornye.MornyeExtension
 import com.stash.core.mornye.MornyeRepository
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.StashSwitch
 import com.stash.feature.settings.R
 import com.stash.feature.settings.components.SettingsGroupCard
@@ -77,6 +78,8 @@ fun MornyeExtensionsScreen(
     /** The extension to open at the start (from its row or its page); null for the list alone. */
     openKey: String?,
     modifier: Modifier = Modifier,
+    /** Opened to verify [openKey] (the notice that it ran out): its page opens at once, if it still needs it. */
+    verifyAtOnce: Boolean = false,
     /** True while a verification page is open: the app hides its bottom chrome over it. */
     onFullScreen: (Boolean) -> Unit = {},
     viewModel: MornyeExtensionsViewModel = hiltViewModel(),
@@ -102,9 +105,11 @@ fun MornyeExtensionsScreen(
     // composition while a verification page is open: the panel must not open again (or shut) when it comes back.
     var opened by rememberSaveable { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(ui.loaded, openKey) {
-        if (!opened && ui.loaded && openKey != null && ui.installed.any { it.key == openKey }) {
+        val extension = ui.installed.firstOrNull { it.key == openKey }
+        if (!opened && ui.loaded && openKey != null && extension != null) {
             opened = true
             viewModel.openPanel(openKey)
+            if (verifyAtOnce && !extension.access.ready) viewModel.verifyNow(openKey)
         }
     }
     // The page of a verification, in its own screen (https only, in its own cookie store): the same one the Add-ons list opens.
@@ -321,7 +326,7 @@ internal fun MornyeExtensionsContent(
 
     val toRemove = removing?.let { key -> ui.installed.firstOrNull { it.key == key } }
     if (toRemove != null) {
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { removing = null },
             title = { Text(stringResource(R.string.settings_mornye_remove_title, extensionName(toRemove))) },
             text = { Text(stringResource(R.string.settings_mornye_remove_body)) },

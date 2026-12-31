@@ -26,6 +26,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,7 +84,7 @@ internal class SessionSong(
 internal fun EndSessionDialog(room: ListenTogetherState.InRoom, onEndNow: () -> Unit, onLastSong: (Boolean) -> Unit, onDismiss: () -> Unit) {
     val listeners = room.session?.listeners ?: (room.members.size - 1)
     val last = room.session?.lastSong == true
-    AlertDialog(
+    StashAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.room_end_title)) },
         text = {

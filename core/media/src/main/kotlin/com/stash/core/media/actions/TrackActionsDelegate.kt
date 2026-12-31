@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.PlaybackException
 import com.stash.core.common.TrackCanonical
+import com.stash.core.data.db.SQLITE_BIND_LIMIT
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.dao.findByYoutubeIdOrAlias
 import com.stash.core.data.library.SameSongRule
@@ -20,14 +21,22 @@ import com.stash.data.download.search.SearchDownloadStatus
 import dagger.hilt.android.scopes.ViewModelScoped
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -75,8 +84,16 @@ class TrackActionsDelegate @Inject constructor(
 
     private val _downloadedIds = MutableStateFlow<Set<String>>(emptySet())
     /** VideoIds already in the local library — used by the UI to show the
-     *  green checkmark in place of the download button. */
+     *  green checkmark in place of the download button. Follows the library
+     *  while a screen shows it ([followDownloads]): a download removed
+     *  anywhere in the app takes its checkmark with it. */
     val downloadedIds: StateFlow<Set<String>> = _downloadedIds.asStateFlow()
+
+    /**
+     * The videos [downloadedIds] answers for, each with the library song that has its audio when that one holds
+     * another video of the song ([SearchDownloadStatus.AlreadyInLibrary]), else null: the song is found by the video.
+     */
+    private val shownVideos = MutableStateFlow<Map<String, Long?>>(emptyMap())
 
     private val _previewLoadingId = MutableStateFlow<String?>(null)
     /** VideoId whose preview URL is currently being resolved (extractor in
@@ -132,6 +149,33 @@ class TrackActionsDelegate @Inject constructor(
                 onPreviewError(event.videoId, event.attemptId, event.error)
             }
         }
+        scope.launch { followDownloads() }
+    }
+
+    /** Keeps [downloadedIds] to what the library holds of [shownVideos] now, while a screen reads it. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun followDownloads() {
+        _downloadedIds.subscriptionCount.map { it > 0 }.distinctUntilChanged()
+            .flatMapLatest { read -> if (read) shownVideos.flatMapLatest { downloadedAmong(it) } else emptyFlow() }
+            .collect { downloaded ->
+                _downloadedIds.value = downloaded
+                // One that waited for a source and came in later no longer waits.
+                _waitingForLosslessIds.update { it - downloaded }
+            }
+    }
+
+    /** The downloaded songs among [videos] ([shownVideos]), again whenever that changes. */
+    private fun downloadedAmong(videos: Map<String, Long?>): Flow<Set<String>> {
+        if (videos.isEmpty()) return flowOf(emptySet())
+        val videosOfCopy = videos.entries.mapNotNull { (video, copy) -> copy?.let { it to video } }
+            .groupBy({ it.first }, { it.second })
+        val byVideo = videos.keys.chunked(LOOKUP_CHUNK).map { ids ->
+            trackDao.observeDownloadedYoutubeIds(ids).map { it.toSet() }
+        }
+        val byCopy = videosOfCopy.keys.chunked(LOOKUP_CHUNK).map { ids ->
+            trackDao.observeDownloadedIds(ids).map { held -> held.flatMap { videosOfCopy[it].orEmpty() }.toSet() }
+        }
+        return combine(byVideo + byCopy) { parts -> parts.flatMap { it }.toSet() }.distinctUntilChanged()
     }
 
     private fun scope(): CoroutineScope =
@@ -502,6 +546,7 @@ class TrackActionsDelegate @Inject constructor(
                         is SearchDownloadStatus.Completed -> {
                             _downloadingIds.update { it - key }
                             _downloadedIds.update { it + key }
+                            shownVideos.update { it + (key to null) }
                             _waitingForLosslessIds.update { it - key }
                         }
                         is SearchDownloadStatus.AlreadyInLibrary -> {
@@ -509,6 +554,7 @@ class TrackActionsDelegate @Inject constructor(
                             // downloaded or added. The row shows the downloaded check.
                             _downloadingIds.update { it - key }
                             _downloadedIds.update { it + key }
+                            shownVideos.update { it + (key to status.trackId) }
                             _waitingForLosslessIds.update { it - key }
                             noteAlreadyInLibrary()
                         }
@@ -559,17 +605,15 @@ class TrackActionsDelegate @Inject constructor(
     }
 
     /**
-     * Cross-reference [videoIds] against the local DB and update
-     * [downloadedIds] so already-downloaded tracks show the green checkmark on
-     * screen. Callers supply the list of ids visible on screen (not all ids
+     * Has [downloadedIds] answer for [videoIds] too, so already-downloaded
+     * tracks show the green checkmark on screen, from now on and as the library
+     * changes. Callers supply the list of ids visible on screen (not all ids
      * in the DB) so this stays O(screen-size) not O(library-size).
      */
-    suspend fun refreshDownloadedIds(videoIds: Collection<String>) {
-        if (videoIds.isEmpty()) return
-        val downloaded = videoIds.filter { id ->
-            trackDao.findByYoutubeIdOrAlias(id)?.isDownloaded == true
-        }.toSet()
-        _downloadedIds.update { it + downloaded }
+    fun refreshDownloadedIds(videoIds: Collection<String>) {
+        val shown = videoIds.filter { it.isNotBlank() }
+        // One already shown keeps the copy it is known by.
+        shownVideos.update { known -> shown.associateWith { known[it] }.let { known + it } }
     }
 
     /** Insert [item] right after the current track. */
@@ -610,11 +654,15 @@ class TrackActionsDelegate @Inject constructor(
         }
     }
 
-    /** In a Listen Together session an add becomes a suggestion or a session-queue add, and the session confirms it. */
+    /**
+     * In a Listen Together session an add becomes a suggestion or a session-queue add, and the session confirms it. A live
+     * station refuses one, and the player says why ([PlayerRepository.stationPlays]).
+     */
     val inListenTogether: Boolean get() = listenTogether?.active?.value == true
 
     private fun confirmAdd(added: Boolean, text: String) {
-        if (added && inListenTogether) return
+        val saidElsewhere = if (added) inListenTogether else playerRepository.stationPlays
+        if (saidElsewhere) return
         _userMessages.tryEmit(if (added) text else "Couldn't add to queue")
     }
 
@@ -774,6 +822,9 @@ class TrackActionsDelegate @Inject constructor(
 
     companion object {
         private const val TAG = "TrackActionsDelegate"
+
+        /** Ids to look up in one query, which binds each of them twice ([TrackDao.observeDownloadedYoutubeIds]). */
+        private const val LOOKUP_CHUNK = SQLITE_BIND_LIMIT / 2
 
         /** How long to gather "Already in your library" answers into one message. */
         private const val ALREADY_IN_LIBRARY_WINDOW_MS = 800L

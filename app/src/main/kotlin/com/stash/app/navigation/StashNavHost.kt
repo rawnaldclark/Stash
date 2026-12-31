@@ -56,6 +56,9 @@ import com.stash.feature.library.LibraryScreen
 import com.stash.feature.library.LikedSongsDetailScreen
 import com.stash.feature.library.PlaylistDetailScreen
 import com.stash.feature.library.mixbuilder.MixBuilderScreen
+import com.stash.feature.nowplaying.NowPlayingViewModel
+import com.stash.feature.nowplaying.radio.LiveRadioScreen
+import com.stash.feature.nowplaying.radio.LiveRadioSection
 import com.stash.feature.nowplaying.sheet.LocalPlayerSheet
 import com.stash.feature.nowplaying.sheet.PlayerSheetAnchor
 import com.stash.feature.search.AlbumDiscoveryScreen
@@ -159,6 +162,8 @@ private fun StashNavGraph(
     startDestination: Any,
 ) {
     val playerSheet = LocalPlayerSheet.current
+    // The app's one player state (the mini player's), for the Live radio page.
+    val nowPlaying: NowPlayingViewModel = hiltViewModel()
     // Sessions: the app's one Go live (GoLiveHost, in the scaffold).
     val goLive = com.stash.feature.nowplaying.session.LocalGoLive.current
     // The app's one Community host (as StashNavHost's): here for Home's one-time card about it.
@@ -283,7 +288,14 @@ private fun StashNavGraph(
                         onShowAll = { navController.openRecord(mixes = true) },
                     )
                 },
+                liveRadioSection = {
+                    LiveRadioSection(onOpen = { navController.navigate(LiveRadioRoute) { launchSingleTop = true } })
+                },
             )
+        }
+        composable<LiveRadioRoute> {
+            val player by nowPlaying.uiState.collectAsStateWithLifecycle()
+            LiveRadioScreen(player = player, onBack = { navController.popBackStack() })
         }
         composable<PlaylistBrowseRoute> {
             PlaylistBrowseScreen(
@@ -329,7 +341,13 @@ private fun StashNavGraph(
         }
         composable<MixBuilderRoute> {
             AboveChrome {
-                MixBuilderScreen(onBack = { navController.popBackStack() }, onMadeForYou = { navController.navigate(MadeForYouRoute()) })
+                MixBuilderScreen(
+                    onBack = { navController.popBackStack() },
+                    // The whole line goes along, so nothing has to be typed twice; Stash Bot sends it once Make it is tapped.
+                    onMadeForYou = { ask -> navController.navigate(MadeForYouRoute(ask = ask)) },
+                    onOpenMix = { navController.navigate(PlaylistDetailRoute(it)) },
+                    onShareMix = { navController.navigate(PlaylistDetailRoute(it, openShare = true)) },
+                )
             }
         }
         composable<MadeForYouRoute> {
@@ -541,9 +559,11 @@ private fun StashNavGraph(
             )
         }
         composable<SettingsMornyeRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<SettingsMornyeRoute>()
             com.stash.feature.settings.addons.MornyeExtensionsScreen(
                 onBack = { navController.popBackStack() },
-                openKey = backStackEntry.toRoute<SettingsMornyeRoute>().key,
+                openKey = route.key,
+                verifyAtOnce = route.verify,
                 onFullScreen = onSelectionModeChanged,
             )
         }

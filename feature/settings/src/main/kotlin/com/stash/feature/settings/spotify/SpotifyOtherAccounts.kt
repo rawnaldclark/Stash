@@ -19,6 +19,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -201,7 +202,7 @@ internal fun SpotifyOtherAccountsOverlays(
 
     state.confirmRemoveId?.let { id ->
         val name = accounts.firstOrNull { it.id == id }?.name.orEmpty()
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = viewModel::cancelRemove,
             containerColor = MaterialTheme.colorScheme.surface,
             shape = MaterialTheme.shapes.large,
@@ -479,7 +480,7 @@ internal fun DisconnectAllSpotifyDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    StashAlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.large,

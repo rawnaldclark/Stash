@@ -38,6 +38,29 @@
     <string name="track_options_view_album">View Album</string>
     <string name="track_options_view_artist">View Artist</string>
 
+    <!-- Library's question before songs are deleted: whole sentences, one after the other. First what leaves the library
+         (%1$s: the song, %2$s: its artist), then, for several, how many of their files go, then what stays. -->
+    <string name="delete_song_body">“%1$s” by %2$s will be removed from your library.</string>
+    <string name="delete_song_body_file">“%1$s” by %2$s will be removed from your library and deleted from this device.</string>
+    <plurals name="delete_songs_body">
+        <item quantity="one">%d song will be removed from your library.</item>
+        <item quantity="other">%d songs will be removed from your library.</item>
+    </plurals>
+    <plurals name="delete_songs_body_files">
+        <item quantity="one">%d song will be removed from your library and deleted from this device.</item>
+        <item quantity="other">%d songs will be removed from your library and deleted from this device.</item>
+    </plurals>
+    <plurals name="delete_songs_some_files">
+        <item quantity="one">%d of them is also deleted from this device.</item>
+        <item quantity="other">%d of them are also deleted from this device.</item>
+    </plurals>
+    <!-- Songs from the listener's own folder, with "Also block" ticked: a block leaves those files alone. -->
+    <string name="delete_song_file_stays">Its file stays where it is.</string>
+    <plurals name="delete_songs_files_stay">
+        <item quantity="one">The file you imported stays where it is.</item>
+        <item quantity="other">The %d files you imported stay where they are.</item>
+    </plurals>
+
     <!-- Deleting a playlist Stash Bot made, from its card on Home or its own page. %1$s: the playlist's name. -->
     <string name="made_playlist_delete">Delete playlist</string>
     <string name="made_playlist_delete_title">Delete “%1$s”?</string>

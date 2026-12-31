@@ -7,9 +7,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -64,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.stash.core.data.db.dao.SavedSongsOnPhone
 import com.stash.core.data.sync.SyncPhase
 import com.stash.core.model.PlaylistType
 import com.stash.core.model.SyncMode
@@ -130,6 +133,7 @@ fun SyncScreen(
     val downloads by viewModel.downloadsSummary.collectAsStateWithLifecycle()
     val authState by viewModel.authExpiry.collectAsStateWithLifecycle()
     val streamingMode by viewModel.streamingEnabled.collectAsStateWithLifecycle()
+    val onPhone by viewModel.savedSongsOnPhone.collectAsStateWithLifecycle()
     var showModeSheet by remember { mutableStateOf(false) }
     var showSchedule by remember { mutableStateOf(false) }
 
@@ -247,6 +251,7 @@ fun SyncScreen(
                 else -> item(key = "on_phone") {
                     OnThisPhoneHero(
                         saved = savedRows,
+                        onPhone = onPhone,
                         songsOnPhone = uiState.syncStatus.songCountFor(streamingMode),
                         syncedAgo = rememberSyncedAgo(uiState.lastSyncFinishedAt),
                         onChoose = { firstSource?.let(openToPick) },
@@ -414,6 +419,19 @@ internal data class SyncPlaylistRow(
      * button, so the two never disagree.
      */
     fun saved(streamOnly: Boolean): Boolean = keepOffline || (!streamOnly && syncEnabled)
+}
+
+/** How much of a saved playlist is on the phone. [Unknown] until its songs have been counted, and for an empty one. */
+internal enum class SavedState { Unknown, Partly, All }
+
+/**
+ * Saved says it will be on the phone, not that it is: its songs still have to download. Counted against the songs Stash has
+ * for the playlist, not the account's own count, which can hold a song twice.
+ */
+internal fun SyncPlaylistRow.savedState(songs: SavedSongsOnPhone?): SavedState = when {
+    songs == null || trackCount == 0 -> SavedState.Unknown
+    songs.songs > 0 && songs.onPhone >= songs.songs -> SavedState.All
+    else -> SavedState.Partly
 }
 
 internal fun SyncUiState.playlistRows(): List<SyncPlaylistRow> =
@@ -737,6 +755,7 @@ private fun PlaySomethingNew(name: String, onClick: () -> Unit) {
 @Composable
 private fun OnThisPhoneHero(
     saved: List<SyncPlaylistRow>,
+    onPhone: Map<Long, SavedSongsOnPhone>,
     /** Null until the count has been read: the line then has only "synced 2h ago", or nothing. */
     songsOnPhone: Int?,
     syncedAgo: String,
@@ -775,8 +794,11 @@ private fun OnThisPhoneHero(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val count = pluralStringResource(R.plurals.sync_songs_count, row.trackCount, row.trackCount)
+                        val there = onPhone[row.id]
                         Text(
-                            text = pluralStringResource(R.plurals.sync_songs_count, row.trackCount, row.trackCount),
+                            // The page is "On this phone": only a playlist that isn't all there yet says how far it is.
+                            text = if (row.savedState(there) == SavedState.Partly) stringResource(R.string.sync_manage_on_phone_some, count, there?.onPhone ?: 0) else count,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -919,16 +941,17 @@ private fun AccountCards(
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         cards.chunked(2).forEach { line ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Both as tall as the taller one: large text can take one card's name to a second line.
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 line.forEach { card ->
                     androidx.compose.runtime.key(card.key) {
-                        AccountCardFor(card, Modifier.weight(1f))
+                        AccountCardFor(card, Modifier.weight(1f).fillMaxHeight())
                     }
                 }
                 if (line.size == 1) {
                     if (cards.size == 1) {
                         // One account connected: the other half offers the second.
-                        AddAccountTile(missingSpotify = !uiState.spotifyConnected, onClick = onAddAccount, modifier = Modifier.weight(1f))
+                        AddAccountTile(missingSpotify = !uiState.spotifyConnected, onClick = onAddAccount, modifier = Modifier.weight(1f).fillMaxHeight())
                     } else {
                         Spacer(Modifier.weight(1f))
                     }

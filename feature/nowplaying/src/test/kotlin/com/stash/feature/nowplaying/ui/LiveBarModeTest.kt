@@ -37,4 +37,26 @@ class LiveBarModeTest {
         assertEquals(LiveBarMode.Hidden, liveBarModeFor(LyricsViewState.Instrumental, liveEnabled = true))
         assertEquals(LiveBarMode.Hidden, liveBarModeFor(LyricsViewState.Error(retryable = true), liveEnabled = true))
     }
+
+    @Test fun `the bar keeps its place while the next song's lyrics are looked up`() {
+        val place = LiveBarPlace()
+        assertEquals(LiveBarMode.Static, place.next(LyricsViewState.Plain("one"), liveEnabled = false))
+        assertEquals(LiveBarMode.Waiting, place.next(LyricsViewState.Loading, liveEnabled = false))
+        assertEquals(LiveBarMode.Waiting, place.next(LyricsViewState.Loading, liveEnabled = true))
+        assertEquals(LiveBarMode.Static, place.next(LyricsViewState.Plain("two"), liveEnabled = false))
+        // A song without lyrics gives the place up, and so does a look-up that failed.
+        place.next(LyricsViewState.Loading, liveEnabled = false)
+        assertEquals(LiveBarMode.Hidden, place.next(LyricsViewState.None, liveEnabled = false))
+        place.next(LyricsViewState.Plain("three"), liveEnabled = false)
+        place.next(LyricsViewState.Loading, liveEnabled = false)
+        assertEquals(LiveBarMode.Hidden, place.next(LyricsViewState.Error(retryable = true), liveEnabled = false))
+    }
+
+    @Test fun `no place is kept where there was none`() {
+        val place = LiveBarPlace()
+        assertEquals(LiveBarMode.Hidden, place.next(LyricsViewState.Loading, liveEnabled = false))
+        assertEquals(LiveBarMode.Hidden, place.next(LyricsViewState.None, liveEnabled = false))
+        assertEquals(LiveBarMode.Hidden, place.next(LyricsViewState.Loading, liveEnabled = false))
+        assertEquals(LiveBarMode.Static, place.next(LyricsViewState.Plain("one"), liveEnabled = false))
+    }
 }

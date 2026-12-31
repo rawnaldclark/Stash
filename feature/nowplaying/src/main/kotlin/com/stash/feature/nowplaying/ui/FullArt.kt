@@ -764,8 +764,9 @@ internal fun FullArtLayer(
         )
 
         // Discogs' API terms: "Data provided by Discogs." directly next to its data, linked to its
-        // page there (the exact words are theirs). Quiet, so it sits in the art.
-        val discogs = topPage?.discogsPage
+        // page there (the exact words are theirs). Quiet, so it sits in the art. A page still fading out
+        // under the next one shows its picture too, so its credit stays until it is covered.
+        val discogs = discogsOnScreen(state.shown)
         if (discogs != null) {
             val uriHandler = LocalUriHandler.current
             Text(
@@ -809,6 +810,9 @@ internal fun FullArtSwipe(state: FullArtState, modifier: Modifier = Modifier) {
             },
     )
 }
+
+/** The Discogs page the credit links to: the newest on screen with a picture from there, else null. */
+internal fun discogsOnScreen(shown: List<Shown>): String? = shown.lastOrNull { it.page.discogsPage != null }?.page?.discogsPage
 
 private fun fadeAlpha(index: Int, now: Long, shown: Shown, still: Boolean): Float {
     if (index == 0 || still) return 1f

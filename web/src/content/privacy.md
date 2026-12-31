@@ -34,7 +34,7 @@
 # Google's OAuth verification links to /privacy#cloud-storage. Don't rename it.
 #
 # Shown as "Last updated" on the page. Change it whenever this file changes.
-updated: 2026-12-26
+updated: 2026-12-31
 ---
 
 ## The short version
@@ -82,6 +82,11 @@ Qobuz catalog requests go straight from your phone to `www.qobuz.com`, with no a
 - **`stash-tipjar.rawnaldclark.workers.dev/lossless.json`**: the signed config for the project's Tidal relay, and its `.sig`, fetched at every cold start and every 6 hours after by the official release build. This URL *is* in the APK; it is fetched with nothing of yours connected, like the tip jar list on the same host. A plain checkout has no config URL and skips it.
 - **JioSaavn** (`www.jiosaavn.com`, `aac.saavncdn.com`): the AAC 320 fallback when nothing lossless matched.
 
+### Live radio
+
+- **Radio Browser** (`*.api.radio-browser.info`): the directory Live radio's stations come from. Stash asks one of its servers for the popular stations when you open the Live radio page, for the genres, countries or languages when you pick one of those, and for what you type in the search there. A station's link you paste isn't sent to it, and neither are your favourite stations: they stay on your phone. Nothing about you is sent, and like any server it sees your IP address. Home's Live radio card asks it nothing, and nothing is asked in Offline mode.
+- **The live station you pick**: when you listen to one, the audio comes straight from the servers that station uses, and like any server they see your IP address and which app is asking. If you tap **Find song** there, the song title the station sent, with any change you make to it, goes to YouTube Music's search. No audio is recorded or sent.
+
 ### Lyrics
 
 - **LRCLIB** (`lrclib.net`): synced lyrics.
@@ -106,7 +111,7 @@ LRCLIB, iTunes Search, paxsenix, the Spicy Lyrics proxy, Unison, AMLL TTML DB, l
 - **Deezer** (`api.deezer.com`, and `link.deezer.com` for the short links Deezer's app shares): only when you open a Deezer playlist, album or song link. It's asked for that playlist, album or song by its id, with no account or key. Nothing about your library is sent.
 - **Cover Art Archive** (`coverartarchive.org`, which hands over to `archive.org`): covers of the songs in a ListenBrainz playlist you open or add, and the back cover and inside pages of the album that's playing.
 - **MusicBrainz** (`musicbrainz.org`): artist details, and finding the album that's playing, by its artist and title or the song's ISRC, so its back cover can be looked up.
-- **Discogs** (`api.discogs.com`, `i.discogs.com`): back covers and inside pages the Cover Art Archive doesn't have. It's asked by album id, and gets nothing else about you. On by default; turn off "Discogs art" in Settings › Appearance to stop it.
+- **Discogs** (`api.discogs.com`, `i.discogs.com`): back covers and inside pages the Cover Art Archive doesn't have. It's asked by the album's number there and, like any server, sees your IP address; it gets nothing else about you. Discogs only answers apps with a key, so a Worker the project runs (`covers.stashfm.app`) signs each lookup, with one Discogs account that is the same for everyone and never yours. The Worker is sent only that number, uses your IP address to limit requests, and keeps neither. On by default; turn off "Discogs art" in Settings › Appearance to stop both. Versions up to 0.9.129 ask Discogs without the Worker.
 
 ### Discord
 

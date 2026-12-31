@@ -40,6 +40,8 @@ data class SavedPlaylist(
     val note: String = "",
     val ask: String = "",
     val lean: List<String> = emptyList(),
+    /** The artists left out of it; a change leaves them out too. */
+    val avoid: List<String> = emptyList(),
     val count: Int = Brief.DEFAULT_COUNT,
     val balance: String = "blend",
     val picks: List<SavedPick> = emptyList(),
@@ -50,6 +52,8 @@ data class SavedPlaylist(
      * them, so with cloud songs in the library it is not sent along with the next request.
      */
     val withoutCloud: Boolean = false,
+    /** Songs already looked up for it and not in it: what a song is swapped for, without asking anyone. */
+    val spares: List<SavedPick> = emptyList(),
 )
 
 /**

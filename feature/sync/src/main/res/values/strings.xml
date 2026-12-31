@@ -324,6 +324,8 @@
     <string name="sync_manage_tab_mixes">Mixes %1$d</string>
     <string name="sync_manage_tab_liked">Liked</string>
     <string name="sync_manage_on_phone">%1$s · on this phone</string>
+    <!-- A saved playlist whose songs aren't all downloaded yet: "120 songs · 80 on this phone". -->
+    <string name="sync_manage_on_phone_some">%1$s · %2$d on this phone</string>
     <string name="sync_manage_no_match">No playlists matching “%1$s”</string>
     <string name="sync_manage_empty">Nothing here yet. It fills in as Sync reads your account.</string>
     <string name="sync_save">Save</string>

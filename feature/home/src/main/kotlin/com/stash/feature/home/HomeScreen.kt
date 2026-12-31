@@ -80,7 +80,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import com.stash.core.ui.components.StashModalBottomSheet
+import com.stash.core.ui.components.StashMenuSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -145,6 +145,8 @@ import com.stash.core.ui.components.CrispChipRow
 import com.stash.core.ui.components.DeleteMadePlaylistDialog
 import com.stash.core.data.prefs.HomeSection
 import com.stash.core.ui.components.DiscoverHeroCard
+import com.stash.core.ui.components.DiscoverHeroCoverSize
+import com.stash.core.ui.components.record.MixPicture
 import com.stash.core.ui.components.GlassCard
 import com.stash.core.ui.components.HomeRailCardSize
 import com.stash.core.ui.components.SectionHeader
@@ -203,6 +205,8 @@ fun HomeScreen(
     yourRecordSection: @Composable () -> Unit = {},
     /** "From your record", from feature/record: mixes only the record's years make, under its card; nothing without an import. */
     recordMixesSection: @Composable () -> Unit = {},
+    /** "Live radio", from feature/nowplaying: one card into the internet stations. Online mode only. */
+    liveRadioSection: @Composable () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
     shelvesViewModel: HomeShelvesViewModel = hiltViewModel(),
 ) {
@@ -637,6 +641,7 @@ fun HomeScreen(
                                             onPlay = { viewModel.playMix(m.id) },
                                             onOpen = { openMix(m.id) },
                                             onLongPress = { actionSheetMixId = m.id },
+                                            picture = m.feels?.let { feels -> { MixPicture(m.covers, feels, DiscoverHeroCoverSize) } },
                                         )
                                     }
                                 }
@@ -784,6 +789,7 @@ fun HomeScreen(
                 HomeSection.YOUR_LISTENING -> item(key = "section_your_listening") { yourListeningSection() }
                 HomeSection.YOUR_RECORD -> item(key = "section_your_record") { yourRecordSection() }
                 HomeSection.RECORD_MIXES -> item(key = "section_record_mixes") { recordMixesSection() }
+                HomeSection.LIVE_RADIO -> if (streamingEnabled) item(key = "section_live_radio") { liveRadioSection() }
                 HomeSection.NEW_FROM_ARTISTS -> if (shelves.newFromArtists.isNotEmpty()) {
                     item(key = "section_new_from_artists") {
                         // YouTube Music releases: they open on the album page, and carry no FLAC mark (Qobuz's rows do)
@@ -869,12 +875,10 @@ fun HomeScreen(
         val mix = (uiState.madeForYou + uiState.radios + uiState.moodDecades + uiState.yourMixes)
             .firstOrNull { it.id == id }
         if (mix != null) {
-            val sheetState = rememberModalBottomSheetState()
             val isStashMix = uiState.yourMixes.any { it.id == id }
             val isCustom = id in uiState.customMixPlaylistIds
-            StashModalBottomSheet(
+            StashMenuSheet(
                 onDismissRequest = { actionSheetMixId = null },
-                sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,
             ) {
                 Column(
@@ -991,10 +995,8 @@ fun HomeScreen(
         // re-emit) renders nothing; the next long-press overwrites it.
         val pinned = uiState.yourPlaylists.firstOrNull { it.id == id }
         if (pinned != null) {
-            val sheetState = rememberModalBottomSheetState()
-            StashModalBottomSheet(
+            StashMenuSheet(
                 onDismissRequest = { pinnedSheetPlaylistId = null },
-                sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,
             ) {
                 Column(
@@ -1058,10 +1060,8 @@ fun HomeScreen(
     if (heroActionSheet) {
         val hero = uiState.hero
         if (hero != null) {
-            val sheetState = rememberModalBottomSheetState()
-            StashModalBottomSheet(
+            StashMenuSheet(
                 onDismissRequest = { heroActionSheet = false },
-                sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,
             ) {
                 Column(

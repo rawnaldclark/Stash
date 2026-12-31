@@ -1,5 +1,6 @@
 package com.stash.feature.settings
 
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import android.app.Activity
@@ -568,7 +569,7 @@ fun SettingsLibraryStorageScreen(
             var selectedScope by remember { mutableStateOf(BackupImportScope.LIBRARY_MERGE) }
             val option = importScopeOptions.first { it.scope == selectedScope }
 
-            AlertDialog(
+            StashAlertDialog(
                 onDismissRequest = viewModel::onCancelImportDatabase,
                 containerColor = MaterialTheme.colorScheme.surface,
                 shape = MaterialTheme.shapes.large,
@@ -771,8 +772,8 @@ fun SettingsLibraryStorageScreen(
 
         // Send to computer: the downloads copied where a computer finds them over USB, for Stash for desktop.
         storageRows += {
-            Column(modifier = Modifier.settingsTarget(SettingsKey.SEND_TO_COMPUTER).padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV)) {
-                SendToComputerSection()
+            Column(modifier = Modifier.settingsTarget(SettingsKey.SEND_TO_COMPUTER)) {
+                SendToComputerSection(modifier = Modifier.padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV))
             }
         }
 
@@ -781,7 +782,7 @@ fun SettingsLibraryStorageScreen(
         Spacer(Modifier.height(12.dp))
         StreamCacheCard(
             downloadsBytes = uiState.totalStorageBytes,
-            downloadsOnPhone = externalTree == null,
+            downloadsInStashBytes = uiState.storageInStashBytes,
             modifier = Modifier.settingsTarget(SettingsKey.CACHE_LIMIT),
         )
         if (showLayoutSheet) {

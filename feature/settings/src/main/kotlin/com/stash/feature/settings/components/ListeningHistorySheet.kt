@@ -13,12 +13,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
@@ -185,7 +185,7 @@ fun ListeningHistorySheet(
                 stringResource(R.string.settings_listening_history_confirm_range_title, label) to counts.playsIn(request.fromDay, request.toDay)
             }
         }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text(title) },
             text = {

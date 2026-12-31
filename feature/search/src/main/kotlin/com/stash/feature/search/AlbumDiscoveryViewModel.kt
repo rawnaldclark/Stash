@@ -474,6 +474,7 @@ class AlbumDiscoveryViewModel @Inject constructor(
             if (tracks.isEmpty()) return@launch
             val added = playerRepository.addToQueue(tracks)
             if (added && delegate.inListenTogether) return@launch // the session confirms it
+            if (!added && playerRepository.stationPlays) return@launch // a live station says why itself
             _userMessages.emit(
                 if (added) {
                     "Added $pageNoun to queue"
