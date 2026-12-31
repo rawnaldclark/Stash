@@ -53,6 +53,7 @@ import com.stash.feature.library.record.TextLink
 import com.stash.feature.library.record.paper
 import com.stash.feature.library.record.question
 import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvReadsOn
 
 private const val KOFI = "https://ko-fi.com/rawnald"
 
@@ -122,7 +123,7 @@ internal fun OfferPane(state: MadeForYouUiState, vm: BotActions, words: Dp, scro
  */
 @Composable
 internal fun TurnOnStashBot(busy: Boolean, words: Dp, scroll: ScrollState, onTurnOn: () -> Unit, onNotNow: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+    Column(Modifier.fillMaxSize().tvReadsOn(scroll).padding(horizontal = 20.dp)) {
         Column(Modifier.weight(1f).fadeEdges(top = 0.dp, bottom = 26.dp).verticalScroll(scroll)) {
             Spacer(Modifier.height(words))
             Kick(stringResource(R.string.madeforyou_turn_on_kick))

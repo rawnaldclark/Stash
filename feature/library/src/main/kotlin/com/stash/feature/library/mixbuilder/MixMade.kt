@@ -66,6 +66,7 @@ import com.stash.feature.library.record.question
 import com.stash.feature.library.record.small
 import com.stash.feature.library.record.textScale
 import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 
 /** Where the record stands once the mix is made: whole, in the middle of the upper half. */
 internal fun madePlace(width: Dp, height: Dp, empty: Boolean = false): RecordPlace {
@@ -145,7 +146,7 @@ internal fun MadeMixPage(made: MadeMix, words: Dp, list: LazyListState, actions:
             }
         }
         items(made.songs.asReversed(), key = { it.id }) { song ->
-            SongLine(song.title, song.artist, song.cover, Modifier.animateItem().tvFocusRing().clickable(role = Role.Button) { actions.playMade(song) }, isNew = song.isNew)
+            SongLine(song.title, song.artist, song.cover, Modifier.animateItem().tvFocusRingAround(above = 0.dp).clickable(role = Role.Button) { actions.playMade(song) }, isNew = song.isNew)
         }
         item(key = "foot") {
             Column(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {

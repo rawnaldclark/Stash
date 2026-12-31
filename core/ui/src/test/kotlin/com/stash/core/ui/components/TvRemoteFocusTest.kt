@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.view.KeyEvent
 import android.view.View
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusGroup
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
@@ -533,5 +536,39 @@ class TvRemoteFocusTest {
         rule.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
         assertEquals(1, closed)
+    }
+
+    private lateinit var words: ScrollState
+
+    /** A page's words, more than fit, with two buttons pinned under them. */
+    @Composable
+    private fun WordsOverButtons() {
+        words = rememberScrollState()
+        Column(Modifier.height(300.dp).tvReadsOn(words)) {
+            Column(Modifier.weight(1f).verticalScroll(words)) { repeat(20) { Text("Line $it", Modifier.height(20.dp)) } }
+            Button(onClick = {}, modifier = Modifier.testTag("yes")) { Text("Yes") }
+            Button(onClick = {}, modifier = Modifier.testTag("no")) { Text("No") }
+        }
+    }
+
+    @Test fun `down reads a page's words to their end before the next button, and up back to their start`() {
+        onTv()
+        start("yes") { WordsOverButtons() }
+        press(listOf(Key.DirectionDown))
+        rule.onNodeWithTag("yes").assertIsFocused()
+        rule.runOnIdle { assertTrue(words.value > 0) }
+        repeat(5) { if (words.canScrollForward) press(listOf(Key.DirectionDown)); rule.waitForIdle() }
+        rule.onNodeWithText("Line 19").assertIsDisplayed()
+        press(listOf(Key.DirectionDown))
+        rule.onNodeWithTag("no").assertIsFocused()
+        repeat(5) { if (words.canScrollBackward) press(listOf(Key.DirectionUp)); rule.waitForIdle() }
+        rule.runOnIdle { assertEquals(0, words.value) }
+        rule.onNodeWithTag("no").assertIsFocused()
+    }
+
+    @Test fun `a phone's arrow keys go straight to the next button`() {
+        start("yes") { WordsOverButtons() }
+        press(listOf(Key.DirectionDown))
+        rule.onNodeWithTag("no").assertIsFocused()
     }
 }

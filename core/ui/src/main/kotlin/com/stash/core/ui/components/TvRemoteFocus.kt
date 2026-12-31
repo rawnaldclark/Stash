@@ -3,9 +3,11 @@ package com.stash.core.ui.components
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.onFocusedBoundsChanged
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -336,6 +338,22 @@ fun Modifier.tvPutBack(back: Boolean, onBack: () -> Unit): Modifier = composed {
     }
     // No focusGroup: a group as wide as the page drew the arrows away from the narrow button above it.
     focusRequester(inside).onFocusChanged { here = it.hasFocus }
+}
+
+/**
+ * A page of words with its buttons pinned under them: on a TV, up and down first read the words on or back, [scroll] being
+ * theirs, and only then go to the next button. Words can't have the highlight, so a remote couldn't reach what's out of view.
+ */
+fun Modifier.tvReadsOn(scroll: ScrollState): Modifier = composed {
+    if (!isTv()) return@composed this
+    val scope = rememberCoroutineScope()
+    onPreviewKeyEvent { event ->
+        val down = event.key == Key.DirectionDown
+        if (event.type != KeyEventType.KeyDown || !(if (down) scroll.canScrollForward else event.key == Key.DirectionUp && scroll.canScrollBackward)) return@onPreviewKeyEvent false
+        // Two thirds, so the last lines read are still there above the new ones.
+        scope.launch { scroll.animateScrollBy(scroll.viewportSize * (if (down) 2f else -2f) / 3f) }
+        true
+    }
 }
 
 /** A click that only catches touches (a panel's own ground): no stop for a TV's remote. Install before that click. */
