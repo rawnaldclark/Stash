@@ -93,7 +93,12 @@ jobs:
       # --continue para que un fallo no esconda los demás; el paso falla igual y la release de
       # abajo nunca corre. La salida se captura a /tmp/gradle-tests.log para el diagnóstico remoto.
       - name: Tests unitarios (core:data, core:ui, feature:settings, feature:nowplaying)
-        run: ./gradlew :core:data:testDebugUnitTest :core:ui:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:nowplaying:testDebugUnitTest --continue --no-daemon 2>&1 | tee /tmp/gradle-tests.log
+        # set -o pipefail: without it the pipeline's status is tee's (always 0) and a RED test
+        # suite walked straight through this "gate" (the 31-dic run published an APK with the
+        # timing test broken). With pipefail the gate is real: gradle's failure fails the step.
+        run: |
+          set -o pipefail
+          ./gradlew :core:data:testDebugUnitTest :core:ui:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:nowplaying:testDebugUnitTest --continue --no-daemon 2>&1 | tee /tmp/gradle-tests.log
 
       - name: Subir informes de tests
         if: always()
@@ -140,7 +145,9 @@ jobs:
           ls "$LIB" | grep -i libclang | head -3
 
       - name: Compilar el APK debug (solo arm64-v8a)
-        run: ./gradlew :app:assembleDebug -Pstash.mornye.abis=arm64-v8a --no-daemon "-Dorg.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -Dfile.encoding=UTF-8" 2>&1 | tee /tmp/gradle-apk.log
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebug -Pstash.mornye.abis=arm64-v8a --no-daemon "-Dorg.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -Dfile.encoding=UTF-8" 2>&1 | tee /tmp/gradle-apk.log
 
       - name: Renombrar el APK
         run: |
