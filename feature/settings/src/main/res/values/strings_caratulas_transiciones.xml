@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings > Appearance > Album covers: the cover transition's global picker (rama
+         `transiciones`). Its timing is its own — the fixed 2 s of the decoupled hand-over
+         (rama «Transiciones de carátulas 2»), never a function of the crossfade's seconds —
+         so no note under the rows spells a formula out any more. Every in-app surface plays
+         this one choice: the redundant in-app switch is gone, so the subtitle's promise holds
+         with no fork left to break it. The sheet's top bar carries the session's Undo
+         (punto 3): gray until a different pick, the theme's red once one lands, gray again
+         after it brings the entry state back — memory only, nothing cached. Fundido is the
+         initial default. English only: every other language is translated externally
+         (Weblate) from this base. -->
+    <string name="settings_caratulas_transition_title">Cover transition</string>
+    <string name="settings_caratulas_transition_subtitle">One global transition for every surface</string>
+    <string name="settings_caratulas_transition_sheet_title">Cover transition</string>
+    <string name="settings_caratulas_transition_current">Current</string>
+    <string name="settings_caratulas_undo_title">Undo</string>
+</resources>

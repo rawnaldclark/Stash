@@ -330,18 +330,24 @@ class MainActivity : AppCompatActivity() {
                     com.stash.core.ui.components.LocalListenTogetherHostName provides hostName,
                     LocalCreateTrackLink provides createTrackLink,
                 ) {
-                    StashScaffold(
-                        pendingDeepLink = pendingDeepLink.value,
-                        onDeepLinkConsumed = { pendingDeepLink.value = null },
-                        startTab = startTab,
-                        losslessNotices = losslessQuota.noticeEvents,
-                        tidyNotices = duplicateCleanupState.pendingNotice,
-                        onTidyNoticeShown = duplicateCleanupState::noticeShown,
-                        clipNotices = existingClipCheckState.pendingNotice,
-                        onClipNoticeShown = existingClipCheckState::noticeShown,
-                        runOutNotices = mornyeRunOut.pending,
-                        onRunOutNoticeShown = mornyeRunOut::told,
-                    )
+                    // The carátulas runtime, provided once here at the app's root: the playing
+                    // song's queue place and the cover hand-over's fixed duration, live, so
+                    // every cover-transition surface (mini player, big art, fullscreen art) reads
+                    // the same values the same way from wherever in the tree it sits.
+                    com.stash.feature.nowplaying.CaratulasRuntimeProvider {
+                        StashScaffold(
+                            pendingDeepLink = pendingDeepLink.value,
+                            onDeepLinkConsumed = { pendingDeepLink.value = null },
+                            startTab = startTab,
+                            losslessNotices = losslessQuota.noticeEvents,
+                            tidyNotices = duplicateCleanupState.pendingNotice,
+                            onTidyNoticeShown = duplicateCleanupState::noticeShown,
+                            clipNotices = existingClipCheckState.pendingNotice,
+                            onClipNoticeShown = existingClipCheckState::noticeShown,
+                            runOutNotices = mornyeRunOut.pending,
+                            onRunOutNoticeShown = mornyeRunOut::told,
+                        )
+                    }
                 }
             }
         }
