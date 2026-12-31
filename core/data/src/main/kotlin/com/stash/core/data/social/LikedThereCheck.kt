@@ -7,6 +7,7 @@ import com.stash.core.data.lastfm.LastFmSessionPreference
 import com.stash.core.data.sync.SyncPreferencesManager
 import com.stash.core.model.SyncMode
 import com.stash.core.model.Track
+import com.stash.data.spotify.SpotifyLibrary
 import com.stash.data.ytmusic.InnerTubeClient
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -33,15 +34,15 @@ interface LikedThereCheck {
 }
 
 /**
- * Each service asked the way it can be asked, without a new private endpoint:
+ * Each service asked the way it can be asked:
  *  - **YouTube Music**: live, from the `next` answer the web client gets when a song opens. Signed in, it carries the profile's
  *    own like button state ([InnerTubeClient.likeStatusOf]).
  *  - **Last.fm**: live, official: `track.getInfo` with the username answers `userloved`.
- *  - **Spotify**: there is no "is it saved?" call Stash can make without guessing a new private one, so it reads the synced
- *    Liked Songs in this phone's library. In it: liked there, when the copy is under [SPOTIFY_FRESH_MS] old and mirrors
- *    removals (the Refresh sync mode). Not in it: not liked there only when the last fetch was complete
- *    ([SpotifyLikedSongsFetch]) and under [SPOTIFY_COMPLETE_MS] old. Anything else is [LikedThere.UNKNOWN], which never
- *    deletes anything.
+ *  - **Spotify**: live, by what its web player asks before it draws a song's tick ([SpotifyLibrary.isInLibrary]), as the main
+ *    account, where the hearts go. Only when Spotify doesn't say, the synced Liked Songs in this phone's library do. In it:
+ *    liked there, when the copy is under [SPOTIFY_FRESH_MS] old and mirrors removals (the Refresh sync mode). Not in it: not
+ *    liked there only when the last fetch was complete ([SpotifyLikedSongsFetch]) and under [SPOTIFY_COMPLETE_MS] old.
+ *    Anything else is [LikedThere.UNKNOWN], which never deletes anything.
  *
  * Every failure is [LikedThere.UNKNOWN]: never delete on uncertainty.
  */
@@ -53,16 +54,21 @@ class ServiceLikedThereCheck @Inject constructor(
     private val lastFmApiClient: LastFmApiClient,
     private val lastFmSessionPreference: LastFmSessionPreference,
     private val likedSongsFetch: SpotifyLikedSongsFetch,
+    private val spotifyLibrary: SpotifyLibrary,
 ) : LikedThereCheck {
 
     override suspend fun onSpotify(track: Track): LikedThere = guarded("Spotify", track.id) {
-        spotifyAnswer(
-            lastSyncedAt = playlistDao.spotifyLikedSongsLastSynced(),
-            completeAt = likedSongsFetch.completeAt(),
-            inLikedSongs = playlistDao.isInSpotifyLikedSongs(track.id, track.spotifyUri),
-            mirrorsRemovals = syncPreferencesManager.spotifySyncMode.first() == SyncMode.REFRESH,
-            now = System.currentTimeMillis(),
-        )
+        when (track.spotifyUri?.let { spotifyLibrary.isInLibrary(it) }) {
+            true -> LikedThere.YES
+            false -> LikedThere.NO
+            null -> spotifyAnswer(
+                lastSyncedAt = playlistDao.spotifyLikedSongsLastSynced(),
+                completeAt = likedSongsFetch.completeAt(),
+                inLikedSongs = playlistDao.isInSpotifyLikedSongs(track.id, track.spotifyUri),
+                mirrorsRemovals = syncPreferencesManager.spotifySyncMode.first() == SyncMode.REFRESH,
+                now = System.currentTimeMillis(),
+            )
+        }
     }
 
     override suspend fun onYouTubeMusic(videoId: String): LikedThere = guarded("YouTube Music", videoId) {
