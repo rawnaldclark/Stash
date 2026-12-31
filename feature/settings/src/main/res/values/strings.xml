@@ -457,6 +457,11 @@
     <string name="settings_full_art_pan_fast">Fast</string>
     <string name="settings_ambient_style_soft_glow">Soft glow</string>
     <string name="settings_ambient_style_classic">Classic</string>
+    <string name="settings_nav_order_section">Navigation bar</string>
+    <string name="settings_nav_order_reset">Reset tab order</string>
+    <string name="settings_nav_order_subtitle">Drag to reorder. The top tab is leftmost.</string>
+    <string name="settings_nav_tab_sync">Sync</string>
+    <string name="settings_nav_tab_settings">Settings</string>
     <string name="settings_open_stash_on_section">Open Stash on</string>
     <string name="settings_start_tab_home">Home</string>
     <string name="settings_start_tab_library">Library</string>

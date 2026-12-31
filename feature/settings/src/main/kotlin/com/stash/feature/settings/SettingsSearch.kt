@@ -173,6 +173,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_search_browse_title), SettingsPage.APPEARANCE, listOf("moods", "moments", "genres", "browse", "tiles", "search tab"), key = SettingsKey.SEARCH_BROWSE),
         SettingsSearchEntry(s(R.string.settings_ui_scale_title), SettingsPage.APPEARANCE, listOf("display size", "text size", "font", "zoom", "bigger", "smaller"), key = SettingsKey.UI_SCALE),
         SettingsSearchEntry(s(R.string.settings_ambient_motion_title), SettingsPage.APPEARANCE, listOf("now playing", "animation", "background", "battery", "ambient style"), key = SettingsKey.AMBIENT_MOTION),
+        SettingsSearchEntry(s(R.string.settings_nav_order_section), SettingsPage.APPEARANCE, listOf("bottom bar", "tabs", "reorder", "order", "buttons"), key = SettingsKey.NAV_ORDER),
         SettingsSearchEntry(s(R.string.settings_open_stash_on_section), SettingsPage.APPEARANCE, listOf("start tab", "launch", "startup"), key = SettingsKey.OPEN_STASH_ON),
         SettingsSearchEntry(s(R.string.settings_language_title), SettingsPage.APPEARANCE, listOf("locale", "translation", "translate"), key = SettingsKey.LANGUAGE),
         // About & Help

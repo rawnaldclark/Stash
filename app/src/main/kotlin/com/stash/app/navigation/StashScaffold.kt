@@ -67,6 +67,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.stash.core.data.prefs.NavTab
 import com.stash.core.data.prefs.StartTab
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
@@ -109,6 +110,7 @@ fun StashScaffold(
     pendingDeepLink: String? = null,
     onDeepLinkConsumed: () -> Unit = {},
     startTab: StartTab = StartTab.HOME,
+    navOrder: List<NavTab> = NavTab.entries,
     losslessNotices: Flow<LosslessQuotaNotice> = emptyFlow(),
     tidyNotices: Flow<Int?> = emptyFlow(),
     onTidyNoticeShown: suspend () -> Unit = {},
@@ -478,6 +480,7 @@ fun StashScaffold(
                         StashNavigationBar(
                             currentRoute = currentRoute,
                             onNavigate = ::navigateToTab,
+                            destinations = navOrder.map { TopLevelDestination.valueOf(it.name) },
                             modifier = Modifier.graphicsLayer {
                                 val p = playerSheet.progress
                                 translationY = size.height * PlayerSheetMath.tabBarHide(p)

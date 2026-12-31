@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +86,7 @@ fun StashNavigationBar(
     currentRoute: String?,
     onNavigate: (TopLevelDestination) -> Unit,
     modifier: Modifier = Modifier,
+    destinations: List<TopLevelDestination> = TopLevelDestination.entries,
 ) {
     // The web's 1px top line on the tab bar (rgba(255,255,255,.06) / the light glass border).
     val hairline = StashTheme.extendedColors.glassBorder
@@ -109,12 +111,15 @@ fun StashNavigationBar(
                 .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            TopLevelDestination.entries.forEach { dest ->
-                StashNavItem(
-                    dest = dest,
-                    selected = currentRoute == dest.route::class.qualifiedName,
-                    onClick = { onNavigate(dest) },
-                )
+            destinations.forEach { dest ->
+                // Keyed, so each tab's selection animation moves with it when the order changes.
+                key(dest) {
+                    StashNavItem(
+                        dest = dest,
+                        selected = currentRoute == dest.route::class.qualifiedName,
+                        onClick = { onNavigate(dest) },
+                    )
+                }
             }
         }
     }
