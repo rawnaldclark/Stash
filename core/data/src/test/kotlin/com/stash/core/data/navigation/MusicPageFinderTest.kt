@@ -9,6 +9,7 @@ import com.stash.data.ytmusic.YTMusicApiClient
 import com.stash.data.ytmusic.YTSong
 import com.stash.data.ytmusic.model.AlbumDetail
 import com.stash.data.ytmusic.model.AlbumSummary
+import com.stash.data.ytmusic.model.ArtistProfile
 import com.stash.data.ytmusic.model.ArtistSummary
 import com.stash.data.ytmusic.model.TrackSummary
 import io.mockk.coEvery
@@ -283,9 +284,9 @@ class MusicPageFinderTest {
     private fun row(videoId: String, title: String, album: String?, artist: String = "The Weeknd") =
         TrackSummary(videoId, title, artist, album, durationSeconds = 200.0, thumbnailUrl = null, albumId = album?.let { "p $it" })
 
-    private fun page(id: String, title: String, year: String?, vararg tracks: String, artist: String = "The Weeknd", more: List<AlbumSummary> = emptyList()) =
+    private fun page(id: String, title: String, year: String?, vararg tracks: String, artist: String = "The Weeknd", more: List<AlbumSummary> = emptyList(), artistId: String? = null) =
         coEvery { api.getAlbum(id) } returns AlbumDetail(
-            id = id, title = title, artist = artist, artistId = null, thumbnailUrl = "http://$title", year = year,
+            id = id, title = title, artist = artist, artistId = artistId, thumbnailUrl = "http://$title", year = year,
             tracks = tracks.mapIndexed { i, track -> row("$id$i", track, null, artist = "") }, moreByArtist = more,
         )
 
@@ -359,6 +360,36 @@ class MusicPageFinderTest {
 
         assertEquals(afterHoursFound, finder.albumPage(lights))
         coVerify(exactly = 0) { api.getAlbum("p Heartless") }
+    }
+
+    private fun artistsAlbums(vararg albums: Pair<String, String>) = ArtistProfile(
+        id = "UC_w", name = "The Weeknd", avatarUrl = null, subscribersText = null, popular = emptyList(),
+        albums = albums.map { (title, year) -> AlbumSummary("p $title", title, "The Weeknd", null, year) }, singles = emptyList(), related = emptyList(),
+    )
+
+    /** December 31: the search named eight other albums, and neither "After Hours" nor (for "Flowers") "Endless Summer Vacation". */
+    @Test fun `an album the search doesn't name is found on the artist's page, by its year`() = runTest {
+        keptOnItsSingle()
+        coEvery { api.searchSongs(any()) } returns List(8) { row("v$it", "Song $it", "Other $it") }
+        page("MPRE_s", "Blinding Lights", "2019", "Blinding Lights", artistId = "UC_w")
+        coEvery { api.getArtistPage("UC_w") } returns artistsAlbums(
+            "Hurry Up Tomorrow" to "2025", "The Highlights (Deluxe)" to "2024", "Dawn FM" to "2022", "Dawn FM (Alternate World)" to "2022",
+            "After Hours" to "2020", "Starboy" to "2016", "Beauty Behind The Madness" to "2015",
+        )
+
+        assertEquals(afterHoursFound, finder.albumPage(lights))
+        coVerify(exactly = 0) { api.getArtist(any()) }
+        coVerify(exactly = 0) { api.getAlbum("p Hurry Up Tomorrow") }
+    }
+
+    @Test fun `an act's whole list is asked for when its ten newest albums are all newer than the single`() = runTest {
+        keptOnItsSingle()
+        coEvery { api.searchSongs(any()) } returns emptyList()
+        page("MPRE_s", "Blinding Lights", "2019", "Blinding Lights", artistId = "UC_w")
+        coEvery { api.getArtistPage("UC_w") } returns artistsAlbums(*Array(10) { "New $it" to "${2030 - it}" })
+        coEvery { api.getArtist("UC_w") } returns artistsAlbums(*Array(10) { "New $it" to "${2030 - it}" }, "After Hours" to "2020", "Starboy" to "2016")
+
+        assertEquals(afterHoursFound, finder.albumPage(lights))
     }
 
     @Test fun `the single stays when no album has the song, or the search fails`() = runTest {

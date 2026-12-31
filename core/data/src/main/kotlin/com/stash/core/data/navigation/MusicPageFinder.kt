@@ -12,6 +12,7 @@ import com.stash.core.model.weblink.SongKey
 import com.stash.data.ytmusic.YTMusicApiClient
 import com.stash.data.ytmusic.YTSong
 import com.stash.data.ytmusic.model.AlbumDetail
+import com.stash.data.ytmusic.model.AlbumSummary
 import com.stash.data.ytmusic.model.TrackSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -132,10 +133,11 @@ class MusicPageFinder @Inject constructor(
     /**
      * The album [song] is on besides its [single]; null when [single] is an album after all, or no other holds the song.
      *
-     * The song search lists the hit on its single alone, however many albums it is on, but the act's other songs beside it,
-     * each with its own album ("Save Your Tears" on "After Hours"). So the albums those rows name, then the ones the
-     * single's page lists by the act, are opened and searched for the song. Of several that have it, the act's own comes
-     * before a compilation, and the first released before a later "best of".
+     * The song search lists the hit on its single alone, however many albums it is on. So the act's own albums are opened
+     * and searched for the song, those released closest to the single first ([albumsAround]), with the ones the search's other
+     * rows by the act name ("Save Your Tears" on "After Hours": some days, other albums on others) and the ones the
+     * single's page lists. Of several that have it, the act's own comes before a compilation, and the first released before
+     * a later "best of".
      */
     private suspend fun albumBehindSingle(song: MusicPageQuery, name: String, single: MusicPage.OnlineAlbum): MusicPage.OnlineAlbum? =
         coroutineScope {
@@ -145,8 +147,10 @@ class MusicPageFinder @Inject constructor(
                 rows.cancel()
                 return@coroutineScope null
             }
+            val around = async { own.artistId?.let { albumsAround(it, own.year?.toIntOrNull()) }.orEmpty() }
             val (onAnAlbum, others) = rows.await().filter { isBy(it.artist, name) }.partition { it.isTheSong(song, name) }
-            val named = (onAnAlbum + others).mapNotNull { row -> row.albumId?.let { Release(it, row.album.orEmpty(), row.thumbnailUrl) } } +
+            fun List<TrackSummary>.releases() = mapNotNull { row -> row.albumId?.let { Release(it, row.album.orEmpty(), row.thumbnailUrl) } }
+            val named = onAnAlbum.releases() + around.await().take(NEAREST_ALBUMS) + others.releases() +
                 own.moreByArtist.filterNot { it.releaseType.equals("Single", ignoreCase = true) }
                     .map { Release(it.id, it.title, it.thumbnailUrl) }
             named.filter { it.id != single.id && it.title.isNotBlank() && !sameReleaseName(it.title, single.title) && !isOtherTake(it.title) }
@@ -159,6 +163,24 @@ class MusicPageFinder @Inject constructor(
                 .minWithOrNull(compareBy({ (_, album) -> !isBy(album.artist, name) }, { (_, album) -> album.year?.toIntOrNull() ?: Int.MAX_VALUE }))
                 ?.let { (release, album) -> MusicPage.OnlineAlbum(release.id, release.title, album.thumbnailUrl ?: release.artUrl, name) }
         }
+
+    /**
+     * The albums on the page of the artist [artistId], those released closest to [year] first, and one from after it before
+     * one from as long before: a single comes ahead of its album. The page itself lists the ten newest; the whole list is
+     * only asked for when those are all newer.
+     */
+    private suspend fun albumsAround(artistId: String, year: Int?): List<Release> {
+        val newest = askSafely { ytMusicApiClient.getArtistPage(artistId) }?.albums.orEmpty()
+        if (year == null) return newest.map { Release(it.id, it.title, it.thumbnailUrl) }
+        fun AlbumSummary.released() = this.year?.toIntOrNull()
+        val albums = if (newest.isNotEmpty() && newest.all { (it.released() ?: 0) > year }) {
+            askSafely { ytMusicApiClient.getArtist(artistId) }?.albums?.ifEmpty { null } ?: newest
+        } else {
+            newest
+        }
+        return albums.sortedBy { album -> album.released()?.let { if (it >= year) 2 * (it - year) else 2 * (year - it) + 1 } ?: Int.MAX_VALUE }
+            .map { Release(it.id, it.title, it.thumbnailUrl) }
+    }
 
     /** A release the catalogue names, not opened yet. */
     private class Release(val id: String, val title: String, val artUrl: String?)
@@ -290,6 +312,9 @@ class MusicPageFinder @Inject constructor(
 
         /** How many of an act's albums are opened, side by side, to find the one a single's song is on. */
         const val MAX_ALBUMS_OPENED = 8
+
+        /** How many of those are the ones released closest to the single, before the ones the search names. */
+        const val NEAREST_ALBUMS = 4
 
         /**
          * What a release may not name unasked ([com.stash.core.common.VersionWords]' spelling): no singer, or someone
