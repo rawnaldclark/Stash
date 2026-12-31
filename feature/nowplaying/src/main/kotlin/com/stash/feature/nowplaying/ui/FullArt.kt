@@ -1120,7 +1120,10 @@ private fun DrawScope.drawBlendSweep(
 ) {
     if (from == null && to == null) return
     if (from == null || to == null) {
-        drawBlendPage(from ?: to, solidBlend)
+        // Only one side in hand: the one there is, plain — the background stands
+        // still until there is something to dissolve toward (or from).
+        val page = from ?: to
+        if (page != null) drawBlendPage(page, solidBlend)
         return
     }
     val p = sweep.blendProgress(settledKey, target).coerceIn(0f, 1f)
