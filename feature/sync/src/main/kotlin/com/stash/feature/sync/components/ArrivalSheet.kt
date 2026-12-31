@@ -73,7 +73,6 @@ internal fun ArrivalSheet(
     var streamEverything by rememberSaveable { mutableStateOf(true) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     StashModalBottomSheet(
-        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = StashTheme.extendedColors.elevatedSurface,

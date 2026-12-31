@@ -14,10 +14,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.buttons.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -181,7 +181,7 @@ fun BluetoothCodecScreen(
 
     forgetting?.let { address ->
         val name = connected?.takeIf { address.equals(it.address, ignoreCase = true) }?.name ?: devices[address]?.deviceName ?: address
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { forgetting = null },
             title = { Text(stringResource(R.string.settings_bluetooth_codec_forget_title)) },
             text = { Text(stringResource(R.string.settings_bluetooth_codec_forget_body, name)) },
