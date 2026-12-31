@@ -59,6 +59,8 @@ class SpotifyInLibraryTest {
         assertNull(ask { """{"data":{"lookup":[{"__typename":"UnknownType"}]}}""" })
         assertNull(ask { """{"data":{"lookup":"odd"}}""" })
         assertNull(ask { """{"errors":[{"message":"no"}]}""" })
+        // Half an answer: what it couldn't find out can read as "not liked"
+        assertNull(ask { saved("false").dropLast(1) + ""","errors":[{"message":"no"}]}""" })
         assertNull(ask(code = 429) { "" })
         assertNull(ask { throw IOException("offline") })
     }

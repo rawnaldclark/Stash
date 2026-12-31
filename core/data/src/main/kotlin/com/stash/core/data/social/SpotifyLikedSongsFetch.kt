@@ -34,7 +34,7 @@ class SpotifyLikedSongsFetch internal constructor(store: DataStore<Preferences>,
     /** When the last fetch landed, if it was complete; null when it wasn't (or none ever was). */
     suspend fun completeAt(): Long? = store.data.first()[COMPLETE_AT]
 
-    private companion object {
+    internal companion object {
         val COMPLETE_AT = longPreferencesKey("spotify_liked_complete_at_v1")
     }
 }
