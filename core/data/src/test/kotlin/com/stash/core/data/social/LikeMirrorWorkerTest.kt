@@ -117,7 +117,7 @@ class LikeMirrorWorkerTest {
 
     private fun worker(outbox: LikeOutbox): LikeMirrorWorker {
         val coordinator = LikeCoordinator(
-            mockk(relaxed = true), prefs, dispatcher, trackDao, mockk(relaxed = true), outbox, FakeLikeMirrorScheduler(), scope, 0L,
+            mockk(relaxed = true), prefs, dispatcher, trackDao, mockk(relaxed = true), outbox, FakeLikeMirrorScheduler(), FakeLikeAccounts(), scope, 0L,
         )
         return TestListenableWorkerBuilder<LikeMirrorWorker>(context)
             .setWorkerFactory(

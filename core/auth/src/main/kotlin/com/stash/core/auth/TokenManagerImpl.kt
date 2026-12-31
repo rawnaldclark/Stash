@@ -260,6 +260,9 @@ class TokenManagerImpl @Inject constructor(
         )
     }
 
+    override suspend fun getSpotifyMainAccountKey(): String? =
+        tokenStore.readSpotifySignIn().let { signIn -> signIn.account?.accountKey.takeIf { signIn.token != null } }
+
     // SpotifyAccounts' names for the two Spotify answers of the generic calls below: the same code.
     override suspend fun isSpotifyAuthenticated(): Boolean = isAuthenticated(AuthService.SPOTIFY)
 
