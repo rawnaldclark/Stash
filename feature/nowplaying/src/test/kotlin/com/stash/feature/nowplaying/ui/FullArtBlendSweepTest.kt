@@ -56,9 +56,16 @@ class FullArtBlendSweepTest {
 
     @Test
     fun `the arriving curve is symmetric around its middle`() {
+        // Symmetry about the middle POINT (0.5, 0.5), not value equality at mirrored
+        // progress: the second half of the climb is the first half's COMPLEMENT —
+        // f(1 - p) = 1 - f(p), algebraically exact for p²(3 - 2p) and within 1.2e-7
+        // across the whole sweep in float32. That is the property the retract leans
+        // on: running the progress back down retraces the arriving side's climb in
+        // reverse, step for step. (The v4 gate caught the assertion comparing
+        // f(1 - p) against f(p) — the wrong property, no smoothstep satisfies it.)
         for (i in 1..99) {
             val p = i / 100f
-            assertEquals("mirror at $p", blendArriveAlpha(1f - p), blendArriveAlpha(p), 1e-6f)
+            assertEquals("mirror at $p", 1f - blendArriveAlpha(p), blendArriveAlpha(1f - p), 1e-6f)
         }
     }
 
