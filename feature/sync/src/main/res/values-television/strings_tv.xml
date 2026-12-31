@@ -10,4 +10,5 @@
     <string name="sync_hero_download_on">On — switched-on playlists and mixes save to this TV</string>
     <string name="failure_storage_full_group">TV out of space</string>
     <string name="downloads_state_storage_full">Paused: your TV is out of space</string>
+    <string name="sync_manage_on_phone_some">%1$s · %2$d on this TV</string>
 </resources>

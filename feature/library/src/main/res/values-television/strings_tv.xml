@@ -13,4 +13,12 @@
     <string name="playlist_download_all_on_phone">Every song is already on your TV.</string>
     <string name="library_albums_empty_download_mode">Albums show here once every song is on your TV. Save an album and download it, or switch to Online to see them all.</string>
     <string name="library_album_remove_body">The album leaves your library. Its songs stay, and downloaded ones stay on your TV.</string>
+    <plurals name="playlist_downloads_only_left">
+        <item quantity="one">Removed from Your Downloads. It stays on your TV, for Liked Songs or another playlist.</item>
+        <item quantity="other">Removed %d songs from Your Downloads. They stay on your TV, for Liked Songs or another playlist.</item>
+    </plurals>
+    <plurals name="playlist_downloads_some_stay">
+        <item quantity="one">%d stays on your TV, for Liked Songs or another playlist.</item>
+        <item quantity="other">%d stay on your TV, for Liked Songs or another playlist.</item>
+    </plurals>
 </resources>

@@ -27,4 +27,5 @@
     <string name="np_translate_failed_room">Not enough room on your TV for %1$s. Try again</string>
     <string name="cast_same_wifi_note">Your TV and the speaker need to be on the same Wi-Fi.</string>
     <string name="np_msg_already_on_phone">Already on your TV.</string>
+    <string name="live_radio_only_here">Live radio plays on this TV only, outside a session.</string>
 </resources>

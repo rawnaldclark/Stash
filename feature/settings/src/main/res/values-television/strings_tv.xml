@@ -102,4 +102,6 @@
     <string name="tidal_app_lead">Songs play in the Tidal app on this TV, on your own plan. Stash keeps the queue.</string>
     <string name="tidal_app_step_app_found">Found on this TV. Make sure you\'re signed in there.</string>
     <string name="tidal_app_step_app_missing">Not on this TV yet. You need a paid Tidal plan.</string>
+    <string name="settings_bluetooth_codec_subtitle_unsupported">Not available on this TV</string>
+    <string name="settings_bluetooth_codec_unsupported_body">This TV does not let apps change the Bluetooth codec.</string>
 </resources>
