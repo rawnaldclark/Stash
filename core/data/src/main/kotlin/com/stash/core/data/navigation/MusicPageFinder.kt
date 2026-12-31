@@ -3,6 +3,7 @@ package com.stash.core.data.navigation
 import com.stash.core.common.TrackCanonical
 import com.stash.core.common.pageArtist
 import com.stash.core.common.primaryArtist
+import com.stash.core.common.sameReleaseName
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.model.MusicPageQuery
@@ -10,7 +11,12 @@ import com.stash.core.model.SCANNED_UNKNOWN_ARTIST
 import com.stash.core.model.weblink.SongKey
 import com.stash.data.ytmusic.YTMusicApiClient
 import com.stash.data.ytmusic.YTSong
+import com.stash.data.ytmusic.model.AlbumDetail
+import com.stash.data.ytmusic.model.TrackSummary
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -49,8 +55,9 @@ sealed interface MusicPage {
  *
  * A song that came without its album's name (Daily Discover's and Last.fm's finds, Stash Bot's, a YouTube video) has it
  * looked up from the song: only online, since the library lists albums by name. So has one whose album the catalog
- * lists in another version only ("Blinding Lights (Instrumental)" for "Blinding Lights"). A song looked up that way whose
- * recording is kept on its own one-track single opens the album it is on too, "After Hours" ([albumRatherThanSingle]).
+ * lists in another version only ("Blinding Lights (Instrumental)" for "Blinding Lights"), or not at all, naming the act's
+ * best known one instead ("Plastic Hearts" for Miley Cyrus' "Flowers"). A song whose page would be its own single opens
+ * the album it is on too, "After Hours" ([albumRatherThanSingle]).
  *
  * A song credited to several artists opens its first act ([pageArtist]).
  */
@@ -78,7 +85,7 @@ class MusicPageFinder @Inject constructor(
         // The album's own artist, else the song's: what the lookup has always been narrowed to.
         val artist = song.albumArtist.ifBlank { song.artist }.trim()
         val found = if (onlineAllowed()) withTimeoutOrNull(ONLINE_LOOKUP_MS) { onlineAlbum(song, album, artist) } else null
-        val online = found?.let { if (it.ofSong) albumRatherThanSingle(song, it.page) else it.page }
+        val online = found?.let { if (it.isAlbum) it.page else albumRatherThanSingle(song, it.page) }
         // The library page matches its artist by credit, so a collaboration's first act lists the whole album.
         val libraryArtist = artist.primaryArtist()
         return online ?: libraryPageOr(MusicPage.LibraryAlbum(album, libraryArtist), MusicPage.Kind.ALBUM) {
@@ -92,8 +99,8 @@ class MusicPageFinder @Inject constructor(
         return online?.let { albumRatherThanSingle(song, it) } ?: MusicPage.NotFound(MusicPage.Kind.ALBUM)
     }
 
-    /** An album's [page] as the lookup found it; [ofSong] when the song itself named it, not the album's name. */
-    private class FoundAlbum(val page: MusicPage.OnlineAlbum, val ofSong: Boolean)
+    /** An album's [page] as the lookup found it; [isAlbum] when the catalogue calls it an album, so no single. */
+    private class FoundAlbum(val page: MusicPage.OnlineAlbum, val isAlbum: Boolean = false)
 
     /** The act [song] can be looked up by, or null for a song without a title or by nobody known. */
     private fun knownBy(song: MusicPageQuery): String? =
@@ -112,9 +119,9 @@ class MusicPageFinder @Inject constructor(
     }
 
     /**
-     * [page], or, when it is [song]'s own single with nothing else on it, the album the song is on as well: YouTube keeps
-     * many a hit's recording on its single, a page of the one song just tapped. The single stands when the catalogue
-     * names no such album, or doesn't answer within [ALBUM_BEHIND_SINGLE_MS].
+     * [page], or, when it is [song]'s own single (nothing on it but that song and versions of it), the album the song is on
+     * as well: YouTube keeps many a hit's recording on its single, a page of the one song just tapped. The single stands
+     * when the catalogue names no such album, or doesn't answer within [ALBUM_BEHIND_SINGLE_MS].
      */
     private suspend fun albumRatherThanSingle(song: MusicPageQuery, page: MusicPage.OnlineAlbum): MusicPage.OnlineAlbum {
         val name = knownBy(song) ?: return page
@@ -122,17 +129,54 @@ class MusicPageFinder @Inject constructor(
         return withTimeoutOrNull(ALBUM_BEHIND_SINGLE_MS) { albumBehindSingle(song, name, page) } ?: page
     }
 
-    /** The album of the first recording of [song] the catalogue lists on one, when [single] has one track; else null. */
-    private suspend fun albumBehindSingle(song: MusicPageQuery, name: String, single: MusicPage.OnlineAlbum): MusicPage.OnlineAlbum? {
-        if (askSafely { ytMusicApiClient.getAlbum(single.id) }?.tracks?.size != 1) return null
-        fun isAnother(album: String?) = !album.isNullOrBlank() && SongKey.fold(album) != SongKey.fold(single.title) &&
-            TrackCanonical.version(album).words.none { it in OTHER_TAKES }
-        val row = askSafely { ytMusicApiClient.searchSongs("$name ${song.title}") }.orEmpty().firstOrNull {
-            isAnother(it.album) && isSong(it.title, it.artist, song.title, name) &&
-                TrackCanonical.version(it.title).words == TrackCanonical.version(song.title).words
-        } ?: return null
-        return askSafely { ytMusicApiClient.getSong(row.videoId) }?.toAlbumPage(name)?.takeIf { isAnother(it.title) }
-    }
+    /**
+     * The album [song] is on besides its [single]; null when [single] is an album after all, or no other holds the song.
+     *
+     * The song search lists the hit on its single alone, however many albums it is on, but the act's other songs beside it,
+     * each with its own album ("Save Your Tears" on "After Hours"). So the albums those rows name, then the ones the
+     * single's page lists by the act, are opened and searched for the song. Of several that have it, the act's own comes
+     * before a compilation, and the first released before a later "best of".
+     */
+    private suspend fun albumBehindSingle(song: MusicPageQuery, name: String, single: MusicPage.OnlineAlbum): MusicPage.OnlineAlbum? =
+        coroutineScope {
+            val rows = async { askSafely { ytMusicApiClient.searchSongs("$name ${song.title}") }.orEmpty() }
+            val own = askSafely { ytMusicApiClient.getAlbum(single.id) }
+            if (own == null || own.tracks.isEmpty() || own.tracks.any { !it.isTakeOf(song, name) }) {
+                rows.cancel()
+                return@coroutineScope null
+            }
+            val (onAnAlbum, others) = rows.await().filter { isBy(it.artist, name) }.partition { it.isTheSong(song, name) }
+            val named = (onAnAlbum + others).mapNotNull { row -> row.albumId?.let { Release(it, row.album.orEmpty(), row.thumbnailUrl) } } +
+                own.moreByArtist.filterNot { it.releaseType.equals("Single", ignoreCase = true) }
+                    .map { Release(it.id, it.title, it.thumbnailUrl) }
+            named.filter { it.id != single.id && it.title.isNotBlank() && !sameReleaseName(it.title, single.title) && !isOtherTake(it.title) }
+                .distinctBy { it.id }
+                .take(MAX_ALBUMS_OPENED)
+                .map { release -> async { askSafely { ytMusicApiClient.getAlbum(release.id) }?.let { release to it } } }
+                .awaitAll()
+                .filterNotNull()
+                .filter { (_, album) -> album.holds(song, name) && album.tracks.any { !it.isTakeOf(song, name) } }
+                .minWithOrNull(compareBy({ (_, album) -> !isBy(album.artist, name) }, { (_, album) -> album.year?.toIntOrNull() ?: Int.MAX_VALUE }))
+                ?.let { (release, album) -> MusicPage.OnlineAlbum(release.id, release.title, album.thumbnailUrl ?: release.artUrl, name) }
+        }
+
+    /** A release the catalogue names, not opened yet. */
+    private class Release(val id: String, val title: String, val artUrl: String?)
+
+    /** Whether [this] page lists [song] by [name]. */
+    private fun AlbumDetail.holds(song: MusicPageQuery, name: String): Boolean = tracks.any { it.isTheSong(song, name) }
+
+    /** Whether [this] row is [song] by [name], in the same version. */
+    private fun TrackSummary.isTheSong(song: MusicPageQuery, name: String): Boolean =
+        isSong(title, artist.ifBlank { name }, song.title, name) &&
+            TrackCanonical.version(title).words == TrackCanonical.version(song.title).words
+
+    /** Whether [this] row is [song] by [name] in whatever version: the song, its remix, its instrumental. */
+    private fun TrackSummary.isTakeOf(song: MusicPageQuery, name: String): Boolean =
+        isSong(TrackCanonical.version(title).base, artist.ifBlank { name }, TrackCanonical.version(song.title).base, name)
+
+    /** Whether [title] names someone else's hand on the music, or no singer ([OTHER_TAKES]). */
+    private fun isOtherTake(title: String): Boolean = TrackCanonical.version(title).words.any { it in OTHER_TAKES }
 
     private fun YTSong.toAlbumPage(name: String): MusicPage.OnlineAlbum? {
         val id = albumId ?: return null
@@ -145,14 +189,21 @@ class MusicPageFinder @Inject constructor(
      * and the same title, or an upload's title that holds both ("My Bloody Valentine - Sometimes (Official Video)").
      */
     private fun isSong(foundTitle: String, foundArtist: String, title: String, name: String): Boolean {
-        fun words(s: String) = " ${SongKey.fold(s)} "
-        val act = words(name)
-        val foundAct = words(foundArtist)
-        if (act.isBlank() || foundAct.isBlank() || (act !in foundAct && foundAct !in act)) return false
+        if (!isBy(foundArtist, name)) return false
         val wanted = words(SongKey.bareTitle(title))
         val found = words(SongKey.bareTitle(foundTitle))
-        return wanted.isNotBlank() && found.isNotBlank() && (wanted == found || (found in wanted && act in wanted))
+        return wanted.isNotBlank() && found.isNotBlank() && (wanted == found || (found in wanted && words(name) in wanted))
     }
+
+    /** Whether the credit [artist] is [name]'s: either one holds the other's words. */
+    private fun isBy(artist: String, name: String): Boolean {
+        val act = words(name)
+        val credited = words(artist)
+        return act.isNotBlank() && credited.isNotBlank() && (act in credited || credited in act)
+    }
+
+    /** [s] as whole words to look for in another's. */
+    private fun words(s: String) = " ${SongKey.fold(s)} "
 
     /**
      * Download mode (the mode switch on Offline) plays only what is on the phone: no lookups from it either. A setting
@@ -176,18 +227,39 @@ class MusicPageFinder @Inject constructor(
     }
 
     /**
-     * [album]'s page by its name. When the catalog lists it in another version only, the album [song] itself is on: a
-     * single's songs are often kept on their album alone, while its instrumental has a page of its own. That other
-     * version is the last resort, and never when it isn't the act's own take of it ([OTHER_TAKES]).
+     * [album]'s page by its name. When the catalog lists it in another version only, or by another act, the album [song]
+     * itself is on: a single's songs are often kept on their album alone, while its instrumental has a page of its own.
+     * What the catalog listed is then the last resort, and never when it is no act's own take of it ([OTHER_TAKES]). When it
+     * lists no album of that name, only another by the act, that one counts when the song is on it ([pageHolding]).
      */
     private suspend fun onlineAlbum(song: MusicPageQuery, album: String, artist: String): FoundAlbum? {
         val found = askSafely { ytMusicApiClient.resolveAlbum(album, artist) } ?: return null
         val page = MusicPage.OnlineAlbum(found.id, found.title, found.thumbnailUrl, artist)
+        val isAlbum = found.releaseType.equals("Album", ignoreCase = true)
+        if (!sameReleaseName(found.title, album)) return pageHolding(song, page, isAlbum)
         val asked = TrackCanonical.version(album).words
         val named = TrackCanonical.version(found.title).words
-        if (named == asked) return FoundAlbum(page, ofSong = false)
-        return albumOfSong(song)?.let { FoundAlbum(it, ofSong = true) }
-            ?: page.takeIf { (named - asked).none { it in OTHER_TAKES } }?.let { FoundAlbum(it, ofSong = false) }
+        val byAnother = found.artist.isNotBlank() && artist.isNotBlank() && !isBy(found.artist, artist)
+        if (named == asked && !byAnother) return FoundAlbum(page, isAlbum)
+        return albumOfSong(song)?.let { FoundAlbum(it) }
+            ?: page.takeIf { (named - asked).none { it in OTHER_TAKES } }?.let { FoundAlbum(it, isAlbum) }
+    }
+
+    /**
+     * [page], found for an album it isn't named as, when [song] is on it: the catalogue may know the album by another
+     * name. Else the album the song itself is on, or null when it can't say. An album with no song to ask by keeps [page].
+     */
+    private suspend fun pageHolding(song: MusicPageQuery, page: MusicPage.OnlineAlbum, isAlbum: Boolean): FoundAlbum? {
+        val name = knownBy(song) ?: return FoundAlbum(page, isAlbum)
+        return coroutineScope {
+            val ofSong = async { albumOfSong(song) }
+            if (askSafely { ytMusicApiClient.getAlbum(page.id) }?.holds(song, name) == true) {
+                ofSong.cancel()
+                FoundAlbum(page, isAlbum)
+            } else {
+                ofSong.await()?.let { FoundAlbum(it) }
+            }
+        }
     }
 
     /**
@@ -211,10 +283,13 @@ class MusicPageFinder @Inject constructor(
         const val ONLINE_LOOKUP_MS = 6_000L
 
         /**
-         * The most looking for the album behind a one-track single may take, on top of [ONLINE_LOOKUP_MS]: a page is found
+         * The most looking for the album behind a song's own single may take, on top of [ONLINE_LOOKUP_MS]: a page is found
          * by then, so a slow answer costs the better page, never that one.
          */
-        const val ALBUM_BEHIND_SINGLE_MS = 2_500L
+        const val ALBUM_BEHIND_SINGLE_MS = 4_000L
+
+        /** How many of an act's albums are opened, side by side, to find the one a single's song is on. */
+        const val MAX_ALBUMS_OPENED = 8
 
         /**
          * What a release may not name unasked ([com.stash.core.common.VersionWords]' spelling): no singer, or someone

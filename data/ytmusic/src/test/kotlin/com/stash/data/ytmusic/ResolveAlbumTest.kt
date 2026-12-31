@@ -244,6 +244,27 @@ class ResolveAlbumTest {
         assertEquals("MPREb_unplugged", clientAnswering(plain, null).resolveAlbum("MTV Unplugged", "Lithic")?.id)
     }
 
+    /** A search for Miley Cyrus' "Flowers" puts "Plastic Hearts" first, an album it isn't on (Pixel 5, Dec 30). */
+    @Test fun `the act's best known album gives way to the release titled as asked`() = runTest {
+        val plain = searchResponse(albumTopCard("MPREb_hearts", "Plastic Hearts", "Album", "Miley Cyrus", "2020"))
+        val filtered = searchResponse(flatAlbumRow("MPREb_flowers", "Flowers", "Single", "Miley Cyrus", "2023"))
+
+        assertEquals("MPREb_flowers", clientAnswering(plain, filtered).resolveAlbum("Flowers", "Miley Cyrus")?.id)
+        // Listed nowhere: the pick is handed over by its own title, for the caller to judge.
+        assertEquals("Plastic Hearts", clientAnswering(plain, null).resolveAlbum("Flowers", "Miley Cyrus")?.title)
+    }
+
+    /** Ed Sheeran's albums: a title made of signs has no letters to compare. */
+    @Test fun `an album titled with a sign isn't taken for another`() = runTest {
+        val response = searchResponse(
+            albumTopCard("MPREb_divide", "÷ (Deluxe)", "Album", "Ed Sheeran", "2017"),
+            flatAlbumRow("MPREb_equals", "=", "Album", "Ed Sheeran", "2021"),
+        )
+
+        assertEquals("MPREb_equals", clientAnswering(response).resolveAlbum("=", "Ed Sheeran")?.id)
+        assertEquals("MPREb_divide", clientAnswering(response).resolveAlbum("÷", "Ed Sheeran")?.id)
+    }
+
     @Test fun `an instrumental asked for still opens the instrumental`() = runTest {
         val response = searchResponse(
             albumTopCard("MPREb_single", "Blinding Lights", "Single", "The Weeknd", "2019"),
