@@ -222,11 +222,24 @@ jobs:
           git commit -q -m "ci: logs de la run fallida ${GITHUB_RUN_ID} (sha ${GITHUB_SHA})" || echo "sin cambios que registrar"
           git push --force origin HEAD:refs/heads/ci/build-logs
 
+      # El tag de la prerelease SIEMPRE apunta al commit que el APK compiló.
+      # action-gh-release, sin target_commitish, crea el tag sobre la rama default
+      # (master) — el «Source code (zip/tar.gz)» del release mostraría un árbol SIN
+      # el sistema de carátulas. Y con el tag ya creado, la acción no lo mueve:
+      # cada push de la ronda dejaría assets del commit nuevo bajo un tag clavado
+      # en el viejo. Se fuerza el ref ANTES de publicar: si el tag no existe, nace
+      # en GITHUB_SHA; si existe, se mueve al commit recién compilado. Así el árbol
+      # del tag siempre es el del binario.
+      - name: Apuntar el tag v4 al commit compilado
+        if: success()
+        run: git push --force origin "${GITHUB_SHA}:refs/tags/transiciones-de-caratulas-2-v4"
+
       - name: "Crear la prerelease v4 con los DOS APK (A sin scrim, B con scrim)"
         if: success()
         uses: softprops/action-gh-release@v2
         with:
           tag_name: transiciones-de-caratulas-2-v4
+          target_commitish: ${{ github.sha }}
           name: "Stash transiciones de carátulas 2 (v4) — el fondo en la misma transición, interpolado y sin saltos: dos variantes, APK A (sin scrim) y APK B (con scrim)"
           draft: false
           prerelease: true
