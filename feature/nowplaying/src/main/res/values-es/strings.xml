@@ -587,4 +587,9 @@
     <string name="private_leave_body">Continúa sin ti y %1$s será el próximo anfitrión. Tu propia cola vuelve tal como la dejaste.</string>
     <string name="private_end_all">Terminar para todos</string>
     <string name="private_end_body_alone">No hay nadie más aquí. Tu propia cola vuelve tal como la dejaste.</string>
+    <plurals name="private_suggestions_line">
+        <item quantity="one">%d canción sugerida</item>
+        <item quantity="many">%d canciones sugeridas</item>
+        <item quantity="other">%d canciones sugeridas</item>
+    </plurals>
 </resources>
