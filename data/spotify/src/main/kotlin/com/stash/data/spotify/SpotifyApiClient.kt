@@ -1407,10 +1407,15 @@ class SpotifyApiClient @Inject constructor(
         }
     }
 
-    /** `data.lookup[].data.saved`, one entry for each song asked about; here one. */
+    /**
+     * `data.lookup[].data.saved`, one entry for each song asked about; here one. Null for an answer with an error in it: it can
+     * leave out what it couldn't find, and a song taken for not liked would later lose the listener's own like.
+     */
     private fun parseInLibrary(root: JsonObject): Boolean? =
-        root["data"]?.jsonObject?.get("lookup")?.jsonArray?.firstOrNull()?.jsonObject
-            ?.get("data")?.jsonObject?.get("saved")?.jsonPrimitive?.booleanOrNull
+        if (root["errors"] != null) null else {
+            root["data"]?.jsonObject?.get("lookup")?.jsonArray?.firstOrNull()?.jsonObject
+                ?.get("data")?.jsonObject?.get("saved")?.jsonPrimitive?.booleanOrNull
+        }
 
     // ── Library writes (heart button) — GraphQL mutations ───────────────
 

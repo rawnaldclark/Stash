@@ -159,6 +159,15 @@ class TokenManagerSpotifyAccountGuardTest {
         coVerify(exactly = 1) { store.saveSpotifyConnection(any(), any(), sam) }
     }
 
+    @Test fun `whose account likes go to is known only while it is connected`() = runTest {
+        assertEquals("rawnclark", manager().getSpotifyMainAccountKey())
+        storedAccount.value = null // Spotify hasn't said yet
+        assertNull(manager().getSpotifyMainAccountKey())
+        storedAccount.value = rawn
+        storedToken.value = null // disconnected
+        assertNull(manager().getSpotifyMainAccountKey())
+    }
+
     @Test fun `a name typed in the paste dialog stays the shown name`() = runTest {
         val user = slot<UserInfo>()
         coEvery { store.saveSpotifyConnection(any(), capture(user), any()) } returns Unit
