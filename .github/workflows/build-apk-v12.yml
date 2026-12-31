@@ -164,7 +164,7 @@ jobs:
           git commit -q -m "ci: logs de la run fallida ${GITHUB_RUN_ID} (sha ${GITHUB_SHA})" || echo "sin cambios que registrar"
           git push --force origin HEAD:refs/heads/ci/build-logs
 
-      - name: Crear la prerelease con el APK (v2: sistema unificado + Cover animations apagadas por defecto)
+      - name: "Crear la prerelease con el APK (v2: sistema unificado + Cover animations apagadas por defecto)"
         if: success()
         uses: softprops/action-gh-release@v2
         with:
