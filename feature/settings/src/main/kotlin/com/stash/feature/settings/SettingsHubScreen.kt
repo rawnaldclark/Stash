@@ -27,6 +27,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import com.stash.core.ui.components.isTv
 import com.stash.feature.settings.components.SettingsFocusRequest
 import com.stash.feature.settings.components.SettingsGroupCard
 import com.stash.feature.settings.components.SettingsNavRow
@@ -168,8 +171,13 @@ fun SettingsHubScreen(
         }
     }
 
+    // On a TV the page opens on one of its rows: on the field, the keyboard would come up over the page. The field can be
+    // walked to from there.
+    val tv = isTv()
+    var pageFocused by remember { mutableStateOf(false) }
     Column(
         modifier = modifier
+            .then(if (tv) Modifier.onFocusChanged { pageFocused = it.hasFocus } else Modifier)
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 16.dp)
@@ -187,6 +195,7 @@ fun SettingsHubScreen(
         SettingsSearchField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
+            modifier = if (tv && !pageFocused) Modifier.focusProperties { canFocus = false } else Modifier,
         )
         if (searchQuery.isNotBlank()) {
             if (searchResults.isEmpty()) {

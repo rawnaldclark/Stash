@@ -80,6 +80,7 @@ import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.toBitmap
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.LocalIsDarkTheme
 import com.stash.core.ui.theme.LocalStashColors
 import com.stash.core.ui.theme.StashDarkColorScheme
@@ -92,6 +93,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.stash.core.ui.theme.TvHighlight
 
 /** The crossfade from one page to the next. */
 private const val PAGE_FADE_MS = 2_200L
@@ -471,7 +473,7 @@ internal fun FullArtTheme(on: Boolean, content: @Composable () -> Unit) {
         LocalIsDarkTheme provides (on || LocalIsDarkTheme.current),
         LocalStashColors provides (if (on) StashExtendedColorsDark else LocalStashColors.current),
     ) {
-        MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes, content = content)
+        MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) { TvHighlight(content) }
     }
 }
 
@@ -777,6 +779,7 @@ internal fun FullArtLayer(
                     .windowInsetsPadding(WindowInsets.statusBars)
                     .padding(start = 24.dp, top = 60.dp)
                     .graphicsLayer { alpha = state.grow.value * artAlpha.value }
+                    .tvFocusRingAround()
                     .clickable(enabled = artShown) { runCatching { uriHandler.openUri(discogs) } },
             )
         }

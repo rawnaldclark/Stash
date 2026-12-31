@@ -49,4 +49,6 @@
     <!-- Shown while a View Artist / View Album lookup is taking a while; taken down when it answers. -->
     <string name="music_page_looking_artist">Looking up the artist…</string>
     <string name="music_page_looking_album">Looking up the album…</string>
+    <!-- Import, export or a cover picked on a device without a file picker, as many TVs are. -->
+    <string name="no_file_picker">This device has no app for choosing or saving files.</string>
 </resources>

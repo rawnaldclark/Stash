@@ -52,6 +52,7 @@ import com.stash.feature.library.record.Soft
 import com.stash.feature.library.record.TextLink
 import com.stash.feature.library.record.paper
 import com.stash.feature.library.record.question
+import com.stash.core.ui.components.tvFocusRing
 
 private const val KOFI = "https://ko-fi.com/rawnald"
 
@@ -89,7 +90,7 @@ internal fun OfferPane(state: MadeForYouUiState, vm: BotActions, words: Dp, scro
         }
         Spacer(Modifier.height(28.dp))
         if (claim == null) {
-            Cta(stringResource(R.string.madeforyou_support_cta)) { uri.openUri(KOFI) }
+            Cta(stringResource(R.string.madeforyou_support_cta)) { runCatching { uri.openUri(KOFI) } }
             TextLink(stringResource(R.string.madeforyou_already_support), onClick = vm::openClaim)
         } else {
             Field(
@@ -164,7 +165,7 @@ private fun Field(value: String, onChange: (String) -> Unit, hint: String, keybo
     BasicTextField(
         value = value, onValueChange = onChange, singleLine = true, textStyle = style.copy(color = Paper), cursorBrush = SolidColor(Paper),
         keyboardOptions = keyboard, keyboardActions = KeyboardActions(onDone = { onDone() }),
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(paper(0.12f)).padding(horizontal = 18.dp, vertical = 18.dp).semantics { contentDescription = hint },
+        modifier = Modifier.fillMaxWidth().tvFocusRing(RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(paper(0.12f)).padding(horizontal = 18.dp, vertical = 18.dp).semantics { contentDescription = hint },
         decorationBox = { inner ->
             Box {
                 if (value.isEmpty()) Text(hint, style = style, color = paper(0.6f))

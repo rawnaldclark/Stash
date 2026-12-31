@@ -18,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,6 +40,8 @@ import com.stash.core.model.community.AutoLiveSchedule
 import com.stash.core.model.community.ScheduleWindow
 import com.stash.core.model.community.Station
 import com.stash.core.ui.components.MinTouch
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.community.R
 import java.time.DayOfWeek
@@ -68,6 +69,7 @@ private fun Chip(text: String, selected: Boolean, enabled: Boolean, onClick: () 
         maxLines = 1,
         modifier = Modifier
             .heightIn(min = 36.dp)
+            .tvFocusRing(CircleShape)
             .clip(CircleShape)
             .background(if (selected) scheme.primary else scheme.onSurface.copy(alpha = 0.08f))
             .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
@@ -88,6 +90,7 @@ internal fun AutoAcceptCard(on: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
+            .tvFocusRing(shape)
             .clip(shape)
             .background(ext.glassBackground)
             .border(1.dp, ext.glassBorder, shape)

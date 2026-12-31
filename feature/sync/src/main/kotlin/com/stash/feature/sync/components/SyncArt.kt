@@ -55,6 +55,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 
 /**
@@ -143,7 +145,7 @@ internal fun CoverFan(
                     .shadow(20.dp, RoundedCornerShape(10.dp))
                     .then(
                         if (onTap != null) {
-                            Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { onTap(i) }
+                            Modifier.clip(RoundedCornerShape(10.dp)).tvFocusRing(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { onTap(i) }
                         } else {
                             Modifier
                         },
@@ -182,6 +184,7 @@ internal fun AccountCard(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
             .background(StashTheme.extendedColors.glassBackground)
+            .tvFocusRing(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick, role = Role.Button)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -226,6 +229,7 @@ internal fun AttentionRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .tvFocusRingAround(corner = 14.dp, above = 0.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick, role = Role.Button)
             .padding(horizontal = 4.dp, vertical = 10.dp),
@@ -263,6 +267,7 @@ internal fun SyncLinkRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
+                .tvFocusRingAround(above = 0.dp)
                 .clickable(onClick = onClick, role = Role.Button)
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -363,6 +368,7 @@ internal fun ConnectButton(
         modifier = modifier
             .fillMaxWidth()
             .height(64.dp)
+            .tvFocusRing(RoundedCornerShape(32.dp))
             .clip(RoundedCornerShape(32.dp))
             .background(StashTheme.extendedColors.glassBackground)
             .border(1.dp, StashTheme.extendedColors.glassBorder, RoundedCornerShape(32.dp))
@@ -513,7 +519,7 @@ internal fun LandedCoverTile(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.clickable(onClick = onClick, role = Role.Button),
+        modifier = modifier.tvFocusRingAround().clickable(onClick = onClick, role = Role.Button),
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         CoverTile(

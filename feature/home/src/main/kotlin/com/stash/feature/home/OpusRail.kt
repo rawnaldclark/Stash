@@ -72,6 +72,7 @@ import com.stash.core.ui.components.record.grooveBands
 import com.stash.core.ui.components.record.rememberCoverTones
 import com.stash.core.ui.components.record.rememberSongTones
 import com.stash.core.ui.components.record.shade
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.icons.BotMood
 import com.stash.core.ui.icons.StashBotFace
 import com.stash.core.ui.theme.StashTheme
@@ -234,7 +235,7 @@ private fun StashBotCard(covers: List<String>, onClick: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TileMenu(tile: OpusTile, onOpen: () -> Unit, onPlay: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
-    StashModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
+    StashModalBottomSheet(tvScrolls = true, onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
         Text(
             tile.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp),
@@ -253,7 +254,7 @@ private fun TileMenu(tile: OpusTile, onOpen: () -> Unit, onPlay: () -> Unit, onS
 private fun Tile(title: String, sub: String, onClick: () -> Unit, onLongPress: (() -> Unit)? = null, art: @Composable () -> Unit) {
     val more = if (onLongPress != null) stringResource(R.string.home_card_more, title) else null
     Column(
-        Modifier.width(HomeRailCardSize).clip(RoundedCornerShape(12.dp))
+        Modifier.width(HomeRailCardSize).tvFocusRingAround().clip(RoundedCornerShape(12.dp))
             .combinedClickable(role = Role.Button, onClick = onClick, onLongClickLabel = more, onLongClick = onLongPress),
     ) {
         Box(Modifier.size(HomeRailCardSize).clip(HomeRailCoverShape)) { art() }

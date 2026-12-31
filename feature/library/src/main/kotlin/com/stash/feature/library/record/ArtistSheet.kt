@@ -4,6 +4,7 @@ import android.content.res.Resources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -64,6 +65,8 @@ import com.stash.core.data.recs.ArtistKey
 import com.stash.core.ui.components.StashModalBottomSheet
 import com.stash.core.ui.components.sheetBarsFollow
 import com.stash.feature.library.R
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingOf
 
 /** An artist as these screens list them: the name, and a picture when there is one. */
 internal data class ArtistRow(val name: String, val image: String?)
@@ -109,14 +112,15 @@ internal fun LeaveOutList(artists: List<ArtistRow>, out: List<String>, says: Str
 /** A search box on these dark screens. */
 @Composable
 internal fun SearchBox(query: String, onQuery: (String) -> Unit, hint: String, modifier: Modifier = Modifier) {
+    val source = remember { MutableInteractionSource() }
     Row(
-        modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(27.dp)).background(paper(0.09f)).padding(horizontal = 18.dp, vertical = 6.dp),
+        modifier.tvFocusRingOf(source, RoundedCornerShape(27.dp)).fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(27.dp)).background(paper(0.09f)).padding(horizontal = 18.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Filled.Search, contentDescription = null, tint = Soft, modifier = Modifier.size(20.dp))
         val style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp)
         BasicTextField(
-            value = query, onValueChange = onQuery, singleLine = true, textStyle = style.copy(color = Paper), cursorBrush = SolidColor(Paper),
+            value = query, onValueChange = onQuery, interactionSource = source, singleLine = true, textStyle = style.copy(color = Paper), cursorBrush = SolidColor(Paper),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Search),
             modifier = Modifier.weight(1f).padding(start = 12.dp).semantics { contentDescription = hint },
             decorationBox = { inner ->
@@ -133,7 +137,7 @@ internal fun SearchBox(query: String, onQuery: (String) -> Unit, hint: String, m
 @Composable
 internal fun TickRow(name: String, sub: String, image: String?, on: Boolean, square: Boolean = false, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 66.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Checkbox, onClick = onClick).semantics { selected = on }.padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 66.dp).tvFocusRing(RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Checkbox, onClick = onClick).semantics { selected = on }.padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Portrait(name, image, 48.dp, shape = if (square) RoundedCornerShape(8.dp) else CircleShape)

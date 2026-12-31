@@ -21,6 +21,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.sync.R
 import com.stash.feature.sync.SyncViewModel
@@ -57,6 +58,7 @@ internal fun SyncDownloadsRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
+                .tvFocusRingAround(above = 0.dp)
                 .clickable(onClick = onClick, role = Role.Button)
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

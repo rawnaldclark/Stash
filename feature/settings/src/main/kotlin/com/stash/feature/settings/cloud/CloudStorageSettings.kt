@@ -1,6 +1,9 @@
 package com.stash.feature.settings.cloud
 
 import com.stash.core.ui.components.StashAlertDialog
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import android.content.Context
@@ -37,10 +40,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -619,7 +620,7 @@ private fun CloudFolderPicker(state: CloudBrowseState, viewModel: CloudStorageVi
                     else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         items(state.entries, key = { it.id }) { entry ->
                             Row(
-                                Modifier.fillMaxWidth().clickable { viewModel.enter(entry) }.padding(vertical = 10.dp, horizontal = 4.dp),
+                                Modifier.fillMaxWidth().tvFocusRingAround(above = 0.dp).clickable { viewModel.enter(entry) }.padding(vertical = 10.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(Icons.Rounded.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))

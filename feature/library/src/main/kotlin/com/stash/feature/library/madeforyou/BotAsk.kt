@@ -43,11 +43,14 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -91,6 +94,10 @@ import com.stash.feature.library.record.paper
 import com.stash.feature.library.record.question
 import com.stash.feature.library.record.small
 import com.stash.feature.library.record.textScale
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.core.ui.components.tvOverPage
+import com.stash.core.ui.components.tvPage
 
 /** The height the ask needs for its words and buttons, larger with large [text]; its record gets the rest, and grows when the openings go. */
 internal fun askNeed(state: MadeForYouUiState, text: Float = 1f): Dp =
@@ -107,8 +114,9 @@ private enum class Tray { Length, Balance }
 /** The ask: one line in the listener's own words, three ways to start from what they play, and what to keep to in one row of chips. */
 @Composable
 internal fun AskPane(state: MadeForYouUiState, actions: BotActions, words: Dp, scroll: ScrollState, onLeaveOut: () -> Unit) {
+    val page = remember { FocusRequester() }
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp)) {
+        Column(Modifier.fillMaxSize().tvPage(page).verticalScroll(scroll).padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(words))
             // A free playlist is not Opus's, so nothing on a free listener's screens says it is.
             Kick(stringResource(if (state.free) R.string.madeforyou_bot_kick_free else R.string.madeforyou_bot_kick_opus))
@@ -123,7 +131,7 @@ internal fun AskPane(state: MadeForYouUiState, actions: BotActions, words: Dp, s
             Spacer(Modifier.navigationBarsPadding().height(108.dp))
         }
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, .42f to Ink.copy(alpha = .94f), 1f to Ink))
+            Modifier.align(Alignment.BottomCenter).tvOverPage(page, FocusDirection.Up).fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, .42f to Ink.copy(alpha = .94f), 1f to Ink))
                 .navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 30.dp, bottom = 14.dp),
         ) {
             val resources = LocalResources.current
@@ -145,7 +153,7 @@ private fun Line(value: String, onChange: (String) -> Unit) {
             value = value, onValueChange = onChange, textStyle = style.copy(color = Paper), cursorBrush = SolidColor(Paper), maxLines = 5,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-            modifier = Modifier.weight(1f).semantics { contentDescription = label },
+            modifier = Modifier.weight(1f).tvFocusRingAround(above = 0.dp).semantics { contentDescription = label },
             decorationBox = { inner ->
                 Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) Text(stringResource(R.string.madeforyou_ask_hint), style = style, color = paper(0.55f), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -154,7 +162,7 @@ private fun Line(value: String, onChange: (String) -> Unit) {
             },
         )
         if (value.isNotEmpty()) {
-            Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { onChange("") }.semantics { contentDescription = clear }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(48.dp).tvFocusRing(CircleShape).clip(CircleShape).clickable(role = Role.Button) { onChange("") }.semantics { contentDescription = clear }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.Close, null, tint = Soft, modifier = Modifier.size(20.dp))
             }
         }
@@ -165,7 +173,7 @@ private fun Line(value: String, onChange: (String) -> Unit) {
 @Composable
 private fun OpeningRow(opening: Opening, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = OPENING).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).padding(end = 8.dp, top = 4.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth().heightIn(min = OPENING).tvFocusRing(RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).padding(end = 8.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         Sleeve(opening.cover, 44.dp, corner = 7.dp, flat = true)
@@ -226,7 +234,7 @@ internal fun PickerList(state: MadeForYouUiState, actions: BotActions) {
             listOf(R.string.madeforyou_picker_tab_artists, R.string.madeforyou_picker_tab_playlists).forEachIndexed { i, name ->
                 val on = state.tab == i
                 Column(
-                    Modifier.clickable(interactionSource = null, indication = null, role = Role.Tab) { actions.setTab(i) }.semantics { selected = on }.heightIn(min = 48.dp),
+                    Modifier.tvFocusRingAround(above = 0.dp, color = Paper).clickable(interactionSource = null, indication = null, role = Role.Tab) { actions.setTab(i) }.semantics { selected = on }.heightIn(min = 48.dp),
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Text(stringResource(name), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = 0.sp), color = if (on) Paper else paper(0.55f))

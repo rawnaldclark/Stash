@@ -67,4 +67,9 @@
     <string name="made_playlist_delete_text">Songs you downloaded or liked stay. If you shared the playlist, its link stops working. This can\'t be undone.</string>
     <string name="made_playlist_delete_everywhere">It\'s deleted on all your devices.</string>
     <string name="made_playlist_delete_confirm">Delete</string>
+
+    <!-- On a TV, TalkBack's name for the handle that moves a row (the queue, Home layout). OK picks the row up, the remote's
+         up and down arrows move it, OK again leaves it there. The second one is read while the row is picked up. -->
+    <string name="tv_reorder_pick_up">Move. Press OK, then up or down</string>
+    <string name="tv_reorder_held">Moving. Press OK when it\'s in place</string>
 </resources>

@@ -36,6 +36,7 @@ import com.stash.core.common.constants.StashConstants
 import com.stash.core.ui.R
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.ambient.rememberLiveReducedMotion
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashMotion
 import com.stash.core.ui.theme.StashTheme
 
@@ -103,6 +104,7 @@ fun StreamingModeChip(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .semantics(mergeDescendants = true) { contentDescription = description }
+            .tvFocusRing(CircleShape)
             .clip(CircleShape)
             .background(fillColor, CircleShape)
             .border(1.dp, hairline, CircleShape)

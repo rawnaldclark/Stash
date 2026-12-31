@@ -29,11 +29,9 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +65,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.data.db.dao.SavedSongsOnPhone
 import com.stash.core.data.mix.LastFmRecommendationState
 import com.stash.core.model.PlaylistType
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.core.ui.components.tvFocusRingOf
+import com.stash.core.ui.components.tvInnerButtons
+import com.stash.core.ui.components.tvSkipped
 import com.stash.core.ui.theme.SpaceGrotesk
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.sync.components.CoverTile
@@ -466,9 +472,10 @@ private fun PlaylistSaveRow(
             offState = stringResource(R.string.sync_in_library_off),
             onToggle = onSetInLibrary,
         )
+        // The cover opens what its words do: one stop for a remote, not two. Right from the words goes to the Stack pill.
         CoverTile(url = row.artUrl, modifier = Modifier.size(56.dp).alpha(if (inLibrary) 1f else 0.4f)
-            .clickable(role = Role.Button, onClick = onOpen))
-        Column(Modifier.weight(1f).clickable(role = Role.Button, onClick = onOpen), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            .tvSkipped().clickable(role = Role.Button, onClick = onOpen))
+        Column(Modifier.weight(1f).tvInnerButtons().tvFocusRingAround().clickable(role = Role.Button, onClick = onOpen), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = row.name,
                 style = MaterialTheme.typography.bodyLarge,
@@ -518,6 +525,7 @@ private fun StackPill(stacking: Boolean, playlistName: String, onToggle: (Boolea
     Row(
         modifier = Modifier
             .padding(top = 4.dp)
+            .tvFocusRing(shape)
             .clip(shape)
             .then(
                 if (stacking) Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
@@ -555,6 +563,7 @@ private fun OutOfLibraryHeader(count: Int, expanded: Boolean, onToggle: () -> Un
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 10.dp)
+            .tvFocusRingAround(corner = 10.dp, above = 0.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(role = Role.Button, onClick = onToggle)
             .semantics { stateDescription = expandedDesc }
@@ -586,6 +595,7 @@ private fun TabPill(label: String, selected: Boolean, onClick: () -> Unit) {
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
+            .tvFocusRing(RoundedCornerShape(17.dp))
             .clip(RoundedCornerShape(17.dp))
             .background(if (selected) MaterialTheme.colorScheme.onBackground else StashTheme.extendedColors.glassBackgroundHover)
             .clickable(role = Role.Tab, onClick = onClick)
@@ -595,10 +605,12 @@ private fun TabPill(label: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val source = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(44.dp)
+            .tvFocusRingOf(source, RoundedCornerShape(22.dp))
             .clip(RoundedCornerShape(22.dp))
             .background(StashTheme.extendedColors.glassBackgroundHover)
             .padding(start = 14.dp, end = 4.dp),
@@ -617,6 +629,7 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier
             BasicTextField(
                 value = query,
                 onValueChange = onQueryChange,
+                interactionSource = source,
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -647,6 +660,7 @@ private fun DiscoverMixesRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRingAround(above = 0.dp)
             .clickable { onChange(!enabled) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -726,6 +740,7 @@ private fun OtherAccountMixesRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRingAround(above = 0.dp)
             .clickable { onChange(!enabled) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -758,6 +773,7 @@ private fun SyncSavedAlbumsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRingAround(above = 0.dp)
             .clickable { onChange(!enabled) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -831,6 +847,7 @@ private fun LastFmManageContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .tvFocusRingAround(above = 0.dp)
                 .clickable(enabled = state.connected) { onToggle(!state.enabled) }
                 .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

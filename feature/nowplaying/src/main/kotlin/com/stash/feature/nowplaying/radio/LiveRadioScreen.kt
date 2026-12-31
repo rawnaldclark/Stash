@@ -3,6 +3,7 @@ package com.stash.feature.nowplaying.radio
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,18 +34,15 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -95,6 +93,12 @@ import com.stash.core.ui.components.SaveToPlaylistSheet
 import com.stash.core.ui.components.SectionHeader
 import com.stash.core.ui.components.StashModalBottomSheet
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingOf
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.core.ui.icons.RadioSignal
 import com.stash.core.ui.util.formatDuration
 import com.stash.feature.nowplaying.NowPlayingUiState
@@ -379,7 +383,7 @@ private fun StationRow(
         leadingContent = { Icon(RadioSignal.Icon, null, tint = if (on) accent else MaterialTheme.colorScheme.onSurfaceVariant) },
         trailingContent = { StationStar(station, favourite, onStar) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.clickable(role = Role.Button, onClick = onTune),
+        modifier = Modifier.tvInnerButtons().tvFocusRing().clickable(role = Role.Button, onClick = onTune),
     )
 }
 
@@ -468,8 +472,10 @@ private fun SearchBox(
     val on = MaterialTheme.colorScheme.onSurface
     val prompt = stringResource(hint)
     val keyboard = LocalSoftwareKeyboardController.current
+    val source = remember { MutableInteractionSource() }
     Row(
         modifier
+            .tvFocusRingOf(source, CircleShape)
             .fillMaxWidth()
             .height(48.dp)
             .clip(CircleShape)
@@ -486,6 +492,7 @@ private fun SearchBox(
             BasicTextField(
                 value = query,
                 onValueChange = onQuery,
+                interactionSource = source,
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = on),
                 cursorBrush = SolidColor(on),

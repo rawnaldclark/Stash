@@ -1,5 +1,6 @@
 package com.stash.feature.settings
 
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import android.widget.Toast
@@ -211,7 +212,7 @@ private fun OpenSourceNoticesDialog(onDismiss: () -> Unit) {
             )
         },
         confirmButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss) {
                 androidx.compose.material3.Text(stringResource(R.string.settings_open_source_notices_close))
             }
         },

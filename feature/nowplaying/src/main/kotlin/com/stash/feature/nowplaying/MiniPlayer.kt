@@ -81,6 +81,9 @@ import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.LocalListenTogetherRole
 import com.stash.core.ui.components.chromeGlass
 import com.stash.core.ui.components.motion.pressScale
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.feature.nowplaying.listen.ListenTogetherViewModel
 import com.stash.feature.nowplaying.listen.MiniSessionFaces
 import com.stash.feature.nowplaying.ui.hasNextInQueue
@@ -258,9 +261,10 @@ fun MiniPlayer(
                             .playerSheetDrag(sheet)
                     },
                 )
-                .pressScale(press)
+                .pressScale(press, ringOnIt = MiniShape)
                 .dropShadow(MiniShape, MiniShadow)
                 .chromeGlass(MiniShape)
+                .tvInnerButtons()
                 .clickable(interactionSource = press, indication = ripple(), onClick = onExpand)
                 // The swipe's TalkBack equivalent. Next already has its button; Previous has none.
                 .semantics {
@@ -292,8 +296,10 @@ fun MiniPlayer(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(contentLayer)
-                    // end 4 + the next slot's 6dp of spare width = the web's 10dp to the icon.
-                    .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    // end 4 + the next slot's 6dp of spare width = the web's 10dp to the icon. 6 over and under: the
+                    // controls' 48dp slots fit whole (they were squeezed to 44, and a TV's ring round them to an oval).
+                    // The 44dp cover stands in the middle of that, 8dp in, as before.
+                    .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -437,7 +443,7 @@ fun MiniPlayer(
                                 // "Chrome on Windows" in the accent, as Spotify's device line; a tap opens Play on.
                                 androidx.compose.foundation.layout.Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.clickable(onClick = { showPlayOn = true }),
+                                    modifier = Modifier.tvFocusRingAround().clickable(onClick = { showPlayOn = true }),
                                 ) {
                                     Icon(
                                         Icons.Default.CastConnected,
@@ -507,6 +513,7 @@ fun MiniPlayer(
                     Box(
                         modifier = Modifier
                             .size(MiniTouchTarget)
+                            .tvFocusRing(CircleShape)
                             .clickable(
                                 interactionSource = playPress,
                                 indication = null,
@@ -522,7 +529,8 @@ fun MiniPlayer(
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
-                                .pressScale(playPress)
+                                // The slot has the ring.
+                                .pressScale(playPress, ring = false)
                                 .clip(CircleShape)
                                 .drawBehind { drawRect(chrome.accent) }
                                 .indication(playPress, ripple(color = chrome.onAccent)),
@@ -590,6 +598,7 @@ private fun MiniIconButton(onClick: () -> Unit, content: @Composable () -> Unit)
     Box(
         modifier = Modifier
             .size(MiniTouchTarget)
+            .tvFocusRing(CircleShape)
             .clickable(
                 interactionSource = null,
                 indication = ripple(bounded = false, radius = 18.dp),

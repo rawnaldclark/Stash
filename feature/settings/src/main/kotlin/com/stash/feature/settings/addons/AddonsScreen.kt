@@ -1,5 +1,8 @@
 package com.stash.feature.settings.addons
 
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.animation.animateColorAsState
@@ -25,7 +28,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -417,6 +419,8 @@ private fun AddonRow(
             modifier = Modifier
                 .weight(1f)
                 // One stop for TalkBack (the name and the lines under it, with the moves); the switch stays a stop of its own.
+                .tvInnerButtons()
+                .tvFocusRing()
                 .clickable(role = Role.Button, onClick = onOpen)
                 .semantics(mergeDescendants = true) {
                     customActions = buildList {

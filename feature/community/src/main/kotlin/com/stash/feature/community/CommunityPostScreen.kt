@@ -29,17 +29,14 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -65,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.focusable
 import com.stash.core.model.community.CommunityPost
 import com.stash.core.model.share.ShareConfig
 import com.stash.core.model.share.SharedTrack
@@ -73,6 +71,11 @@ import com.stash.core.ui.ambient.rememberCoverRoles
 import com.stash.core.ui.components.LocalAppSnackbar
 import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.isTv
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.community.CommunityPostViewModel.UiState
 import com.stash.feature.community.sessions.ListLabel
 import com.stash.feature.community.sessions.listRow
@@ -283,6 +286,7 @@ private fun PostWords(post: CommunityPost, now: Long, openingArtist: Boolean, on
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .heightIn(min = 40.dp)
+            .tvFocusRingAround(corner = 8.dp, above = 0.dp)
             .clip(RoundedCornerShape(8.dp))
             .clickable(enabled = !openingArtist, role = Role.Button, onClick = onArtist),
     ) {
@@ -362,7 +366,8 @@ internal fun RingButton(icon: ImageVector, label: String, enabled: Boolean, onCl
 @Composable
 private fun SongLine(t: SharedTrack) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        // Nothing to press here, but a remote moves down a long list only from one stop to the next.
+        Modifier.fillMaxWidth().then(if (isTv()) Modifier.tvFocusRingAround(above = 0.dp).focusable() else Modifier).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

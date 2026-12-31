@@ -21,7 +21,6 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.stash.core.model.MusicSource
 import com.stash.core.model.Track
+import com.stash.core.ui.components.buttons.IconButton
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.ui.util.songLengthText
 
@@ -91,10 +91,12 @@ fun DetailTrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(rowBackground)
+            .tvInnerButtons()
+            .tvFocusRing()
             .combinedClickable(
                 onClick = onClick,
                 onLongClickLabel = selectLongClickLabel(selectionActive, onLongPress),
-                onLongClick = onLongPress,
+                onLongClick = tvMenuOr(onLongPress, onMoreClick.takeIf { !selectionActive && trailing == null }),
             )
             .selectionRowSemantics(selectionActive, selected)
             .padding(horizontal = 20.dp, vertical = 10.dp),

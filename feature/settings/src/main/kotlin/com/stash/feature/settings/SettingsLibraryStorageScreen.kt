@@ -1,6 +1,9 @@
 package com.stash.feature.settings
 
 import com.stash.core.ui.components.StashAlertDialog
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import android.app.Activity
@@ -23,11 +26,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -520,6 +521,7 @@ fun SettingsLibraryStorageScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .tvFocusRingAround(above = 0.dp)
                                         .selectable(
                                             selected = selected == option.scope,
                                             role = Role.RadioButton,
@@ -592,6 +594,7 @@ fun SettingsLibraryStorageScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .tvFocusRingAround(above = 0.dp)
                                         .selectable(
                                             selected = selectedScope == option.scope,
                                             role = Role.RadioButton,
@@ -968,7 +971,7 @@ private fun LibStorageMoveLibrarySection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(8.dp))
-            androidx.compose.material3.OutlinedButton(
+            OutlinedButton(
                 onClick = onStart,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.outlinedButtonColors(
@@ -1004,7 +1007,7 @@ private fun LibStorageMoveLibrarySection(
                 color = MaterialTheme.colorScheme.primary,
             )
             Spacer(modifier = Modifier.height(8.dp))
-            androidx.compose.material3.TextButton(
+            TextButton(
                 onClick = onCancel,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -1034,7 +1037,7 @@ private fun LibStorageMoveLibrarySection(
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            androidx.compose.material3.TextButton(
+            TextButton(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -1054,7 +1057,7 @@ private fun LibStorageMoveLibrarySection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(8.dp))
-            androidx.compose.material3.TextButton(
+            TextButton(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -1103,7 +1106,7 @@ private fun LibStorageReorganizeSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(8.dp))
-            androidx.compose.material3.OutlinedButton(
+            OutlinedButton(
                 onClick = onStart,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.outlinedButtonColors(
@@ -1136,7 +1139,7 @@ private fun LibStorageReorganizeSection(
                 color = MaterialTheme.colorScheme.primary,
             )
             Spacer(modifier = Modifier.height(8.dp))
-            androidx.compose.material3.TextButton(
+            TextButton(
                 onClick = onCancel,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -1169,7 +1172,7 @@ private fun LibStorageReorganizeSection(
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            androidx.compose.material3.TextButton(
+            TextButton(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -1189,7 +1192,7 @@ private fun LibStorageReorganizeSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(8.dp))
-            androidx.compose.material3.TextButton(
+            TextButton(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
             ) {

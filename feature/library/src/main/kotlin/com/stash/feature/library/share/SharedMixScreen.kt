@@ -21,14 +21,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +44,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.model.share.ShareConfig
 import com.stash.core.model.share.SharedTrack
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.ui.util.formatDuration
 import com.stash.core.ui.util.formatTotalDuration
@@ -171,7 +172,7 @@ fun SharedMixScreen(
                             IconButton(
                                 onClick = { viewModel.saveCopy(onJoinedPlaylist) },
                                 enabled = !s.busy,
-                                modifier = Modifier.size(48.dp).background(glass, RoundedCornerShape(12.dp)),
+                                modifier = Modifier.tvFocusRing(RoundedCornerShape(12.dp)).size(48.dp).background(glass, RoundedCornerShape(12.dp)),
                             ) {
                                 Icon(Icons.Default.LibraryAdd, contentDescription = stringResource(R.string.shared_mix_cd_save_copy), tint = MaterialTheme.colorScheme.onSurface)
                             }

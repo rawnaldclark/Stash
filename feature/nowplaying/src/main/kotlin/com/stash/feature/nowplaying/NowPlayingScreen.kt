@@ -2,6 +2,12 @@
 
 package com.stash.feature.nowplaying
 
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -22,6 +28,12 @@ import androidx.compose.ui.platform.LocalDensity
 import com.stash.core.data.backcover.BackCoverAlbum
 import com.stash.core.data.prefs.NowPlayingAction
 import com.stash.core.ui.components.StashAlertDialog
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvChipRing
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.nowplaying.ui.CompactCover
 import com.stash.feature.nowplaying.ui.LyricsMenuButton
 import com.stash.feature.nowplaying.ui.LyricsModeHeader
@@ -75,13 +87,13 @@ import com.stash.core.media.SleepTimerController
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.IconButton
+import com.stash.core.ui.components.buttons.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.stash.core.ui.components.StashModalBottomSheet
+import com.stash.core.ui.components.isTv
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -139,6 +151,8 @@ import com.stash.feature.nowplaying.sheet.PlayerSheetMath
 import com.stash.feature.nowplaying.sheet.PlayerSheetState
 import com.stash.feature.nowplaying.sheet.PlayerSheetAnchor
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.border
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
@@ -463,14 +477,25 @@ fun NowPlayingScreen(
     // TalkBack: when the player settles open, focus moves to its Dismiss button, so the reader
     // starts at the top of the player rather than wherever it was on the page behind.
     val dismissFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val tvPlayFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val lyricsTv = isTv()
     if (sheet != null) {
         val a11yContext = LocalContext.current
         LaunchedEffect(sheet) {
             androidx.compose.runtime.snapshotFlow { sheet.settledAnchor }.collect { anchor ->
                 val am = a11yContext.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE)
                     as? android.view.accessibility.AccessibilityManager
-                if (anchor == PlayerSheetAnchor.FULL && am?.isTouchExplorationEnabled == true) {
-                    runCatching { dismissFocus.requestFocus() }
+                if (anchor == PlayerSheetAnchor.FULL) {
+                    val tvRemote = a11yContext.isTv()
+                    val talkBack = am?.isTouchExplorationEnabled == true
+                    if (tvRemote || talkBack) {
+                        androidx.compose.runtime.withFrameNanos { }
+                        if (sheet.targetAnchor == PlayerSheetAnchor.FULL) {
+                            // Guest sessions have no standard transport row.
+                            val playingFocused = !talkBack && runCatching { tvPlayFocus.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)
+                            if (!playingFocused) runCatching { dismissFocus.requestFocus() }
+                        }
+                    }
                 }
             }
         }
@@ -994,7 +1019,7 @@ fun NowPlayingScreen(
                 )
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(
+                TextButton(
                     onClick = {
                         viewModel.deleteCurrentTrack(alsoBlock = pendingBlock)
                         pendingWrongMatchDelete = null
@@ -1007,7 +1032,7 @@ fun NowPlayingScreen(
                 }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { pendingWrongMatchDelete = null }) {
+                TextButton(onClick = { pendingWrongMatchDelete = null }) {
                     androidx.compose.material3.Text(stringResource(R.string.cast_cancel))
                 }
             },
@@ -1036,7 +1061,7 @@ fun NowPlayingScreen(
                         modifier = Modifier.height(4.dp),
                     )
                     if (!track.isFlac) {
-                        androidx.compose.material3.OutlinedButton(
+                        OutlinedButton(
                             onClick = {
                                 viewModel.findInFlacForCurrentTrack()
                                 showWrongMatchDialog = false
@@ -1046,7 +1071,7 @@ fun NowPlayingScreen(
                             androidx.compose.material3.Text(stringResource(R.string.np_wrong_match_find_flac))
                         }
                     }
-                    androidx.compose.material3.OutlinedButton(
+                    OutlinedButton(
                         onClick = {
                             viewModel.flagCurrentTrackAsWrongMatch()
                             showWrongMatchDialog = false
@@ -1058,7 +1083,7 @@ fun NowPlayingScreen(
                     // Both deletes confirm first (pendingWrongMatchDelete below), as deletes do
                     // elsewhere: "Delete from library" looked exactly like the harmless option
                     // above it, and one mis-tap skipped the song and deleted file and row.
-                    androidx.compose.material3.OutlinedButton(
+                    OutlinedButton(
                         onClick = {
                             pendingWrongMatchDelete = false
                             showWrongMatchDialog = false
@@ -1070,7 +1095,7 @@ fun NowPlayingScreen(
                     ) {
                         androidx.compose.material3.Text(stringResource(R.string.np_wrong_match_delete))
                     }
-                    androidx.compose.material3.Button(
+                    Button(
                         onClick = {
                             pendingWrongMatchDelete = true
                             showWrongMatchDialog = false
@@ -1085,7 +1110,7 @@ fun NowPlayingScreen(
                 }
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(
+                TextButton(
                     onClick = { showWrongMatchDialog = false },
                 ) {
                     androidx.compose.material3.Text(stringResource(R.string.cast_cancel))
@@ -1217,6 +1242,7 @@ fun NowPlayingScreen(
                             ui = sessionUi,
                         )
                     } else PlaybackControls(
+                        playFocus = tvPlayFocus,
                         // The player's intent, not isPlaying (false while buffering): the button shows
                         // Pause, and pauses, while a stream stalls. A paused buffer shows Play, not a spinner.
                         isPlaying = uiState.playWhenReady || uiState.isPlaying,
@@ -1701,8 +1727,15 @@ fun NowPlayingScreen(
                                         .fillMaxWidth()
                                         .weight(1f)
                                         .padding(top = 4.dp)
+                                        .then(if (lyricsTv) Modifier.onPreviewKeyEvent { event ->
+                                            // Right jumps straight from any lyric to the visible transport.
+                                            if (event.key == Key.DirectionRight && event.type == KeyEventType.KeyDown) {
+                                                tvPlayFocus.requestFocus(FocusDirection.Enter)
+                                            } else false
+                                        } else Modifier)
                                         .then(paneEnter)
                                         .then(controlsLayer),
+                                    onRemoteIdle = { runCatching { tvPlayFocus.requestFocus(FocusDirection.Enter) } },
                                 )
                                 foot(Modifier.then(controlsLayer).padding(horizontal = spacing.sidePadding.dp).then(footShared))
                                 Spacer(modifier = Modifier.height(LyricsFootBottom))
@@ -1833,6 +1866,7 @@ private fun NowPlayingBody(
     art: @Composable () -> Unit,
     stack: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
+    val tv = isTv()
     val spacing = com.stash.feature.nowplaying.ui.LocalNpSpacing.current
     val gapTop = spacing.gapTop.dp
     val gapArt = spacing.gapArt.dp
@@ -1846,6 +1880,17 @@ private fun NowPlayingBody(
     ) { (artM, stackM), constraints ->
         val w = constraints.maxWidth
         val h = constraints.maxHeight
+        if (tv && w > h && h > 0) {
+            val gap = 32.dp.roundToPx().coerceAtMost(w / 10)
+            val side = minOf(h, (w - gap) * 42 / 100, 420.dp.roundToPx())
+            val right = w - side - gap
+            val cover = artM.first().measure(androidx.compose.ui.unit.Constraints.fixed(side, side))
+            val controls = stackM.first().measure(constraints.copy(minWidth = right, maxWidth = right, minHeight = 0))
+            layout(w, h) {
+                cover.placeRelative(0, (h - side) / 2)
+                controls.placeRelative(side + gap, (h - controls.height).coerceAtLeast(0) / 2)
+            }
+        } else {
         val loose = constraints.copy(minWidth = w, maxWidth = w, minHeight = 0)
         val stackP = stackM.first().measure(loose)
         val avail = (h - stackP.height).coerceAtLeast(0)
@@ -1886,6 +1931,7 @@ private fun NowPlayingBody(
                 )
             }
             stackP.place(0, textTop)
+        }
         }
     }
 }
@@ -1955,7 +2001,7 @@ private fun TrackInfoBlock(
     sideCaption: Boolean = false,
 ) {
     val tapToArtist = if (track != null) {
-        Modifier.clickable(enabled = !resolvingArtist) { onTrackInfoTapped() }
+        Modifier.tvFocusRingAround(color = npInk()).clickable(enabled = !resolvingArtist) { onTrackInfoTapped() }
     } else {
         Modifier
     }
@@ -2125,7 +2171,7 @@ private fun TitleActionButton(
 ) {
     val visual = actionVisual(action, visualState, androidx.compose.ui.platform.LocalResources.current, pinned = true)
     WithAlbumChrome { chrome ->
-        IconButton(onClick = { onAction(action) }, modifier = modifier.size(26.dp)) {
+        IconButton(onClick = { onAction(action) }, modifier = modifier.size(26.dp).tvFocusRing(CircleShape, npInk())) {
             val tint = if (visual.active) chrome.accent else npInk().copy(alpha = 0.7f)
             if (action == NowPlayingAction.RADIO) {
                 // The live Signal glyph: still, in the accent while a station is on air.
@@ -2320,6 +2366,7 @@ private val ArtGlowShape = RoundedCornerShape(20.dp)
  */
 @Composable
 private fun PlaybackControls(
+    playFocus: androidx.compose.ui.focus.FocusRequester,
     isPlaying: Boolean,
     isBuffering: Boolean,
     shuffleEnabled: Boolean,
@@ -2335,6 +2382,15 @@ private fun PlaybackControls(
     val chrome = LocalAlbumChrome.current
     // Read here, so a crossfade recomposes this row only. The play button's fill is read at draw.
     val accentColor = chrome.accent
+    val tvRemote = isTv()
+    @Composable
+    fun remoteRing(): Modifier {
+        if (!tvRemote) return Modifier
+        var focused by remember { mutableStateOf(false) }
+        return Modifier.onFocusChanged { focused = it.isFocused }
+            .then(if (focused) Modifier.border(3.dp, Color.White, CircleShape)
+                .border(5.dp, Color.Black.copy(alpha = 0.35f), CircleShape) else Modifier)
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -2343,7 +2399,7 @@ private fun PlaybackControls(
         // Shuffle; in a session, an empty slot that keeps Play centred.
         if (onReact != null) {
             Spacer(Modifier.size(48.dp))
-        } else IconButton(onClick = onToggleShuffle) {
+        } else IconButton(onClick = onToggleShuffle, modifier = remoteRing()) {
             Icon(
                 imageVector = Icons.Default.Shuffle,
                 contentDescription = stringResource(R.string.np_cd_shuffle),
@@ -2353,7 +2409,7 @@ private fun PlaybackControls(
         }
 
         // Previous
-        IconButton(onClick = onSkipPrevious) {
+        IconButton(onClick = onSkipPrevious, modifier = remoteRing()) {
             Icon(
                 imageVector = Icons.Default.SkipPrevious,
                 contentDescription = stringResource(R.string.np_cd_previous),
@@ -2369,7 +2425,7 @@ private fun PlaybackControls(
         // COMMAND_PLAY_PAUSE is valid during STATE_BUFFERING).
         IconButton(
             onClick = onPlayPauseClick,
-            modifier = Modifier
+            modifier = Modifier.focusRequester(playFocus).then(remoteRing())
                 .size(64.dp)
                 .clip(CircleShape)
                 // A solid accent, exactly the mini player's play button (it used to fade to 70 %
@@ -2395,7 +2451,7 @@ private fun PlaybackControls(
         }
 
         // Next
-        IconButton(onClick = onSkipNext) {
+        IconButton(onClick = onSkipNext, modifier = remoteRing()) {
             Icon(
                 imageVector = Icons.Default.SkipNext,
                 contentDescription = stringResource(R.string.np_cd_next),
@@ -2406,10 +2462,10 @@ private fun PlaybackControls(
 
         // Repeat; in a session, React.
         if (onReact != null) {
-            IconButton(onClick = onReact) {
+            IconButton(onClick = onReact, modifier = remoteRing()) {
                 Icon(Icons.Default.AddReaction, contentDescription = stringResource(R.string.listen_cd_react), tint = npInk())
             }
-        } else IconButton(onClick = onCycleRepeatMode) {
+        } else IconButton(onClick = onCycleRepeatMode, modifier = remoteRing()) {
             Icon(
                 imageVector = when (repeatMode) {
                     RepeatMode.ONE -> Icons.Default.RepeatOne
@@ -2447,7 +2503,7 @@ private fun QualityLine(
 ) {
     val signalPathLabel = stringResource(R.string.np_cd_show_signal_path)
     val tap = if (onClick != null) {
-        Modifier.clickable(onClickLabel = signalPathLabel, onClick = onClick)
+        Modifier.tvFocusRingAround(color = npInk()).clickable(onClickLabel = signalPathLabel, onClick = onClick)
     } else {
         Modifier
     }
@@ -2504,6 +2560,7 @@ private fun SleepTimerSheet(
 ) {
     val extendedColors = com.stash.core.ui.theme.StashTheme.extendedColors
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = extendedColors.elevatedSurface,
@@ -2597,7 +2654,7 @@ private fun CustomSleepTimerDialog(
             )
         },
         confirmButton = {
-            androidx.compose.material3.TextButton(
+            TextButton(
                 onClick = { parsedMinutes?.let(onConfirm) },
                 enabled = parsedMinutes != null && parsedMinutes > 0,
             ) {
@@ -2605,7 +2662,7 @@ private fun CustomSleepTimerDialog(
             }
         },
         dismissButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.cast_cancel)) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cast_cancel)) }
         },
     )
 }
@@ -2701,7 +2758,7 @@ private fun SpeedSheet(
                                         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                         selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     ),
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).tvChipRing(),
                                 )
                             }
                         }
@@ -2739,7 +2796,7 @@ private fun SpeedSheet(
                         )
                     }
                     if (onMeasureAgain != null) {
-                        androidx.compose.material3.TextButton(
+                        TextButton(
                             onClick = onMeasureAgain,
                             enabled = !measuringTuning,
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
@@ -2808,7 +2865,7 @@ private fun TuningChips(tuningHz: Float, onSelect: (Float) -> Unit, onCustom: ()
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             ),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).tvChipRing(),
                         )
                     }
                 }

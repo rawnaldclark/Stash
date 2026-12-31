@@ -102,6 +102,9 @@ import com.stash.feature.library.record.small
 import com.stash.feature.library.record.textScale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.core.ui.components.tvSliderNavigation
 
 /** The years the slider spans; both ends of it means any time. */
 private const val FIRST_YEAR = 1950
@@ -141,7 +144,7 @@ internal fun GenrePane(state: MixBuilderUiState, actions: MixBuilderActions, onA
         }
     }
     Row(
-        Modifier.padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onAll).heightIn(min = 48.dp).padding(end = 8.dp),
+        Modifier.padding(top = 4.dp).tvFocusRingAround(above = 0.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onAll).heightIn(min = 48.dp).padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(stringResource(R.string.mix_builder_all_genres), style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp, letterSpacing = 0.sp), color = Paper)
@@ -212,7 +215,7 @@ internal fun WhenPane(form: MixRecipeForm, actions: MixBuilderActions, onHold: (
                 },
                 valueRange = FIRST_YEAR.toFloat()..LAST_YEAR.toFloat(),
                 // Watches the touch without taking it, so the slider still gets every move.
-                modifier = Modifier.pointerInput(Unit) {
+                modifier = Modifier.tvSliderNavigation().pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         onHold(true)
@@ -284,7 +287,7 @@ private fun SeedTabs(open: SeedTab, onTab: (SeedTab) -> Unit) {
         SeedTab.entries.forEach { tab ->
             val on = tab == open
             Column(
-                Modifier.heightIn(min = 48.dp).semantics { selected = on }.clickable(interactionSource = null, indication = null, role = Role.Tab) { onTab(tab) },
+                Modifier.heightIn(min = 48.dp).tvFocusRingAround(corner = 8.dp, above = 0.dp, color = Paper).semantics { selected = on }.clickable(interactionSource = null, indication = null, role = Role.Tab) { onTab(tab) },
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(stringResource(tab.labelRes), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = 0.sp), color = if (on) Paper else paper(.55f))
@@ -304,7 +307,7 @@ private fun SeedSongRow(songs: List<SeedSong>, picked: Set<String>, full: Boolea
         items(songs, key = { it.key }) { song ->
             val on = song.key in picked
             Column(
-                Modifier.width(94.dp).toggleable(value = on, enabled = on || !full, role = Role.Checkbox, onValueChange = { onToggle(song) })
+                Modifier.width(94.dp).tvFocusRingAround().toggleable(value = on, enabled = on || !full, role = Role.Checkbox, onValueChange = { onToggle(song) })
                     .graphicsLayer { alpha = if (on || !full) 1f else 0.4f },
             ) {
                 Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(paper(.10f)).border(if (on) 3.dp else 0.dp, if (on) Paper else Color.Transparent, RoundedCornerShape(10.dp))) {
@@ -345,7 +348,7 @@ private fun PickedSongs(seeds: List<Seed>, onRemove: (Seed) -> Unit) {
                     Text(seed.artist, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp), color = Soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 val remove = stringResource(R.string.mix_seeds_remove, seed.title, seed.artist)
-                Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { onRemove(seed) }.semantics { contentDescription = remove }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(48.dp).tvFocusRing(CircleShape).clip(CircleShape).clickable(role = Role.Button) { onRemove(seed) }.semantics { contentDescription = remove }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.Close, null, tint = Soft, modifier = Modifier.size(18.dp))
                 }
             }
@@ -388,7 +391,7 @@ private fun answer() = MaterialTheme.typography.titleSmall.copy(fontWeight = Fon
 private fun Answer(on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     Box(
-        modifier.clip(shape).background(paper(if (on) .20f else .09f)).border(if (on) 2.5.dp else 1.dp, if (on) Paper else paper(.08f), shape)
+        modifier.tvFocusRing(shape).clip(shape).background(paper(if (on) .20f else .09f)).border(if (on) 2.5.dp else 1.dp, if (on) Paper else paper(.08f), shape)
             .semantics { selected = on }.clickable(role = Role.Button, onClick = onClick),
         content = content,
     )

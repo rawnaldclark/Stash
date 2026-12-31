@@ -13,6 +13,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -56,6 +57,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -82,6 +85,11 @@ import com.stash.core.ui.components.record.GrooveFeel
 import com.stash.core.ui.components.record.MixRecord
 import com.stash.core.ui.components.record.grooveBands
 import com.stash.core.ui.components.record.rememberCoverTones
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.core.ui.components.tvFocusRingOf
+import com.stash.core.ui.components.tvOverPage
+import com.stash.core.ui.components.tvPage
 import com.stash.core.ui.icons.BotMood
 import com.stash.core.ui.icons.StashBotFace
 import com.stash.core.ui.theme.StashMotion
@@ -229,14 +237,15 @@ internal fun MixBuilderPage(
                 }
                 Dusk(place.words, alpha = if (made == null) 1f else .7f)
 
+                val page = remember { FocusRequester() }
                 if (made != null) {
-                    MadeMixPage(made, words = place.words, list = list, actions = actions, onOpen = onOpenMix, onShare = onShareMix)
+                    Box(Modifier.tvPage(page)) { MadeMixPage(made, words = place.words, list = list, actions = actions, onOpen = onOpenMix, onShare = onShareMix) }
                 } else {
                     // While a finger is on the years slider the page does not scroll: a drag along the slider is never exactly
                     // level, and the page was taking it.
                     var onYears by remember { mutableStateOf(false) }
                     val words by animateDpAsState(place.words, tween(if (rememberReducedMotion()) 0 else STAGE_MS, easing = StageEasing), label = "words")
-                    Column(Modifier.fillMaxSize().verticalScroll(scroll, enabled = !onYears).padding(horizontal = 16.dp)) {
+                    Column(Modifier.fillMaxSize().tvPage(page).verticalScroll(scroll, enabled = !onYears).padding(horizontal = 16.dp)) {
                         Spacer(Modifier.height(words))
                         Kicker(state, actions)
                         AnimatedContent(
@@ -260,10 +269,10 @@ internal fun MixBuilderPage(
                         }
                         Spacer(Modifier.navigationBarsPadding().height(118.dp))
                     }
-                    Footer(state, onNext = actions::next, onMake = actions::save)
+                    Footer(state, Modifier.tvOverPage(page, FocusDirection.Up), onNext = actions::next, onMake = actions::save)
                 }
                 Veil { (scrolled() / 260f).coerceIn(0f, 1f) }
-                TopBar(state, actions, onBack, onMadeForYou)
+                TopBar(state, actions, onBack, onMadeForYou, Modifier.tvOverPage(page, FocusDirection.Down))
             }
         }
     }
@@ -277,9 +286,9 @@ internal fun MixBuilderPage(
 // -- On top ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun TopBar(state: MixBuilderUiState, actions: MixBuilderActions, onBack: () -> Unit, onMadeForYou: (String) -> Unit) {
+private fun TopBar(state: MixBuilderUiState, actions: MixBuilderActions, onBack: () -> Unit, onMadeForYou: (String) -> Unit, modifier: Modifier = Modifier) {
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 16.dp, top = 6.dp).heightIn(min = 48.dp),
+        modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 16.dp, top = 6.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         IconBtn(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.library_back)) { if (state.made != null || !actions.back()) onBack() }
@@ -304,12 +313,13 @@ private fun TopBar(state: MixBuilderUiState, actions: MixBuilderActions, onBack:
 @Composable
 private fun AskStashBot(wide: Boolean, onClick: () -> Unit) {
     val label = stringResource(R.string.mix_builder_ask_stash_bot)
+    val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.heightIn(min = 48.dp).clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        Modifier.heightIn(min = 48.dp).clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.heightIn(min = 42.dp).clip(CircleShape).background(Smoke).padding(start = 6.dp, end = if (wide) 16.dp else 6.dp),
+            Modifier.tvFocusRingOf(source, CircleShape).heightIn(min = 42.dp).clip(CircleShape).background(Smoke).padding(start = 6.dp, end = if (wide) 16.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             StashBotFace(mood = BotMood.Idle, size = 31.dp)
@@ -331,7 +341,7 @@ private fun Kicker(state: MixBuilderUiState, actions: MixBuilderActions) {
         Text(if (state.isEditing) state.form.displayName else stringResource(R.string.mix_builder_new_mix), style = style, color = Soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         if (state.isEditing) {
             val rename = stringResource(R.string.mix_builder_cd_rename)
-            Box(Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = rename) { renaming = true }.semantics { contentDescription = rename }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(32.dp).tvFocusRing(CircleShape).clip(CircleShape).clickable(role = Role.Button, onClickLabel = rename) { renaming = true }.semantics { contentDescription = rename }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.Edit, null, tint = Soft, modifier = Modifier.size(15.dp))
             }
         }
@@ -360,7 +370,7 @@ private fun SayLine(state: MixBuilderUiState, actions: MixBuilderActions, onMade
     )
     if (state.unknown.isNotEmpty() && settled == state.say) {
         Row(
-            Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(18.dp)).background(paper(.14f))
+            Modifier.fillMaxWidth().padding(bottom = 10.dp).tvFocusRing(RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(paper(.14f))
                 .clickable(role = Role.Button, onClickLabel = stringResource(R.string.mix_builder_ask_stash_bot)) { onMadeForYou(state.say.trim()) }.padding(start = 10.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -387,7 +397,7 @@ internal fun LineField(value: String, onChange: (String) -> Unit, hint: String, 
     BasicTextField(
         value = value, onValueChange = onChange, singleLine = true, textStyle = style.copy(color = Paper), cursorBrush = SolidColor(Paper),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { keyboard?.hide(); onDone() }),
-        modifier = modifier.semantics { contentDescription = label },
+        modifier = modifier.tvFocusRingAround(above = 0.dp).semantics { contentDescription = label },
         decorationBox = { inner ->
             Box(contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty()) Text(hint, style = style, color = paper(.55f), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -435,11 +445,11 @@ private fun ClassicRow(classic: Boolean, onChange: (Boolean) -> Unit) {
  * songs fit. On the last question it makes the mix, or saves it.
  */
 @Composable
-private fun BoxScope.Footer(state: MixBuilderUiState, onNext: () -> Unit, onMake: () -> Unit) {
+private fun BoxScope.Footer(state: MixBuilderUiState, modifier: Modifier, onNext: () -> Unit, onMake: () -> Unit) {
     val form = state.form
     val last = state.step == MixStep.Songs
     Box(
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, .42f to Ink.copy(alpha = .94f), 1f to Ink))
+        modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, .42f to Ink.copy(alpha = .94f), 1f to Ink))
             .navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 30.dp, bottom = 14.dp),
         contentAlignment = Alignment.Center,
     ) {

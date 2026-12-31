@@ -1,5 +1,6 @@
 package com.stash.core.data.discography
 
+import com.stash.core.common.onThisDevice
 import com.stash.data.ytmusic.model.AlbumDetail
 
 /**
@@ -53,5 +54,5 @@ class TidalAlbumException(val reason: Reason, cause: Throwable? = null) : Runtim
     }
 
     val canRetry: Boolean get() = reason.canRetry
-    val plainMessage: String get() = reason.message
+    val plainMessage: String get() = reason.message.onThisDevice()
 }

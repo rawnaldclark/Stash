@@ -93,6 +93,7 @@ import com.stash.feature.library.record.paper
 import com.stash.feature.library.record.question
 import com.stash.feature.library.record.small
 import com.stash.feature.library.record.textScale
+import com.stash.core.ui.components.tvFocusRing
 // ── Making it ───────────────────────────────────────────────────────────────────────────────────
 
 /** The playlist under the story, and shorter once the button is there too. */
@@ -241,7 +242,7 @@ internal fun MakingPane(state: MadeForYouUiState, pacer: Pacer, stage: MakingSta
                 }
                 if (!follow && docked) {
                     // Inside the faded zone at the bottom, so it never sits on readable text; the touch target is 48 dp.
-                    Box(Modifier.align(Alignment.BottomCenter).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = stringResource(R.string.madeforyou_cd_jump_latest)) { follow = true }.padding(horizontal = 6.dp), contentAlignment = Alignment.BottomCenter) {
+                    Box(Modifier.align(Alignment.BottomCenter).heightIn(min = 48.dp).tvFocusRing(RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = stringResource(R.string.madeforyou_cd_jump_latest)) { follow = true }.padding(horizontal = 6.dp), contentAlignment = Alignment.BottomCenter) {
                         Row(
                             Modifier.padding(bottom = 4.dp).heightIn(min = 36.dp).clip(CircleShape).background(Color(0xF0161620)).border(1.dp, paper(0.16f), CircleShape).padding(start = 10.dp, end = 16.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -262,7 +263,7 @@ internal fun MakingPane(state: MadeForYouUiState, pacer: Pacer, stage: MakingSta
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 14.sp, lineHeight = 20.sp), color = Soft, modifier = Modifier.weight(1f),
                     )
                     Box(
-                        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = stringResource(R.string.madeforyou_show_now_cd)) { pacer.showNow(feed); follow = true }.padding(horizontal = 14.dp),
+                        Modifier.heightIn(min = 48.dp).tvFocusRing(RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = stringResource(R.string.madeforyou_show_now_cd)) { pacer.showNow(feed); follow = true }.padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center,
                     ) { Text(stringResource(R.string.madeforyou_show_now), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp), color = Paper) }
                 }

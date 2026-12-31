@@ -24,7 +24,6 @@ import androidx.compose.material3.MaterialTheme
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.feature.settings.R
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -129,6 +129,7 @@ fun YouTubeProfileSheet(
     var enteringId by rememberSaveable { mutableStateOf(false) }
     var idText by rememberSaveable { mutableStateOf("") }
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = StashTheme.extendedColors.elevatedSurface,

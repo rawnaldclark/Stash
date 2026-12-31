@@ -42,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
@@ -72,6 +74,9 @@ import com.stash.core.ui.components.record.rememberCoverTones
 import com.stash.core.ui.components.record.rememberSongTones
 import com.stash.core.ui.components.record.shade
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvOverPage
+import com.stash.core.ui.components.tvPage
 import com.stash.core.ui.components.viewAlbumOf
 import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.icons.BotMood
@@ -210,8 +215,9 @@ internal fun BotPage(state: MadeForYouUiState, actions: BotActions, pacer: Pacer
                 }
                 Dusk(place.words, alpha = if (aside) 0f else 1f)
                 val words by animateDpAsState(place.words, tween(if (rememberReducedMotion()) 0 else STAGE_MS, easing = StageEasing), label = "words")
+                val under = remember { FocusRequester() }
                 AnimatedContent(
-                    targetState = stage, label = "stage", modifier = Modifier.fillMaxSize(),
+                    targetState = stage, label = "stage", modifier = Modifier.fillMaxSize().tvPage(under),
                     transitionSpec = { fadeIn(tween(StashMotion.SCREEN_SWAP_MS)) togetherWith fadeOut(tween(StashMotion.DUR_SHORT_MS)) },
                 ) { shown ->
                     when (shown) {
@@ -224,12 +230,12 @@ internal fun BotPage(state: MadeForYouUiState, actions: BotActions, pacer: Pacer
                     }
                 }
                 Veil { (scrolled() / 260f).coerceIn(0f, 1f) }
-                TopBar(state, actions, onBack)
+                TopBar(state, actions, onBack, Modifier.tvOverPage(under, FocusDirection.Down))
                 state.message?.let { m ->
                     Text(
                         m, style = MaterialTheme.typography.bodyMedium, color = Ink,
                         modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 62.dp, start = 20.dp, end = 20.dp)
-                            .clip(RoundedCornerShape(16.dp)).background(Paper).clickable(onClick = actions::dismissMessage).semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 16.dp, vertical = 12.dp),
+                            .tvFocusRing(RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).background(Paper).clickable(onClick = actions::dismissMessage).semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 16.dp, vertical = 12.dp),
                     )
                 }
             }
@@ -244,9 +250,9 @@ internal fun BotPage(state: MadeForYouUiState, actions: BotActions, pacer: Pacer
 private val Balance.lit: Float get() = when (this) { Balance.Mine -> 1f; Balance.Blend -> .5f; Balance.New -> 0f }
 
 @Composable
-private fun TopBar(state: MadeForYouUiState, actions: BotActions, onBack: () -> Unit) {
+private fun TopBar(state: MadeForYouUiState, actions: BotActions, onBack: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 12.dp, top = 6.dp).heightIn(min = 48.dp),
+        modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 12.dp, top = 6.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         IconBtn(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.library_back), onClick = onBack)

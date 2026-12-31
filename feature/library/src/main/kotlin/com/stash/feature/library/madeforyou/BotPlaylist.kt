@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -89,6 +92,12 @@ import com.stash.feature.library.record.question
 import com.stash.feature.library.record.rememberTalkBack
 import com.stash.feature.library.record.small
 import com.stash.feature.library.record.textScale
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.core.ui.components.tvFocusRingOf
+import com.stash.core.ui.components.tvInnerButtons
+import com.stash.core.ui.components.tvOverPage
+import com.stash.core.ui.components.tvPage
 
 private val CHANGES = listOf(R.string.madeforyou_change_longer, R.string.madeforyou_change_more_new, R.string.madeforyou_change_only_mine, R.string.madeforyou_change_slower_end)
 
@@ -113,13 +122,14 @@ internal fun PlaylistPane(state: MadeForYouUiState, actions: BotActions, list: L
     val talkBack = rememberTalkBack()
     // The last song scrolls clear of the bar, however tall large text makes it.
     var bar by remember { mutableIntStateOf(0) }
+    val page = remember { FocusRequester() }
     Box(Modifier.fillMaxSize()) {
         val under = with(LocalDensity.current) { bar.toDp() }.coerceAtLeast(190.dp)
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = under)) {
+        LazyColumn(Modifier.fillMaxSize().tvPage(page), state = list, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = under)) {
             item(key = "head") { Head(state, version, actions, width, words, onOpenHome) }
             itemsIndexed(version.picks, key = { i, _ -> rows[i] }) { _, pick -> SongRow(pick, state, version, actions, talkBack, Modifier.animateItem()) }
         }
-        ChangeBar(state, actions, Modifier.align(Alignment.BottomCenter).onSizeChanged { bar = it.height })
+        ChangeBar(state, actions, Modifier.align(Alignment.BottomCenter).tvOverPage(page, FocusDirection.Up, pageFirst = false).onSizeChanged { bar = it.height })
     }
 }
 
@@ -150,7 +160,7 @@ private fun Head(state: MadeForYouUiState, version: Version, actions: BotActions
                 Text(stringResource(R.string.madeforyou_saved_hint), style = small().copy(fontSize = 13.sp), color = Soft)
                 Text(
                     stringResource(R.string.madeforyou_show_me), style = small().copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), color = Paper,
-                    modifier = Modifier.clickable(role = Role.Button, onClick = onOpenHome).padding(vertical = 12.dp),
+                    modifier = Modifier.tvFocusRingAround(above = 0.dp).clickable(role = Role.Button, onClick = onOpenHome).padding(vertical = 12.dp),
                 )
             }
         }
@@ -175,7 +185,7 @@ private fun WhatChanged(version: Version, canUndo: Boolean, onUndo: () -> Unit) 
             Text(version.did, style = small().copy(fontSize = 13.sp, lineHeight = 18.sp), color = paper(0.8f))
         }
         if (canUndo) {
-            Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClick = onUndo).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.heightIn(min = 48.dp).tvFocusRing(RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClick = onUndo).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                 Text(stringResource(R.string.madeforyou_undo), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper)
             }
         }
@@ -193,7 +203,7 @@ internal fun markedWords(version: Version, resources: Resources): String? {
 private fun SongRow(pick: Pick, state: MadeForYouUiState, version: Version, actions: BotActions, talkBack: () -> Boolean, modifier: Modifier) {
     SongLine(
         title = pick.title, artist = if (pick.isNew) stringResource(R.string.madeforyou_artist_new, pick.artist) else pick.artist, art = pick.art, why = pick.why, marked = pick.key in version.marks,
-        modifier = modifier.combinedClickable(onClick = { actions.play(from = pick) }, onLongClickLabel = stringResource(R.string.madeforyou_cd_more_for, pick.title), onLongClick = { actions.openMenu(pick) }),
+        modifier = modifier.tvInnerButtons().tvFocusRing().combinedClickable(onClick = { actions.play(from = pick) }, onLongClickLabel = stringResource(R.string.madeforyou_cd_more_for, pick.title), onLongClick = { actions.openMenu(pick) }),
     ) {
         Row {
             // One button through the whole swap: TalkBack stays on it, and hears what came once its name says so.
@@ -218,7 +228,7 @@ private fun RowIcon(
     onClick: () -> Unit,
 ) {
     Box(
-        Modifier.size(width = 42.dp, height = 48.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        Modifier.size(width = 42.dp, height = 48.dp).tvFocusRing(CircleShape).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label; if (said) liveRegion = LiveRegionMode.Polite },
         contentAlignment = Alignment.Center,
     ) {
@@ -247,7 +257,7 @@ private fun ChangeBar(state: MadeForYouUiState, actions: BotActions, modifier: M
                     Text(stringResource(R.string.madeforyou_off_body), style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), color = Soft)
                 }
                 Box(
-                    Modifier.heightIn(min = 44.dp).clip(CircleShape).background(Paper).clickable(role = Role.Button, onClick = actions::askToTurnOn).padding(horizontal = 20.dp),
+                    Modifier.heightIn(min = 44.dp).tvFocusRing(CircleShape).clip(CircleShape).background(Paper).clickable(role = Role.Button, onClick = actions::askToTurnOn).padding(horizontal = 20.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text(stringResource(R.string.madeforyou_turn_on_cta), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp), color = Ink) }
             }
@@ -256,15 +266,16 @@ private fun ChangeBar(state: MadeForYouUiState, actions: BotActions, modifier: M
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CHANGES.map { stringResource(it) }.forEach { c -> Chip(c) { if (!state.changing) actions.change(c) } }
         }
+        val source = remember { MutableInteractionSource() }
         Row(
-            Modifier.padding(horizontal = 16.dp).fillMaxWidth().heightIn(min = 58.dp).clip(RoundedCornerShape(29.dp)).background(Bar).padding(start = 20.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
+            Modifier.padding(horizontal = 16.dp).tvFocusRingOf(source, RoundedCornerShape(29.dp)).fillMaxWidth().heightIn(min = 58.dp).clip(RoundedCornerShape(29.dp)).background(Bar).padding(start = 20.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val style = MaterialTheme.typography.bodyLarge
             val hint = stringResource(R.string.madeforyou_ask_change_hint)
             val send = stringResource(R.string.madeforyou_cd_send)
             BasicTextField(
-                value = state.draft, onValueChange = actions::setDraft, maxLines = 4, enabled = !state.changing, textStyle = style.copy(color = Paper), cursorBrush = SolidColor(Paper),
+                value = state.draft, onValueChange = actions::setDraft, interactionSource = source, maxLines = 4, enabled = !state.changing, textStyle = style.copy(color = Paper), cursorBrush = SolidColor(Paper),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { actions.change(state.draft) }),
                 modifier = Modifier.weight(1f).semantics { contentDescription = hint },
@@ -276,7 +287,7 @@ private fun ChangeBar(state: MadeForYouUiState, actions: BotActions, modifier: M
                 },
             )
             Box(
-                Modifier.size(44.dp).clip(CircleShape).background(if (state.draft.isBlank()) paper(.3f) else Paper)
+                Modifier.size(44.dp).tvFocusRing(CircleShape).clip(CircleShape).background(if (state.draft.isBlank()) paper(.3f) else Paper)
                     .clickable(enabled = !state.changing && state.draft.isNotBlank(), role = Role.Button) { actions.change(state.draft) }.semantics { contentDescription = send },
                 contentAlignment = Alignment.Center,
             ) {

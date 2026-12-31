@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -40,7 +39,6 @@ import androidx.compose.material3.MaterialTheme
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,8 +69,13 @@ import com.stash.core.data.sync.SyncPhase
 import com.stash.core.model.PlaylistType
 import com.stash.core.model.SyncMode
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.streaming.StreamingModeChip
 import com.stash.core.ui.components.streaming.StreamingModeSheet
+import com.stash.core.ui.components.tvChipRing
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.SpaceGrotesk
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.ui.R as UiR
@@ -369,6 +372,7 @@ fun SyncScreen(
 
     if (showSchedule) {
         StashModalBottomSheet(
+            tvScrolls = true,
             onDismissRequest = { showSchedule = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = StashTheme.extendedColors.elevatedSurface,
@@ -609,6 +613,7 @@ private fun SyncCircleButton(onClick: () -> Unit) {
             .height(50.dp)
             .clip(RoundedCornerShape(25.dp))
             .background(StashTheme.extendedColors.glassBackgroundHover)
+            .tvFocusRing(RoundedCornerShape(25.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -724,6 +729,7 @@ private fun PlaySomethingNew(name: String, onClick: () -> Unit) {
             .height(50.dp)
             .clip(RoundedCornerShape(25.dp))
             .background(StashTheme.extendedColors.glassBackgroundHover)
+            .tvFocusRing(RoundedCornerShape(25.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -778,6 +784,7 @@ private fun OnThisPhoneHero(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .tvFocusRingAround(corner = 10.dp, above = 0.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable { onOpenPlaylist(row.id) }
                         .padding(vertical = 8.dp),
@@ -996,6 +1003,7 @@ private fun AccountCardFor(card: AccountCardSpec, modifier: Modifier) {
 private fun AddAccountTile(missingSpotify: Boolean, onClick: () -> Unit, modifier: Modifier) {
     Column(
         modifier = modifier
+            .tvFocusRing(RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
             .border(1.dp, StashTheme.extendedColors.glassBorder, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
@@ -1021,6 +1029,7 @@ internal fun DownloadManagementCard(onClick: () -> Unit) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRing(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         color = extendedColors.glassBackground,
@@ -1143,6 +1152,7 @@ internal fun LibraryMaintenanceCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .tvFocusRing(RoundedCornerShape(16.dp))
                 .clickable(onClick = onNavigateToBlockedSongs)
                 .padding(horizontal = 16.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1375,11 +1385,13 @@ internal fun SyncModeChipRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         FilterChip(
+            modifier = Modifier.tvChipRing(),
             selected = mode == SyncMode.REFRESH,
             onClick = { onRequestRefresh() },
             label = { Text(stringResource(R.string.sync_mode_refresh)) },
         )
         FilterChip(
+            modifier = Modifier.tvChipRing(),
             selected = mode == SyncMode.ACCUMULATE,
             onClick = { onChange(SyncMode.ACCUMULATE) },
             label = { Text(stringResource(R.string.sync_mode_accumulate)) },
@@ -1412,6 +1424,7 @@ internal fun LastFmRecommendationsToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRingAround(above = 0.dp)
             .clickable { onChange(!enabled) }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1447,6 +1460,7 @@ internal fun StudioOnlyToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRingAround(above = 0.dp)
             .clickable { onChange(!enabled) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

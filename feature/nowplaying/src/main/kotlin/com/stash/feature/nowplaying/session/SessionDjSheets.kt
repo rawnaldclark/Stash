@@ -27,7 +27,6 @@ import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,7 +50,9 @@ import com.stash.core.media.listen.ListenTogetherController.RequestAnswer
 import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.media.listen.SessionRole
 import com.stash.core.model.listen.RoomMember
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.personColor
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
 
@@ -272,6 +273,7 @@ internal fun RequestsSheet(room: ListenTogetherState.InRoom, viewModel: SessionD
                     Row(
                         Modifier
                             .fillMaxWidth()
+                            .tvFocusRingAround(corner = 14.dp, above = 0.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .clickable(role = Role.Switch) { viewModel.setAutoAccept(!autoAccept) }
                             .padding(vertical = 4.dp),
@@ -295,6 +297,7 @@ internal fun RequestsSheet(room: ListenTogetherState.InRoom, viewModel: SessionD
                     Row(
                         Modifier
                             .fillMaxWidth()
+                            .tvFocusRingAround(corner = 14.dp, above = 0.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .clickable(role = Role.Switch) { viewModel.openDecks(!decksOpen) }
                             .padding(vertical = 4.dp),
@@ -411,6 +414,7 @@ internal fun RequestsLine(
     Row(
         modifier
             .fillMaxWidth()
+            .tvFocusRingAround(above = 0.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(vertical = 6.dp),

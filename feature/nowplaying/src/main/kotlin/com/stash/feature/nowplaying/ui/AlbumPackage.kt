@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.nowplaying.R
 
 /** Up to this many pages the indicator is a row of dots; past it, a slim track with the page's place on it. */
@@ -142,6 +143,7 @@ internal fun DiscogsCredit(page: String, modifier: Modifier = Modifier, maxSize:
         color = npInk().copy(alpha = 0.6f),
         textDecoration = TextDecoration.Underline,
         modifier = modifier
+            .tvFocusRingAround()
             .clickable { runCatching { uriHandler.openUri(page) } }
             .padding(horizontal = 4.dp, vertical = 2.dp),
     )

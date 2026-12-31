@@ -46,6 +46,7 @@ fun StreamingModeSheet(
 ) {
     val extendedColors = StashTheme.extendedColors
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = extendedColors.elevatedSurface,

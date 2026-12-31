@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +60,8 @@ import coil3.compose.AsyncImage
 import com.stash.feature.library.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingOf
 
 /** A cover as a record sleeve: square, slightly rounded, with a shadow unless [flat]. */
 @Composable
@@ -88,7 +91,7 @@ internal const val LARGE_TEXT = 1.3f
 @Composable
 internal fun Cta(label: String, enabled: Boolean = true, busy: Boolean = false, sub: String? = null, onClick: () -> Unit) {
     Box(
-        Modifier.fillMaxWidth().heightIn(min = 62.dp).clip(RoundedCornerShape(32.dp)).background(if (enabled) Paper else paper(0.3f))
+        Modifier.fillMaxWidth().heightIn(min = 62.dp).tvFocusRing(RoundedCornerShape(32.dp)).clip(RoundedCornerShape(32.dp)).background(if (enabled) Paper else paper(0.3f))
             .clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick).padding(horizontal = 22.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -108,14 +111,14 @@ internal fun Kick(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun TextLink(label: String, onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).tvFocusRing(RoundedCornerShape(26.dp)).clip(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
         Text(label, style = MaterialTheme.typography.titleSmall, color = paper(0.86f), textAlign = TextAlign.Center)
     }
 }
 
 @Composable
 internal fun IconBtn(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+    Box(Modifier.size(48.dp).tvFocusRing(CircleShape).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription = null, tint = Paper, modifier = Modifier.size(24.dp))
     }
 }
@@ -124,9 +127,10 @@ internal fun IconBtn(icon: ImageVector, label: String, onClick: () -> Unit) {
 @Composable
 internal fun Chip(text: String, modifier: Modifier = Modifier, open: Boolean = false, quiet: Boolean = false, over: Boolean = false, height: Dp = 42.dp, onClick: () -> Unit) {
     // The touch area is 48 dp whatever the chip looks like.
-    Box(modifier.heightIn(min = 48.dp).clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick).semantics { selected = open }, contentAlignment = Alignment.Center) {
+    val source = remember { MutableInteractionSource() }
+    Box(modifier.heightIn(min = 48.dp).clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick).semantics { selected = open }, contentAlignment = Alignment.Center) {
         Box(
-            Modifier.heightIn(min = height).clip(CircleShape).background(if (open) Paper else if (over) Smoke else if (quiet) paper(.10f) else paper(.14f)).padding(horizontal = 16.dp, vertical = 4.dp),
+            Modifier.tvFocusRingOf(source, CircleShape).heightIn(min = height).clip(CircleShape).background(if (open) Paper else if (over) Smoke else if (quiet) paper(.10f) else paper(.14f)).padding(horizontal = 16.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -157,7 +161,7 @@ private fun Segment(labels: List<String>, picked: Int, onPick: (Int) -> Unit, mo
     labels.forEachIndexed { i, label ->
         val on = i == picked
         Box(
-            modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(22.dp)).background(if (on) Paper else Color.Transparent)
+            modifier.heightIn(min = 44.dp).tvFocusRing(RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)).background(if (on) Paper else Color.Transparent)
                 .clickable(role = Role.RadioButton) { onPick(i) }.semantics { selected = on },
             contentAlignment = Alignment.Center,
         ) {
@@ -194,7 +198,7 @@ private fun Stepper(icon: ImageVector, label: String, onStep: () -> Unit) {
     // Whether the hold already stepped: its release must not count as one more tap.
     val held = remember { booleanArrayOf(false) }
     Box(
-        Modifier.size(48.dp).clip(CircleShape).background(paper(0.12f))
+        Modifier.size(48.dp).tvFocusRing(CircleShape).clip(CircleShape).background(paper(0.12f))
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)

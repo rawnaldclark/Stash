@@ -29,7 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,7 +53,10 @@ import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.model.community.Station
 import com.stash.core.model.share.ShareConfig
 import com.stash.core.model.share.SharedTrack
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.personColor
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
 import com.stash.feature.nowplaying.listen.asLetters
@@ -101,7 +103,7 @@ internal fun EndSessionDialog(room: ListenTogetherState.InRoom, onEndNow: () -> 
                     TextButton(
                         onClick = { onDismiss(); onLastSong(!last) },
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier.padding(top = 8.dp).tvFocusRingAround(corner = 20.dp, above = 0.dp),
                     ) { Text(stringResource(if (last) R.string.room_end_not_after else R.string.room_end_after)) }
                 }
             }
@@ -190,6 +192,7 @@ internal fun RoomUpNext(room: ListenTogetherState.InRoom, ink: Color, muted: Col
     Row(
         modifier
             .fillMaxWidth()
+            .tvFocusRing(shape)
             .clip(shape)
             .background(ext.glassBackground)
             .border(1.dp, ext.glassBorder, shape)

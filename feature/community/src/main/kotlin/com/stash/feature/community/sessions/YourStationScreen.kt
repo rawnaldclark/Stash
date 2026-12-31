@@ -28,11 +28,9 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,7 +65,11 @@ import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.MinTouch
 import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.personColor
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.community.CommunitySnackbar
 import com.stash.feature.community.ErrorCard
@@ -266,6 +268,7 @@ private fun StationBody(
         Row(
             Modifier
                 .fillMaxWidth()
+                .tvFocusRing(shape)
                 .clip(shape)
                 .background(ext.glassBackground)
                 .border(1.dp, ext.glassBorder, shape)
@@ -308,6 +311,7 @@ private fun StationBody(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = MinTouch)
+                .tvFocusRing(CircleShape)
                 .clip(CircleShape)
                 .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f), CircleShape)
                 .clickable(enabled = !busy, role = Role.Button, onClick = onDelete),
@@ -347,6 +351,7 @@ private fun GoLiveButton(onAir: Boolean, enabled: Boolean, onClick: () -> Unit) 
         Modifier
             .fillMaxWidth()
             .height(52.dp)
+            .tvFocusRing(CircleShape)
             .clip(CircleShape)
             .background(chrome.accent.copy(alpha = if (enabled) 1f else 0.4f))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
@@ -366,7 +371,7 @@ private fun GoLiveButton(onAir: Boolean, enabled: Boolean, onClick: () -> Unit) 
 @Composable
 private fun SmallButton(text: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.heightIn(min = MinTouch).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        Modifier.heightIn(min = MinTouch).tvFocusRingAround(above = 0.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(

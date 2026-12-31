@@ -37,4 +37,33 @@ class SheetsAreStashSheetsTest {
         assertThat(menus.size).isAtLeast(10)
         assertThat(menus.filter { it.second != "StashMenuSheet" }).isEmpty()
     }
+
+    /** One scrolling column in another has no height to measure: the sheet would crash as it opens, and only on a TV. */
+    @Test fun `a sheet that scrolls by itself doesn't ask for a TV's scrolling too`() {
+        val scrolls = Regex("""verticalScroll\(|LazyColumn\(|LazyColumn \{|LazyVerticalGrid\(""")
+        val offenders = screens().flatMap { file ->
+            val text = file.readText()
+            Regex("""tvScrolls = true""").findAll(text)
+                .filter { scrolls.containsMatchIn(sheetContent(text, it.range.last)) }
+                .map { file.relativeTo(root).path }
+        }.toList()
+        assertThat(offenders).isEmpty()
+    }
+
+    /** The lambda after the call that [from] is an argument of. */
+    private fun sheetContent(text: String, from: Int): String {
+        var i = from
+        var open = 1
+        while (open > 0) {
+            i++
+            if (text[i] == '(') open++ else if (text[i] == ')') open--
+        }
+        val start = text.indexOf('{', i)
+        i = start
+        do {
+            if (text[i] == '{') open++ else if (text[i] == '}') open--
+            i++
+        } while (open > 0 && i < text.length)
+        return text.substring(start, i)
+    }
 }

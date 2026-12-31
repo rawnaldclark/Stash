@@ -196,7 +196,7 @@ internal fun MoodTileCard(
     BoxWithConstraints(
         modifier = modifier
             .height(TileHeight)
-            .pressScale(interaction)
+            .pressScale(interaction, corner = 14.dp)
             .clip(TileShape)
             .background(wash)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),

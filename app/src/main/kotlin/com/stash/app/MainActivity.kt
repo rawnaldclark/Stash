@@ -2,6 +2,7 @@ package com.stash.app
 
 import com.stash.core.data.link.MusicLinks
 import com.stash.core.data.link.LinkImporter
+import android.content.ActivityNotFoundException
 import android.content.Context
 import com.stash.core.data.sync.workers.UpdateCheckWorker
 import android.content.Intent
@@ -42,6 +43,7 @@ import com.stash.core.media.listen.ListenTogetherController
 import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.ui.components.LocalCreateTrackLink
 import com.stash.core.ui.components.LocalListenTogetherRole
+import com.stash.core.ui.components.isTv
 import com.stash.core.ui.theme.LocalUiScaleMax
 import com.stash.core.ui.theme.StashTheme
 import com.stash.data.download.files.LocalImportCoordinator
@@ -356,11 +358,42 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Every file, folder and picture picker opens through here (the activity result registry). Many TVs have none, and
+     * the exception then closed the app. Say so instead, and answer as if the listener had backed out of the picker.
+     */
+    @Suppress("DEPRECATION")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        try {
+            super.startActivityForResult(intent, requestCode, options)
+        } catch (e: ActivityNotFoundException) {
+            // A negative code is a plain startActivity, whose callers have their own answer to this.
+            if (requestCode < 0) throw e
+            Toast.makeText(this, R.string.no_file_picker, Toast.LENGTH_LONG).show()
+            window.decorView.post { activityResultRegistry.dispatchResult(requestCode, RESULT_CANCELED, null) }
+        }
+    }
+
     /** The volume key that is down was the DAC's, and so is its release. */
     private var volumeKeyTaken = false
 
     /** While a song plays on a USB DAC through Stash's own driver, the volume keys are the DAC's ([ExclusiveDac.volumeKey]). */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Channel rocker as transport on TV only, while this activity has a song.
+        // Firmware may consume these keys before they reach an app. Volume and navigation remain unchanged.
+        if ((event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP || event.keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) &&
+            this.isTv() &&
+            playerRepository.shownState.value.currentTrack != null &&
+            (listenTogether.state.value as? ListenTogetherState.InRoom)?.isHost != false
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                lifecycleScope.launch {
+                    if (event.keyCode == KeyEvent.KEYCODE_CHANNEL_UP) playerRepository.skipNext()
+                    else playerRepository.skipToPreviousSong()
+                }
+            }
+            return true
+        }
         val louder = when (event.keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP -> true
             KeyEvent.KEYCODE_VOLUME_DOWN -> false

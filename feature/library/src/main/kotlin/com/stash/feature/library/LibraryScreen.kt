@@ -1,5 +1,14 @@
 package com.stash.feature.library
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.core.ui.components.tvFocusRingOf
+import com.stash.core.ui.components.tvInnerButtons
 import android.net.Uri
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -46,7 +55,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
@@ -84,7 +92,6 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -93,10 +100,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import com.stash.core.ui.components.StashMenuSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.foundation.pager.HorizontalPager
@@ -115,7 +120,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -148,6 +152,7 @@ import com.stash.core.ui.components.viewAlbumOf
 import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.model.MusicPageQuery
 import com.stash.core.ui.components.isMadeForYou
+import com.stash.core.ui.components.isTv
 import com.stash.core.model.Track
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.GlassCard
@@ -504,7 +509,7 @@ fun LibraryScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { alsoBlacklist = !alsoBlacklist },
+                        modifier = Modifier.tvFocusRingAround().clickable { alsoBlacklist = !alsoBlacklist },
                     ) {
                         androidx.compose.material3.Checkbox(
                             checked = alsoBlacklist,
@@ -1325,7 +1330,7 @@ private fun LikedTab(
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { alsoBlacklist = !alsoBlacklist },
+                        modifier = Modifier.tvFocusRingAround().clickable { alsoBlacklist = !alsoBlacklist },
                     ) {
                         androidx.compose.material3.Checkbox(
                             checked = alsoBlacklist,
@@ -1377,10 +1382,12 @@ private fun GlassSearchBar(
     modifier: Modifier = Modifier,
 ) {
     val extendedColors = StashTheme.extendedColors
+    val source = remember { MutableInteractionSource() }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .tvFocusRingOf(source, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp)),
         color = extendedColors.glassBackground,
         shape = RoundedCornerShape(16.dp),
@@ -1389,6 +1396,7 @@ private fun GlassSearchBar(
         TextField(
             value = query,
             onValueChange = onQueryChange,
+            interactionSource = source,
             placeholder = {
                 Text(
                     stringResource(R.string.library_search_hint),
@@ -1423,7 +1431,7 @@ private fun GlassSearchBar(
                 focusedTextColor = MaterialTheme.colorScheme.onBackground,
                 unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
             ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().tvInnerButtons(onInnerOk = { onQueryChange("") }),
         )
     }
 }
@@ -1461,7 +1469,7 @@ private fun LocalImportStrip(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    androidx.compose.material3.TextButton(onClick = onCancel) {
+                    TextButton(onClick = onCancel) {
                         Text(stringResource(R.string.library_cancel))
                     }
                 }
@@ -1490,7 +1498,7 @@ private fun LocalImportStrip(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                androidx.compose.material3.TextButton(onClick = onDismiss) {
+                TextButton(onClick = onDismiss) {
                     Text(stringResource(R.string.library_dismiss))
                 }
             }
@@ -1516,7 +1524,7 @@ private fun LocalImportStrip(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                androidx.compose.material3.TextButton(onClick = onDismiss) {
+                TextButton(onClick = onDismiss) {
                     Text(stringResource(R.string.library_dismiss))
                 }
             }
@@ -1582,7 +1590,7 @@ private fun PlaylistsGrid(
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             state = gridState,
-            columns = GridCells.Fixed(2),
+            columns = if (isTv()) GridCells.Adaptive(160.dp) else GridCells.Fixed(2),
             contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = bottomChromePadding(8.dp)),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1615,6 +1623,7 @@ private fun PlaylistsGrid(
                             .fillMaxWidth()
                             .height(140.dp)
                             .clip(RoundedCornerShape(16.dp))
+                            .tvFocusRing(RoundedCornerShape(16.dp))
                             .combinedClickable(
                                 onClick = { onPlayPlaylist(playlist) },
                                 onLongClick = { selectedPlaylist = playlist },
@@ -1687,6 +1696,7 @@ private fun PlaylistsGrid(
                     GlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .tvFocusRing(RoundedCornerShape(16.dp))
                             .combinedClickable(
                                 onClick = { onPlayPlaylist(playlist) },
                                 onLongClick = { selectedPlaylist = playlist },
@@ -2005,7 +2015,7 @@ private fun PlaylistsGrid(
                         ).forEach { (all, label) ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth().clickable { everywhere = all },
+                                modifier = Modifier.fillMaxWidth().tvFocusRingAround(above = 0.dp).clickable { everywhere = all },
                             ) {
                                 androidx.compose.material3.RadioButton(selected = everywhere == all, onClick = { everywhere = all })
                                 Text(label, style = MaterialTheme.typography.bodyMedium)
@@ -2015,7 +2025,7 @@ private fun PlaylistsGrid(
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { alsoBlacklist = !alsoBlacklist },
+                        modifier = Modifier.tvFocusRingAround().clickable { alsoBlacklist = !alsoBlacklist },
                     ) {
                         androidx.compose.material3.Checkbox(
                             checked = alsoBlacklist,
@@ -2287,7 +2297,7 @@ private fun TracksTab(
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { alsoBlacklist = !alsoBlacklist },
+                        modifier = Modifier.tvFocusRingAround().clickable { alsoBlacklist = !alsoBlacklist },
                     ) {
                         androidx.compose.material3.Checkbox(
                             checked = alsoBlacklist,
@@ -2410,7 +2420,7 @@ private fun ArtistsGrid(
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             state = gridState,
-            columns = GridCells.Fixed(2),
+            columns = if (isTv()) GridCells.Adaptive(160.dp) else GridCells.Fixed(2),
             contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = bottomChromePadding(8.dp)),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2423,6 +2433,7 @@ private fun ArtistsGrid(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 8.dp)
+                        .tvFocusRingAround()
                         .combinedClickable(
                             onClick = { onPlayArtist(artist.name) },
                             onLongClick = { selectedArtist = artist },
@@ -2457,6 +2468,7 @@ private fun ArtistsGrid(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 8.dp)
+                            .tvFocusRingAround()
                             .clickable { showSingleTrack = !showSingleTrack },
                         color = StashTheme.extendedColors.glassBackground,
                         shape = RoundedCornerShape(12.dp),
@@ -2574,7 +2586,7 @@ private fun ArtistsGrid(
                 )
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(
+                TextButton(
                     onClick = {
                         onDeleteArtist(artist.name)
                         artistToDelete = null
@@ -2584,7 +2596,7 @@ private fun ArtistsGrid(
                 }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { artistToDelete = null }) {
+                TextButton(onClick = { artistToDelete = null }) {
                     Text(stringResource(R.string.library_cancel))
                 }
             },
@@ -2631,7 +2643,7 @@ private fun AlbumsGrid(
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             state = gridState,
-            columns = GridCells.Fixed(2),
+            columns = if (isTv()) GridCells.Adaptive(160.dp) else GridCells.Fixed(2),
             contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = bottomChromePadding(8.dp)),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2643,6 +2655,8 @@ private fun AlbumsGrid(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
+                        .tvInnerButtons()
+                        .tvFocusRingAround()
                         .combinedClickable(
                             onClick = { onOpenAlbum(album) },
                             onLongClick = { selectedAlbum = album },
@@ -2662,6 +2676,7 @@ private fun AlbumsGrid(
                                 .align(Alignment.BottomEnd)
                                 .padding(8.dp)
                                 .size(32.dp)
+                                .tvFocusRingAround(corner = 16.dp)
                                 .clip(CircleShape)
                                 .clickable { onPlayAlbum(album) },
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
@@ -3230,6 +3245,7 @@ private fun RecordCard(playlist: Playlist, bot: Boolean, onClick: () -> Unit, on
             .fillMaxWidth()
             .height(140.dp)
             .clip(RoundedCornerShape(16.dp))
+            .tvFocusRing(RoundedCornerShape(16.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         picture()

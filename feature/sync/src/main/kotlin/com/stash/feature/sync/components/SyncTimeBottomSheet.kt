@@ -10,9 +10,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -22,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.isTv
 import com.stash.feature.sync.R
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -38,7 +43,11 @@ fun SyncTimeBottomSheet(
         initialMinute = initialMinute,
         is24Hour = false,
     )
+    val tv = isTv()
+    var hour by rememberSaveable { mutableIntStateOf(initialHour) }
+    var minute by rememberSaveable { mutableIntStateOf(initialMinute) }
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
     ) {
@@ -56,10 +65,14 @@ fun SyncTimeBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                TimePicker(
-                    state = timeState,
-                    colors = TimePickerDefaults.colors(),
-                )
+                if (tv) {
+                    TvTimePicker(hour, minute, onChange = { h, m -> hour = h; minute = m })
+                } else {
+                    TimePicker(
+                        state = timeState,
+                        colors = TimePickerDefaults.colors(),
+                    )
+                }
             }
             Spacer(Modifier.height(8.dp))
             Row(
@@ -67,7 +80,7 @@ fun SyncTimeBottomSheet(
                 horizontalArrangement = Arrangement.End,
             ) {
                 TextButton(onClick = onDismiss) { Text(stringResource(R.string.sync_cancel)) }
-                TextButton(onClick = { onConfirm(timeState.hour, timeState.minute) }) {
+                TextButton(onClick = { if (tv) onConfirm(hour, minute) else onConfirm(timeState.hour, timeState.minute) }) {
                     Text(stringResource(R.string.sync_time_set))
                 }
             }

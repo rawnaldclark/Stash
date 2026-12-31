@@ -23,7 +23,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -48,7 +47,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.components.buttons.Button
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.SpaceGrotesk
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.sync.R
@@ -72,6 +73,7 @@ internal fun ArrivalSheet(
     var streamEverything by rememberSaveable { mutableStateOf(true) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = StashTheme.extendedColors.elevatedSurface,
@@ -161,6 +163,7 @@ private fun ArrivalOption(
             .fillMaxWidth()
             .clip(shape)
             .background(if (selected) primary.copy(alpha = 0.16f) else StashTheme.extendedColors.glassBackground)
+            .tvFocusRing(shape)
             .then(if (selected) Modifier.border(2.dp, primary, shape) else Modifier)
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
             .padding(16.dp),

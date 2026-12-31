@@ -23,7 +23,6 @@ import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,7 +43,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stash.core.data.sync.MAX_EXTRA_SPOTIFY_ACCOUNTS
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.settings.R
 import com.stash.feature.settings.cloud.rememberCloudMessages
@@ -130,6 +131,7 @@ private fun OtherAccountCard(
         // Clipped first, so the press ripple keeps to the card's rounded corners.
         modifier = Modifier
             .clip(MaterialTheme.shapes.large)
+            .tvFocusRing(MaterialTheme.shapes.large)
             .clickable(
                 onClickLabel = stringResource(R.string.settings_spotify_others_open),
                 role = Role.Button,
@@ -332,6 +334,7 @@ private fun OtherAccountSheet(
     val extended = StashTheme.extendedColors
     val (status, tone) = otherAccountStatus(account, mainName)
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = extended.elevatedSurface,
