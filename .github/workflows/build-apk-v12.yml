@@ -20,13 +20,20 @@
 # QUÉ COMPILA:
 #   La punta de Transicionesdecarátulas2 tal cual: la base del original
 #   (upstream/master, PR #1177, 30-dic-2026) más el motor de transiciones
-#   de carátulas completo, ahora DESACOPLADO del crossfade (rama
-#   «Transiciones de carátulas 2»): la transición dispara estrictamente al
-#   cambiar de pista (manual o automático, en reproducción o en pausa), con
-#   duración fija intermedia de 1.5 s; Corner reveal con barrido completo y
-#   inversa fluida; cadena de cambios sin "tirón y otro tirón"; fuera el
-#   interruptor "Keep transitions without crossfade" y los textos del
-#   crossfade en Apariencias.
+#   de carátulas completo, DESACOPLADO del crossfade y ahora UNIFICADO en
+#   un solo sistema (rama «Transiciones de carátulas 2»): la transición
+#   dispara estrictamente al cambiar de pista (manual o automático, en
+#   reproducción o en pausa) con duración fija de 2 s (la elegida, antes
+#   que los 1.5 s de la ronda previa); Corner reveal con barrido completo
+#   e inversa fluida; cadena de cambios sin "tirón y otro tirón"; FUERA el
+#   interruptor redundante "Cover transitions in the app" (el mini player,
+#   Now Playing y la portada expandida usan SIEMPRE el sistema unificado:
+#   Cover animations decide si, Cover transition decide cómo); Venetian
+#   blinds sin la línea residual al terminar (progreso 1.0/0.0 limpia el
+#   clipping por completo, láminas con bordes compartidos alineados a
+#   píxel); y la portada en grande expandida juega EXACTAMENTE la misma
+#   transición seleccionada al cambiar de pista (mismo estilo, dirección,
+#   curva y duración que el mini player y la carátula cuadrada).
 #
 # GATE DE TESTS: los tests unitarios de core:data, core:ui, feature:settings
 #   y feature:nowplaying corren ANTES de ensamblar el APK; si alguno falla, no
@@ -159,13 +166,15 @@ jobs:
           prerelease: true
           fail_on_unmatched_files: true
           body: |
-            **Transiciones de carátulas 2** — APK de verificación de la rama [`Transicionesdecarátulas2`](https://github.com/japonxdantetodo1423/Stash/tree/Transicionesdecarátulas2), creada sobre la punta del original (upstream/master, PR #1177 del 30-dic-2026). El motor de transiciones completo, ahora **desacoplado por completo del crossfade**:
+            **Transiciones de carátulas 2** — APK de verificación de la rama [`Transicionesdecarátulas2`](https://github.com/japonxdantetodo1423/Stash/tree/Transicionesdecarátulas2), creada sobre la punta del original (upstream/master, PR #1177 del 30-dic-2026). El motor de transiciones completo, **desacoplado del crossfade y unificado en un solo sistema**:
 
-            1. **Desacoplamiento total del crossfade**: la transición de portada dispara **estrictamente al cambiar de pista** — manual (Next/Prev) o automático (cuando la pista termina y pasa a la siguiente) — y se comporta igual **con reproducción activa y en pausa**. Ningún tiempo, estado, duración o activación del fundido cruzado se consulta ya: fuera el relevo temprano que esperaba los últimos segundos de la pista saliente; la carátula cambia cuando la canción cambia.
-            2. **Duración intermedia fija**: **1.5 s** (entre 1 y 2 segundos — media-corta, ni tan rápida que pase desapercibida ni tan lenta que estorbe), a ritmo constante y sin cortes bruscos, sea cual sea el crossfade configurado.
-            3. **Animaciones bidireccionales y Corner reveal corregido**: todas las transiciones siguen reproduciendo su variante inversa al retroceder; el **Corner reveal** ahora barre la portada **completa** de esquina a esquina — al avanzar abre desde la esquina superior izquierda y al retroceder desde la opuesta, la misma calidad en ambos sentidos, sin el "tirón y otro tirón" (los cambios encadenados ya no reinician la animación a mitad: un solo barrido continuo hasta la última canción elegida; volver a la portada actual retrae el revelado suavemente).
-            4. **Apariencia / Carátulas limpias**: fuera el interruptor **"Keep transitions without crossfade"** y cualquier texto que mencionara dependencia del crossfade; el interruptor **Cover animations** y **Cover transitions in the app** quedan limpios y funcionando.
-            5. **Preservado intacto**: el **Undo** en la barra superior de la hoja "Cover transition" (gris al entrar, rojo al elegir otra, un solo nivel de regreso, memoria de sesión sin caché), el selector de estilos con el catálogo de 24 transiciones (4 bloques bidireccionales), la hoja con scroll completo y vista previa en vivo, y todo lo demás de la app y del flujo de configuración.
+            1. **Desacoplamiento total del crossfade**: la transición de portada dispara **estrictamente al cambiar de pista** — manual (Next/Prev) o automático (cuando la pista termina y pasa a la siguiente) — y se comporta igual **con reproducción activa y en pausa**. Ningún tiempo, estado, duración o activación del fundido cruzado se consulta ya.
+            2. **Duración fija de 2 segundos** (la elegida, antes que los 1.5 s de la ronda previa): bidireccional, manual y automática, reproduciendo o en pausa, a ritmo constante y sin cortes bruscos, sea cual sea el crossfade configurado.
+            3. **Interruptor redundante eliminado**: «Cover transitions in the app» ya **no existe** en Ajustes → Apariencia → Album covers, ni su estado ni su lógica. El mini reproductor, Now Playing y la portada expandida usan **siempre** el sistema unificado: **Cover animations** decide si algo se anima, y **Cover transition** decide cómo — sin bifurcaciones.
+            4. **Venetian blinds termina limpia**: al llegar el progreso a 1.0 (o a 0.0 al retroceder) el clipping desaparece por completo — la portada final queda sin costuras ni restos del fotograma anterior, en ambos sentidos; las láminas recortan con bordes compartidos alineados a píxel, sin la línea residual de antes.
+            5. **La portada en grande usa la misma transición**: al cambiar de pista con la portada expandida a pantalla completa, el relevo juega **exactamente la misma transición seleccionada** — mismo estilo, dirección, curva y duración que el mini player y la carátula cuadrada; los cambios encadenados continúan el barrido sin reinicios y retroceder lo retrae suavemente.
+            6. **Animaciones bidireccionales y Corner reveal corregido**: todas las transiciones reproducen su variante inversa al retroceder; el **Corner reveal** barre la portada **completa** de esquina a esquina — al avanzar abre desde la esquina superior izquierda y al retroceder desde la opuesta, sin el "tirón y otro tirón".
+            7. **Preservado intacto**: el **Undo** en la barra superior de la hoja "Cover transition" (gris al entrar, rojo al elegir otra, un solo nivel de regreso, memoria de sesión sin caché), el selector **Cover transition** con el catálogo de 24 transiciones (4 bloques bidireccionales) y vista previa en vivo, **Cover animations**, y todo lo demás de la app (ajustes de audio/reproducción, biblioteca y estructura general).
 
             ## Detalles
 
@@ -174,9 +183,10 @@ jobs:
 
             ## Cómo verificar
 
-            1. **Desacoplamiento**: reproduce dos canciones con crossfade de 12 s — la carátula hace su relevo **al cambiar de pista**, con su propio ritmo de 1.5 s, no centrado en la mezcla; luego apaga el crossfade (0 s) y repite — **la transición sigue funcionando igual**; y con el reproductor **en pausa**, cambia de canción con Next/Prev — la carátula también transiciona.
-            2. **Retroceso**: retrocede de pista con el Corner reveal seleccionado — la portada se revela desde la esquina opuesta con el mismo barrido completo que al avanzar, sin tirones; encadena varios saltos rápidos — un solo barrido continuo hasta la última canción.
-            3. **Apariencia**: Ajustes → Apariencias → Album covers — ya **no existe** la fila "Keep transitions without crossfade" ni texto alguno del crossfade; el Undo de la hoja sigue arriba a la derecha: gris al abrir, rojo al elegir otra transición, un toque vuelve a la de entrada.
-            4. **Duración**: el relevo dura 1.5 s con cualquier configuración de crossfade (pruébalo con 1 s, 12 s y apagado).
+            1. **El switch desaparecido**: Ajustes → Apariencia → Album covers — ya **no aparece** «Cover transitions in the app»; solo quedan **Cover animations** y el selector **Cover transition**.
+            2. **Venetian blinds limpia**: selecciona *Venetian blinds* y cambia de pista hacia adelante y hacia atrás — al terminar el barrido **no queda línea ni franja residual** en ningún sentido.
+            3. **La misma transición al expandir**: abre la portada en grande (pantalla completa) y cambia de pista — el relevo usa **exactamente la misma transición** que el mini player y la carátula cuadrada; encadena varios saltos con la portada expandida — un solo barrido continuo, sin tirones ni pérdida del estilo activo.
+            4. **Desacoplamiento**: reproduce dos canciones con crossfade de 12 s — la carátula hace su relevo **al cambiar de pista**, a su ritmo de 2 s; apaga el crossfade (0 s) y repite — **la transición sigue igual**; y con el reproductor **en pausa**, cambia de canción — también transiciona.
+            5. **Undo**: en la hoja "Cover transition" sigue arriba a la derecha — gris al abrir, rojo al elegir otra transición, un toque vuelve a la de entrada.
           files: |
             ${{ runner.temp }}/out/Stash-transiciones-de-caratulas-2.apk
