@@ -244,7 +244,7 @@ class PlayerSheetState(
         startProgress = p
         raw = p
         startRaw = p
-        targetAnchor = PlayerSheetMath.startAnchorOf(p)
+        targetAnchor = PlayerSheetMath.startAnchorOf(p, queueEnabled)
     }
 
     /** Moves the sheet by [deltaUpPx] (positive = finger moving up), with a rubber band past the ends. */
@@ -263,7 +263,7 @@ class PlayerSheetState(
         val velocity = PlayerSheetMath.releaseVelocity(velocityUpDpS, recentUpDp)
         isDragging = false
         val distanceDp = (raw - startRaw) * travelPx() / density
-        val start = PlayerSheetMath.startAnchorOf(startProgress)
+        val start = PlayerSheetMath.startAnchorOf(startProgress, queueEnabled)
         val target = PlayerSheetMath.settleTarget(
             start = start,
             distanceDp = distanceDp,

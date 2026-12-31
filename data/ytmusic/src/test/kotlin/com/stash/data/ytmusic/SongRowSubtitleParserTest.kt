@@ -40,6 +40,7 @@ class SongRowSubtitleParserTest {
         assertEquals("Insaneintherainmusic", t.artist)
         assertEquals(0.0, t.durationSeconds, 0.0)
         assertNull("flexColumns[2] is '5.7M plays', not an album", t.album)
+        assertNull(t.albumId)
     }
 
     @Test fun `flat video row - channel is the artist, view count is dropped`() {
@@ -56,6 +57,7 @@ class SongRowSubtitleParserTest {
         val t = shelfSongs.byId("Ba1mzFtR_Zk")
         assertEquals("Insaneintherainmusic", t.artist)
         assertEquals("Mii Channel Theme", t.album)
+        assertEquals("MPREb_F2C7KCXEFjQ", t.albumId)
         assertEquals(313.0, t.durationSeconds, 0.0)
     }
 
@@ -118,6 +120,7 @@ class SongRowSubtitleParserTest {
         val t = parseTrackSummaryFromListItem(row, fallbackArtist = "The Strokes")!!
         assertEquals("The Strokes", t.artist)
         assertEquals("Is This It", t.album)
+        assertEquals("MPREb_handBuilt01", t.albumId)
         assertEquals(180.0, t.durationSeconds, 0.0)
     }
 

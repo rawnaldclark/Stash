@@ -93,11 +93,14 @@ class PlayerSheetMathTest {
 
     @Test
     fun `the start anchor is the zone the gesture began in`() {
-        assertEquals(MINI, PlayerSheetMath.startAnchorOf(-0.03f))
-        assertEquals(MINI, PlayerSheetMath.startAnchorOf(0.5f))
-        assertEquals(FULL, PlayerSheetMath.startAnchorOf(0.51f))
-        assertEquals(FULL, PlayerSheetMath.startAnchorOf(1f))
-        assertEquals(QUEUE, PlayerSheetMath.startAnchorOf(1.01f))
+        for (queue in listOf(false, true)) {
+            assertEquals(MINI, PlayerSheetMath.startAnchorOf(-0.03f, queue))
+            assertEquals(MINI, PlayerSheetMath.startAnchorOf(0.5f, queue))
+            assertEquals(FULL, PlayerSheetMath.startAnchorOf(0.51f, queue))
+            assertEquals(FULL, PlayerSheetMath.startAnchorOf(1f, queue))
+        }
+        assertEquals(QUEUE, PlayerSheetMath.startAnchorOf(1.01f, queueEnabled = true))
+        assertEquals("the rubber band is FULL's", FULL, PlayerSheetMath.startAnchorOf(1.01f, queueEnabled = false))
     }
 
     @Test
