@@ -264,7 +264,7 @@ Stash is free and always will be. If it's earned a spot on your phone and you wa
     <td align="center" width="50%" valign="top">
       <a href="https://github.com/ParaliyzedEvo"><img src="docs/readme/evo.jpg" width="96" height="96" alt="Evo's GitHub avatar"></a>
       <br><b>Evo</b>
-      <br><sub>co-dev, makes the beta builds</sub>
+      <br><sub>co-dev, makes the <a href="https://connect.paraliyzed.net/latest-master/download">beta builds</a></sub>
       <br><br>
       <a href="https://www.paypal.com/paypalme/Paraliyzedevo"><img src="https://img.shields.io/badge/PayPal-donate-00457C?style=for-the-badge&logo=paypal&logoColor=white" alt="Donate to Evo on PayPal"></a>
       <a href="https://github.com/sponsors/Paraliyzedevo"><img src="https://img.shields.io/badge/GitHub_Sponsors-monthly-db61a2?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor Paraliyzed_evo on GitHub"></a>
