@@ -106,4 +106,5 @@
     <string name="home_section_mood_decades">Clima e décadas</string>
     <string name="home_album_add_failed">Não foi possível adicionar o álbum à fila</string>
     <string name="home_new_from_artists">Novo dos seus artistas</string>
+    <string name="home_delete_mix_text">Só o mix é excluído. Suas músicas, downloads e histórico de escuta ficam. Se você compartilhou o mix, o link dele para de funcionar. Isso não pode ser desfeito.</string>
 </resources>

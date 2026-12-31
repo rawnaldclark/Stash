@@ -24,4 +24,8 @@
         <item quantity="many">%d músicas baixadas</item>
         <item quantity="other">%d músicas baixadas</item>
     </plurals>
+    <string name="auto_backup_channel">Backups automáticos</string>
+    <string name="auto_backup_problem_title">Seu backup não foi salvo</string>
+    <string name="auto_backup_folder_gone_text">O Stash não consegue abrir a pasta de backup. Escolha-a novamente em Configurações, em Biblioteca &amp; armazenamento.</string>
+    <string name="auto_backup_not_saved_text">Verifique se há espaço na pasta de backup. O Stash tenta de novo quando chegar a hora do próximo.</string>
 </resources>

@@ -3,6 +3,7 @@
     <plurals name="record_mix_songs">
         <item quantity="one">%1$d canción</item>
         <item quantity="many">%1$d cancións</item>
+        <item quantity="other">%1$d cancións</item>
     </plurals>
     <string name="record_kept_out_show">Amosa as cancións</string>
     <string name="record_kept_out_hide">Agocha as cancións</string>
@@ -29,6 +30,7 @@
     <plurals name="record_kept_out_skipped">
         <item quantity="one">Saltada %1$s de %2$s veces</item>
         <item quantity="many">Saltadas %1$s de %2$s veces</item>
+        <item quantity="other">Saltadas %1$s de %2$s veces</item>
     </plurals>
     <string name="record_kept_out_put_back">Recuperar</string>
     <string name="record_error_not_export_title">Isto non é unha exportación de Spotify</string>
@@ -41,6 +43,7 @@
     <plurals name="record_preview_all_here_file">
         <item quantity="one">A reproducción deste arquivo xa está aquí.</item>
         <item quantity="many">Tódalas %1$s reproduccións deste arquivo xa están aquí.</item>
+        <item quantity="other">Tódalas %1$s reproduccións deste arquivo xa están aquí.</item>
     </plurals>
     <string name="record_preview_nothing_title">Nada novo para volver a escoitar</string>
     <string name="record_error_unreadable_title">Ese zip non se abre</string>
@@ -68,10 +71,12 @@
     <plurals name="record_done_playlists">
         <item quantity="one">%1$s lista de reproducción</item>
         <item quantity="many">%1$s listas de reproducción</item>
+        <item quantity="other">%1$s listas de reproducción</item>
     </plurals>
     <plurals name="record_done_likes">
         <item quantity="one">%1$s canción que che gusta</item>
         <item quantity="many">%1$s cancións que che gustan</item>
+        <item quantity="other">%1$s cancións que che gustan</item>
     </plurals>
     <string name="record_lastfm_reconnect_title">Last.fm pechou a sesión de Stash</string>
     <string name="record_lastfm_reconnect_body">Conecta a mesma conta de novo e seguirá dende onde parou. Outra conta comeza de novo e os scrobbles que xa están quedan.</string>
@@ -103,6 +108,7 @@
     <plurals name="record_plays">
         <item quantity="one">%1$s reproducción</item>
         <item quantity="many">%1$s reproduccións</item>
+        <item quantity="other">%1$s reproduccións</item>
     </plurals>
     <string name="record_import_open_body">Dende o teu correo electrónico ou dende os teus arquivos, usa Abrir Con ou Compartir e escolle Satash. Ou escólleo aquí.</string>
     <string name="record_import_library_start">Engadindo as túas listas de reproducción e os teus gústame…</string>
@@ -144,6 +150,7 @@
     <plurals name="record_note_playing_songs">
         <item quantity="one">Reproducindo %1$d canción</item>
         <item quantity="many">Reproducindo %1$d cancións</item>
+        <item quantity="other">Reproducindo %1$d cancións</item>
     </plurals>
     <string name="record_mixes_show_more">Amosar máis</string>
     <string name="record_song_more">Máis para %1$s</string>
@@ -176,18 +183,22 @@
     <plurals name="record_preview_years">
         <item quantity="one">ano</item>
         <item quantity="many">anos</item>
+        <item quantity="other">anos</item>
     </plurals>
     <plurals name="record_preview_plays">
         <item quantity="one">reproducción</item>
         <item quantity="many">reproduccións</item>
+        <item quantity="other">reproduccións</item>
     </plurals>
     <plurals name="record_preview_here">
         <item quantity="one">%1$s reproducción xa está aquí e cónyase unha soa vez.</item>
         <item quantity="many">%1$s reproduccións xa están aquí e cóntanse unha soa vez.</item>
+        <item quantity="other">%1$s reproduccións xa están aquí e cóntanse unha soa vez.</item>
     </plurals>
     <plurals name="record_preview_songs">
         <item quantity="one">%1$d canción</item>
         <item quantity="many">%1$d cancións</item>
+        <item quantity="other">%1$d cancións</item>
     </plurals>
     <string name="record_unfinished_notice">Abre Stash para tentalo de novo: nada será contado dúas veces.</string>
     <string name="record_done_nothing">O teu disco está actualizado</string>
@@ -195,11 +206,13 @@
     <plurals name="record_lastfm_scrobbles">
         <item quantity="one">%1$s scrobble</item>
         <item quantity="many">%1$s scrobbles</item>
+        <item quantity="other">%1$s scrobbles</item>
     </plurals>
     <string name="record_mix_lost_sub">Favoritos que non escoitaches hai tempo</string>
     <plurals name="record_mix_card_obsession">
         <item quantity="one">%1$s: %2$d reproducción en dúas semanas, %3$s</item>
         <item quantity="many">%1$s: %2$d reproduccións en dúas semanas, %3$s</item>
+        <item quantity="other">%1$s: %2$d reproduccións en dúas semanas, %3$s</item>
     </plurals>
     <string name="record_mix_card_started">Onde comezou todo</string>
     <string name="record_mixes_none_action">Trae o que escoitaches</string>
@@ -254,6 +267,7 @@
     <plurals name="record_mixes_artist_plays">
         <item quantity="one">%1$s reproducción</item>
         <item quantity="many">%1$s reproduccións</item>
+        <item quantity="other">%1$s reproduccións</item>
     </plurals>
     <string name="record_mixes_artist_open">Abri-las túas cancións máis escoitadas de %1$s</string>
     <string name="record_mixes_artist_play">Reproducir as túas cancións máis escoitadas de %1$s</string>
@@ -262,6 +276,7 @@
     <plurals name="record_mixes_lost_line">
         <item quantity="one">%1$d canción que che encantaba e que non escoitaches durante un ano. Preme Gústame nunha para mantela.</item>
         <item quantity="many">%1$d cancións que che encantaban e que non escoitaches durante un ano. Preme Gústame nunha para mantela.</item>
+        <item quantity="other">%1$d cancións que che encantaban e que non escoitaches durante un ano. Preme Gústame nunha para mantela.</item>
     </plurals>
     <string name="record_mixes_lost_play">Reproducir \"Ainda non no teu Stash\" %1$s</string>
     <string name="record_like_failed">Non se puido engadir ás cancións favoritas</string>
@@ -273,18 +288,22 @@
     <plurals name="record_mix_week_years">
         <item quantity="one">Preto do %1$s, no %2$d derradeiro ano</item>
         <item quantity="many">Preto do %1$s, nos %2$d derradeiros anos</item>
+        <item quantity="other">Preto do %1$s, nos %2$d derradeiros anos</item>
     </plurals>
     <plurals name="record_mix_card_up_to_years">
         <item quantity="one">%1$s, ata %2$d ano</item>
         <item quantity="many">%1$s, ata %2$d anos</item>
+        <item quantity="other">%1$s, ata %2$d anos</item>
     </plurals>
     <plurals name="record_mix_card_hours">
         <item quantity="one">%1$s hora de escoita</item>
         <item quantity="many">%1$s horas de escoita</item>
+        <item quantity="other">%1$s horas de escoita</item>
     </plurals>
     <plurals name="record_mixes_artist_hours">
         <item quantity="one">%1$s hora</item>
         <item quantity="many">%1$s horas</item>
+        <item quantity="other">%1$s horas</item>
     </plurals>
     <string name="record_mixes_top_songs">Cancións máis escoitadas</string>
     <string name="record_webview_old_body">Actualiza o Visor Web do Sistema Android dende Google Play, logo abre o Teu historial de novo.</string>
@@ -292,6 +311,7 @@
     <plurals name="record_hours">
         <item quantity="one">hora</item>
         <item quantity="many">horas</item>
+        <item quantity="other">horas</item>
     </plurals>
     <string name="record_import_extended_history">Historial extendido de reproducción</string>
     <string name="record_import_ask_button">Abri-la páxina de privacidade de Spotify</string>
@@ -299,10 +319,12 @@
     <plurals name="record_preview_all_here_files">
         <item quantity="one">A reproducción destes arquivos xa está aquí.</item>
         <item quantity="many">Tódalas %1$s reproduccións destes arquivos xa están aquí.</item>
+        <item quantity="other">Tódalas %1$s reproduccións destes arquivos xa están aquí.</item>
     </plurals>
     <plurals name="record_preview_liked_download">
         <item quantity="one">Esta canción tamén se descargará.</item>
         <item quantity="many">Estas %1$s cancións tamén se descargarán.</item>
+        <item quantity="other">Estas %1$s cancións tamén se descargarán.</item>
     </plurals>
     <string name="record_preview_cancel">Cancelar</string>
     <string name="record_preview_add">Engadir outro arquivo</string>
@@ -311,6 +333,7 @@
     <plurals name="record_done_plays">
         <item quantity="one">%1$s reproducción</item>
         <item quantity="many">%1$s reproduccións</item>
+        <item quantity="other">%1$s reproduccións</item>
     </plurals>
     <string name="record_lastfm_done_none_yet">Ainda non hai scrobbles en Last.fm. Tódolos tes scrobbles a partir de agora aparecerán aquí a próxima vez.</string>
     <string name="record_lastfm_done_missing">Last.fm non enviou parte do teu historial. stash solicitarao de no a próxima vez.</string>
@@ -343,6 +366,7 @@
     <plurals name="record_preview_hours">
         <item quantity="one">hora</item>
         <item quantity="many">horas</item>
+        <item quantity="other">horas</item>
     </plurals>
     <string name="record_eyebrow">O teu disco</string>
     <string name="record_mix_card_week">Hoxe nos teus anos</string>
@@ -353,5 +377,6 @@
     <plurals name="record_preview_liked_added">
         <item quantity="one">%1$s canción, engadida aos teus Gústame</item>
         <item quantity="many">%1$s cancións, engadidas aos teus Gústame</item>
+        <item quantity="other">%1$s cancións, engadidas aos teus Gústame</item>
     </plurals>
 </resources>
