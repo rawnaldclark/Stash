@@ -100,6 +100,13 @@ object SpotifyAuthConfig {
      */
     const val HASH_GET_ALBUM = "0b6ce3511e1b02e4a40fa95440f992acbe85080eb308af9194322d708fc1914f"
 
+    /**
+     * Persisted-query hash for `areEntitiesInLibrary` (the tick beside a song in the web player): whether songs are in Liked
+     * Songs. Variables: `uris`, full `spotify:track:…` URIs. From web-player.8f01dab7.js (2026-12-31); a rotated hash is
+     * re-scraped by executeGraphQL.
+     */
+    const val HASH_IN_LIBRARY = "134337999233cc6fdd6b1e6dbf94841409f04a946c5c7b744b09ba0dfe5a85ed"
+
     /** Operation name of the web player's "who is signed in" query; see [HASH_PROFILE_ATTRIBUTES]. */
     const val OP_PROFILE_ATTRIBUTES = "profileAttributes"
 
