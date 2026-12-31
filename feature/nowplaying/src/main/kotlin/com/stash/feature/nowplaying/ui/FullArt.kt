@@ -64,7 +64,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -83,15 +82,18 @@ import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.toBitmap
+import com.stash.core.ui.caratulas.CaratulasFamily
 import com.stash.core.ui.caratulas.CaratulasSweepSync
 import com.stash.core.ui.caratulas.CaratulasTransition
 import com.stash.core.ui.caratulas.CaratulasTransitionBox
 import com.stash.core.ui.caratulas.LocalCaratulasSongFadeMs
+import com.stash.core.ui.caratulas.drawCompoundWindows
 import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.LocalIsDarkTheme
 import com.stash.core.ui.theme.LocalStashColors
 import com.stash.core.ui.theme.StashDarkColorScheme
 import com.stash.core.ui.theme.StashExtendedColorsDark
+import com.stash.feature.nowplaying.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -133,10 +135,15 @@ private val BLEND_BLUR = 28.dp
 private const val SOLID_BLEND_DARKEN = 0.62f
 
 /**
- * The blend's transition-only scrim, at its mid-sweep peak (the Arte difuminado side of the blend
- * integration, rama «Transiciones de carátulas 2»): a subtle veil riding the middle of the
- * cross-dissolve, biased to where the controls sit, so white type keeps its contrast while two
- * half-blurred pages trade places. Zero at both ends of the sweep — never there at rest.
+ * The blend's transition-only scrim, at its mid-sweep peak — **the APK B variant's contrast
+ * veil** (rama «Transiciones de carátulas 2», v4): a subtle shadow riding the middle of the
+ * interpolation, biased to where the controls sit, so white type keeps its contrast while the
+ * two sides of the blend trade places — on *Arte difuminado*, where two half-blurred pages
+ * dissolve into each other, and on *Color sólido*, where the interpolated base colour can
+ * pass through its paler stretch. Compiled in only when `stash.blendSweepScrim` is true
+ * ([com.stash.feature.nowplaying.BuildConfig.BLEND_SWEEP_SCRIM], the default): APK A ships
+ * without it, APK B with it. Zero at both ends of the sweep — never there at rest, and never
+ * part of the resting blend's own look.
  */
 private const val BLEND_SCRIM_PEAK = 0.12f
 
@@ -180,6 +187,14 @@ private const val NEW_SONG_START_MS = 3_000L
  * cover, so its bitmap is nearly always already in hand and the wait is instant.
  */
 private const val FRONT_WAIT_MS = 2_500L
+
+/**
+ * How many recently armed fronts the sweep keeps (v4, background-driven): the cover it is
+ * revealing, the one a skip back home is still revealing, and one to spare for a chained
+ * retreat — small enough that keeping them can never grow without bound, enough that a
+ * retract always finds the very cover it is folding away.
+ */
+private const val SWEEP_FRONTS_KEPT = 3
 
 /**
  * The page full art opens on not in hand this long after opening (a slow back or inside page), the
@@ -586,15 +601,22 @@ internal fun FullArtTheme(on: Boolean, content: @Composable () -> Unit) {
  * the canvas's first one the same picture. Chained changes carry the sweep on without a
  * restart, and a change back home retracts it — the very behaviour every other surface has.
  *
- * The blend — the «Mezcla de portada completa» — rides the very same sweep (the blend
- * integration): the overlay's box publishes its ONE progress and direction through
- * [CaratulasSweepSync], and the background dissolves from the held page to the arriving
- * front on that shared beat, so the two can never drift apart, hard-cut at the settle, or
- * leave the last track's colors hanging behind the sweep. *Color sólido* interpolates its
- * base color smoothly with a clean gradient at the cover's lower edge; *Arte difuminado*
- * cross-dissolves the blurred page under a subtle, transition-only scrim for the controls.
- * With the master off there is no sweep and no blend animation either: the front changes
- * directly, on the art's own intrinsic crossfade, as it always did.
+ * The blend — the «Mezcla de portada completa» — is not a follower anymore: the transition
+ * is **background-driven** (v4, rama «Transiciones de carátulas 2»). One long-lived
+ * hand-over box serves the whole art session, and its ONE progress and direction —
+ * published through [CaratulasSweepSync] — carry the cover and the background together:
+ * the blend draws its resting stack and reveals the arriving page over it on that shared
+ * beat, through the very windows the cover reveals through when the style is a compuesto
+ * (Corner reveal, Mosaic, blinds...), so the background wipes in perfect lockstep — never
+ * ahead of the cover, never behind, no hard cut at the settle, no flash of the track it
+ * left on a retract. Both ends are jump-free by construction: at progress 0 the blend
+ * draws exactly the resting picture, and at 1 exactly what the canvas takes over.
+ * *Color sólido* interpolates its base color continuously — the arriving color composites
+ * over the stack on a smooth curve — with a clean gradient at the cover's lower edge;
+ * *Arte difuminado* cross-dissolves its blur and tint on the same curve, with a subtle,
+ * transition-only scrim for the controls in the APK B build only. With the master off
+ * there is no sweep and no blend animation either: the front changes directly, on the
+ * art's own intrinsic crossfade, as it always did.
  *
  * @param active Full art is on.
  * @param visible Now Playing is settled at the top of the sheet: drawn only then.
@@ -699,25 +721,55 @@ internal fun FullArtLayer(
     val songFade = songFadeMs ?: LocalCaratulasSongFadeMs.current
     // Another song: with the unified system on and the art out, the SELECTED transition owns
     // the hand-over (the unification, rama «Transiciones de carátulas 2») — the canvas HOLDS
-    // the last song's page under the overlay box while the sweep plays, and takes the new
-    // front the instant the box rests. Otherwise the front simply fades in over the page the
-    // last song ended on, as it always did.
+    // the last song's page under the sweep and takes the new front the instant it rests.
+    // Otherwise the front simply fades in over the page the last song ended on, as it always
+    // did.
     var lastTrack by remember { mutableStateOf(trackKey) }
-    // The held hand-over, while it runs: the cover it came FROM (with its queue place) and the
-    // song it is going TO. Null when no overlay is playing.
-    var handOver by remember { mutableStateOf<Pair<Any?, Any?>?>(null) }
-    // The overlay box has come to rest: the canvas takes the settled cover over, then the
-    // overlay leaves — its final frame and the canvas's first one are the same picture.
-    var handOverSettled by remember { mutableStateOf(false) }
-    // The key the box settled on, told at rest: the blend reads it to hold the sweep's landing
-    // (full when it settled on the arriving song, none when it retracted home) through the
-    // frame or two before the canvas takes the settled cover over.
-    var handOverSettledOn by remember { mutableStateOf<Any?>(null) }
+    // The sweep's target (v4, background-driven): the newest song whose front page is in
+    // hand. ONE long-lived hand-over box serves the whole art session — its target advances
+    // only once the arriving front's bitmap is there, so the sweep never starts over a page
+    // it cannot draw, and nothing is composed per change: no (from, to) pair to replace
+    // mid-flight, no box to dispose and recompose, no late overlay for the background to
+    // chase. The box's own debounce, chaining, retract and direction logic carries every
+    // change; the canvas below holds the last song's page until the sweep rests.
+    var sweepTarget by remember { mutableStateOf<Any?>(trackKey) }
+    // The front page each swept-to song showed, KEPT for the sweep (v4): the arriving side
+    // — the blend below, and the overlay's front face — resolves by the SWEEP's own
+    // arriving song ([CaratulasSweepSync.arriving], or the key it just settled on), even
+    // mid-retract, when `pages` already belong to the earlier song and its loader left
+    // [loaded]. The last [SWEEP_FRONTS_KEPT] arms stay; older ones let go, and a resolution
+    // that finds nothing draws nothing — the canvas's own picture stands in beneath.
+    val sweepFrontPages = remember { mutableStateMapOf<Any?, LoadedPage>() }
+    val sweepFrontOrder = remember { ArrayDeque<Any?>() }
+    fun armSweepFront(song: Any?, page: LoadedPage) {
+        sweepFrontOrder.remove(song)
+        sweepFrontOrder.addLast(song)
+        sweepFrontPages[song] = page
+        while (sweepFrontOrder.size > SWEEP_FRONTS_KEPT) {
+            sweepFrontOrder.removeFirstOrNull()?.let { sweepFrontPages.remove(it) }
+        }
+    }
+    // The sweep has come to rest: the key it settled on, held for the frame or two until the
+    // canvas takes the settled cover over. The blend reads it to hold the sweep's landing —
+    // full when it settled on the arriving song, none when it retracted home — and the
+    // overlay stays drawn through the hand-back, its final frame and the canvas's first one
+    // the same picture.
+    var settleOn by remember { mutableStateOf<Any?>(null) }
+    var settlePending by remember { mutableStateOf(false) }
+    // The key the box was settled on before this sweep, and whether the sweep that just
+    // rested came back HOME to it (a skip back mid-flight): a home retract's hand-back
+    // needs no overlay — the canvas beneath never left the right page and the release is a
+    // no-op — so the layer goes dark at once instead of holding a frame.
+    var boxSettledOn by remember { mutableStateOf<Any?>(sweepTarget) }
+    var settleHome by remember { mutableStateOf(false) }
     // The ONE shared source of the sweep's progress and direction (the blend integration,
-    // rama «Transiciones de carátulas 2»): the overlay box publishes its own live tween here,
-    // and the blend below dissolves on the very same beat — one clock for the cover and the
-    // background, nothing to drift apart, no second hand-off to wait for.
+    // rama «Transiciones de carátulas 2»): the hand-over box publishes its own live tween
+    // here, and the blend below dissolves on the very same beat — one clock for the cover
+    // and the background, nothing to drift apart, no second hand-off to wait for.
     val blendSweep = remember { CaratulasSweepSync() }
+    // The blend's own path for the compuesto windows: the background reveals through the
+    // very geometry the cover reveals through, on the same progress and direction.
+    val blendPath = remember { Path() }
 
     // Opened (or reopened with the sheet): the page the square art was showing.
     LaunchedEffect(target) {
@@ -727,46 +779,71 @@ internal fun FullArtLayer(
             state.song = currentTrack
             state.schedule = currentSchedule
             state.open(now, currentPosition(), currentStart)
+            // The sweep starts out settled on the song the art opened on: its front is what
+            // the blend and the faces resolve for it, whenever it already is in hand.
+            currentPages.firstOrNull()?.let { front ->
+                val page = loaded[front.key]
+                if (page != null) armSweepFront(currentTrack, page)
+            }
         } else {
             // Closing (or leaving the top of the sheet): no overlay outlives the art — the hold
             // left with the pages it was holding ([FullArtState.close]), and the box with it.
-            handOver = null
-            handOverSettled = false
-            handOverSettledOn = null
+            settleOn = null
+            settlePending = false
         }
     }
     LaunchedEffect(trackKey, songFade, transition, artShown) {
         if (trackKey != lastTrack) {
-            val from = lastTrack
             lastTrack = trackKey
             val out = artShown && state.ready && state.grow.value >= 1f && pages.isNotEmpty()
             if (transition != null && out) {
-                // The canvas holds the last song's page while the overlay plays the sweep.
-                state.newSong(withFrameMillis { it }, songFade, hold = true)
-                // The arriving front's bitmap in hand before the sweep starts, so the overlay
-                // never reveals a page it cannot draw: the square art just showed this very
-                // cover, so it is nearly always already in memory. A page that fails — or
-                // never lands — releases the hold with no overlay, and the plain fade stands.
-                val front = pages.first()
-                val inHand = withTimeoutOrNull(FRONT_WAIT_MS) {
-                    snapshotFlow { loaded[front.key] != null || front.key in failed }.first { it }
-                }
-                if (inHand == null || front.key in failed) {
+                // A settle still pending when the next change lands: the canvas takes THAT
+                // settled cover first, synchronously, so the hold the new song is about to
+                // place stands on the page the sweep actually ended on — never under it.
+                if (settlePending) {
                     state.releaseHandOver(withFrameMillis { it })
-                } else {
-                    handOver = from to trackKey
+                    settlePending = false
+                    settleOn = null
+                }
+                // The canvas holds the last song's page while the sweep plays.
+                state.newSong(withFrameMillis { it }, songFade, hold = true)
+                // The arriving front's bitmap in hand before the target advances, so the
+                // sweep never reveals a page it cannot draw: the square art just showed
+                // this very cover, so it is nearly always already in memory. A page that
+                // fails — or never lands — releases the hold with no sweep, and the plain
+                // fade stands.
+                val front = pages.first()
+                var armed = false
+                try {
+                    val inHand = withTimeoutOrNull(FRONT_WAIT_MS) {
+                        snapshotFlow { loaded[front.key] != null || front.key in failed }.first { it }
+                    }
+                    val page = if (inHand == null || front.key in failed) null else loaded[front.key]
+                    if (page == null) {
+                        state.releaseHandOver(withFrameMillis { it })
+                    } else {
+                        // The ONE box sweeps to the new song — the blend and the faces follow
+                        // through the sync, on the very same beat, through the very same windows.
+                        armSweepFront(trackKey, page)
+                        sweepTarget = trackKey
+                        armed = true
+                    }
+                } finally {
+                    // Cancelled mid-wait (another change, lyrics, the layer leaving): the hold
+                    // this change placed finds no sweep of its own — release it, or the canvas
+                    // would hold the last song's page with nothing ever coming.
+                    if (!armed && state.handOverHold) state.releaseHandOver(state.frameMs)
                 }
             } else {
                 state.newSong(withFrameMillis { it }, songFade)
             }
         }
     }
-    LaunchedEffect(handOverSettled) {
-        if (handOverSettled) {
+    LaunchedEffect(settleOn) {
+        if (settlePending) {
             state.releaseHandOver(withFrameMillis { it })
-            handOver = null
-            handOverSettled = false
-            handOverSettledOn = null
+            settlePending = false
+            settleOn = null
         }
     }
     // The frame loop: while it's out and in sight. It ticks every frame only while the art moves
@@ -819,9 +896,10 @@ internal fun FullArtLayer(
             .onGloballyPositioned { layerOrigin = it.positionInWindow() },
     ) {
         // The blend: the page under the controls, stretched from a tiny copy and softened, or the
-        // color of its bottom edge (Settings > Appearance > Full art blend). Redrawn only while a
-        // page fades in — and, while the hand-over's overlay plays, on every frame of the sweep
-        // it now dissolves with (the blend integration).
+        // color of its bottom edge (Settings > Appearance > Full art blend). Redrawn while a
+        // page fades in — and, while the sweep plays, on every frame of the very beat it now
+        // reveals on (v4, background-driven: ONE continuous drawing path, the resting stack
+        // under the arriving side, so no hand-off between two paths can ever cut).
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
@@ -834,24 +912,10 @@ internal fun FullArtLayer(
                     }
                 }
                 .drawBehind {
-                    // The sweep owns the background too (the blend integration, rama
-                    // «Transiciones de carátulas 2»): while the hand-over's overlay plays,
-                    // the blend dissolves from the page the canvas holds to the arriving
-                    // song's front on the VERY progress and direction the box publishes —
-                    // one clock with the cover, so the background can never lag the sweep,
-                    // hard-cut at the settle, or leave the last track's colors behind.
-                    val ho = handOver
-                    if (ho != null && transition != null) {
-                        drawBlendSweep(
-                            sweep = blendSweep,
-                            settledKey = handOverSettledOn,
-                            target = ho.second,
-                            from = state.shown.lastOrNull()?.let { loaded[it.page.key] },
-                            to = pages.firstOrNull()?.let { loaded[it.key] },
-                            solidBlend = solidBlend,
-                        )
-                        return@drawBehind
-                    }
+                    // The FROM side: the canvas's own stack — the held pages at their live
+                    // fade alphas — drawn exactly as the resting blend always drew them, so
+                    // the sweep's first frame (progress 0.0) is PRECISELY the picture on
+                    // screen: no cut, no flash, no second drawing path to hand off between.
                     val now = state.fadeMs
                     state.shown.forEachIndexed { index, shown ->
                         val page = loaded[shown.page.key] ?: return@forEachIndexed
@@ -863,6 +927,23 @@ internal fun FullArtLayer(
                             val crop = coverCrop(page.small.width.toFloat(), page.small.height.toFloat(), size.width, size.height)
                             drawPage(page.small, crop, alpha)
                         }
+                    }
+                    // The ARRIVING side: the sweep's own cover, on the sweep's ONE progress
+                    // and direction — through the very windows the cover reveals through
+                    // when the style is a compuesto (Corner reveal, Mosaic, blinds...), a
+                    // smooth dissolve otherwise — landing on exactly what the canvas draws
+                    // the moment it takes over (progress 1.0). Nothing at rest: the pure
+                    // stack above is the whole picture, as it always was.
+                    if (transition != null) {
+                        drawBlendArriving(
+                            sweep = blendSweep,
+                            transition = transition,
+                            settledKey = settleOn,
+                            target = sweepTarget,
+                            fronts = sweepFrontPages,
+                            solidBlend = solidBlend,
+                            path = blendPath,
+                        )
                     }
                 },
         )
@@ -930,26 +1011,42 @@ internal fun FullArtLayer(
                 },
         )
 
-        // The hand-over's own layer (the unification, rama «Transiciones de carátulas 2»):
-        // while the selected transition plays, the arriving song's front and the page the last
-        // song ended on trade places through the very same [CaratulasTransitionBox] the mini
-        // player and the square art run — one style, one direction, one curve, one beat — over
-        // the canvas, which holds the last song's page still until the sweep settles. The
-        // leaving face keeps its pan's live clock (the canvas's own math, read here), and the
-        // arriving face starts its pan exactly where the canvas will take it up, so the
-        // hand-back at rest is the same picture frame for frame — never a seam, never a tirón.
-        val ho = handOver
-        if (ho != null && transition != null) {
-            // The queue place the held cover was last seen at — the track key carries it — so
-            // the overlay's FIRST sweep resolves its direction the way a long-lived surface
-            // would, even though it composed after the change.
-            val settledQueueIndex = (ho.first as? Pair<*, *>)?.second as? Int
+        // The hand-over's own layer (v4, background-driven, rama «Transiciones de carátulas
+        // 2»): ONE long-lived [CaratulasTransitionBox] serves the whole art session — the
+        // very same component the mini player and the square art run, one style, one
+        // direction, one curve, one beat — with [sweepTarget] as its target, so every
+        // change, chain and retract flows through the box's own debounce and memory and
+        // nothing is ever recomposed mid-flight. At rest the layer is transparent and the
+        // canvas beneath is the whole picture; the sweep's first frame (arriving published)
+        // and the hand-back after the settle draw the same picture the canvas holds, so the
+        // layer's coming and going never shows. The leaving face keeps its pan's live clock
+        // (the canvas's own math, read here), and the arriving face starts its pan exactly
+        // where the canvas will take it up — never a seam, never a tirón.
+        if (transition != null) {
+            // The queue place the art opened on — the track key carries it — so the box's
+            // FIRST sweep resolves its direction the way a long-lived surface would.
+            val settledQueueIndex = (sweepTarget as? Pair<*, *>)?.second as? Int
+            // The sweep's layer leaving without resting — the master switched off mid-flight —
+            // means no onSettled will ever come: whatever hold the running sweep placed is
+            // released here, so the canvas is never left frozen on a page whose song is gone
+            // (the art CLOSING needs no such rescue: [FullArtState.close] clears the hold).
+            DisposableEffect(Unit) {
+                onDispose {
+                    if (state.handOverHold) state.releaseHandOver(state.frameMs)
+                }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         compositingStrategy = CompositingStrategy.Offscreen
-                        alpha = artAlpha.value * state.grow.value
+                        // Drawn only while a sweep runs or a NON-HOME settle waits for its
+                        // hand-back: at rest the canvas beneath is the whole picture (its own
+                        // final frame and the box's are one), so the layer costs nothing and
+                        // can never double-paint the still art. A retract that came home goes
+                        // dark at once — the canvas never left the page it lands on.
+                        alpha = artAlpha.value * state.grow.value *
+                            if (blendSweep.arriving != null || (settlePending && !settleHome)) 1f else 0f
                     }
                     .drawWithContent {
                         drawContent()
@@ -968,24 +1065,38 @@ internal fun FullArtLayer(
                     },
             ) {
                 CaratulasTransitionBox(
-                    target = ho.second,
+                    target = sweepTarget,
                     transition = transition,
                     durationMs = songFade,
-                    settledKey = ho.first,
+                    // Only the box's FIRST composition reads these: the art session's opening
+                    // song and its queue place. From there the box owns its settled state.
+                    settledKey = sweepTarget,
                     settledQueueIndex = settledQueueIndex,
                     active = true,
                     // The blend rides this very box's own progress and direction (the
                     // integration): the sync it publishes is the one clock both draw on.
                     sync = blendSweep,
                     onSettled = { settled ->
-                        handOverSettledOn = settled
-                        handOverSettled = true
+                        // Home is a sweep that came back to the cover it left — the canvas
+                        // beneath is already the landing, and the release ahead is a no-op.
+                        val home = settled != null && settled == boxSettledOn
+                        boxSettledOn = settled
+                        settleOn = settled
+                        settleHome = home
+                        settlePending = true
                     },
                 ) { faceKey ->
+                    // The sweep's front side: the cover it is revealing — or, through the
+                    // hand-back, the one it just landed on. The faces take their roles from
+                    // THIS, never from the current song: a skip back home leaves the sweep
+                    // revealing the song it was LEAVING, whose front left `pages` with the
+                    // change and stays only in the arms.
+                    val frontKey = blendSweep.arriving ?: settleOn
                     FullArtHandOverFace(
                         key = faceKey,
+                        frontKey = frontKey,
+                        front = sweepFrontPages[frontKey],
                         state = state,
-                        pages = pages,
                         loaded = loaded,
                         zoom = zoom,
                         panSpeedPx = panSpeedPx,
@@ -1091,70 +1202,96 @@ private fun fadeAlpha(index: Int, now: Long, shown: Shown, still: Boolean): Floa
 internal fun blendSweepBump(p: Float): Float = (4f * p * (1f - p)).coerceIn(0f, 1f)
 
 /**
- * The blend while the cover's sweep plays (the blend integration, rama «Transiciones de
- * carátulas 2»): ONE progress and ONE direction — read live from the very box that sweeps the
- * cover above, through [CaratulasSweepSync] — carry the background from the page the canvas
- * holds ([from]) to the arriving song's front ([to]), in step with the sweep and landing on
- * exactly what the canvas draws the moment it takes over.
- *
- * *Color sólido* interpolates its base color smoothly — one [lerp] on the shared, eased progress —
- * with a clean gradient washing the cover's lower edge toward the arriving color, strongest
- * mid-sweep and gone by the settle. *Arte difuminado* cross-dissolves the blurred page — the
- * leaving page whole underneath, the arriving one drawn over it at the progress's alpha, both
- * under the layer's one blur — with a subtle scrim riding the middle, biased to the controls,
- * so white type keeps its contrast through the dissolve. The direction is the sweep's own: a
- * retract (a skip back home) runs the shared progress back down, and the background retraces
- * its way out with it — never a hard cut, never a flash of the track it left.
- *
- * Either page missing — a chained skip whose front hasn't landed yet, or the held page let go —
- * draws the one in hand, unchanged: the background stands still until there is something to
- * dissolve toward, and never invents a cover it cannot draw.
+ * The arriving side's own curve (v4, rama «Transiciones de carátulas 2»): the shared progress —
+ * already eased once by the sweep's tween — smoothed again by one smoothstep, the C¹-continuous
+ * S-curve that is EXACTLY 0 at 0.0 and 1 at 1.0 with a zero slope at both ends. The dissolve it
+ * drives leaves and lands with no jump in its velocity: the arriving page's first hint eases in
+ * from nothing and its last hint eases out to whole, so no end of the interpolation can read as
+ * a cut, forward or retracted alike.
  */
-private fun DrawScope.drawBlendSweep(
+internal fun blendArriveAlpha(p: Float): Float = (p * p * (3f - 2f * p)).coerceIn(0f, 1f)
+
+/**
+ * The blend's arriving side while the cover's sweep plays (v4, background-driven, rama
+ * «Transiciones de carátulas 2»): the very cover the sweep is revealing — resolved by the
+ * SWEEP's own arriving song, even mid-retract — drawn over the canvas's own stack on the ONE
+ * progress and direction the box publishes, so the background reveals in perfect lockstep with
+ * the cover and lands on exactly what the canvas draws the moment it takes over.
+ *
+ * A compuesto style (Corner reveal, Mosaic, blinds...) reveals through [drawCompoundWindows] —
+ * the very animated windows the cover's own faces reveal through, on the same progress and
+ * direction — so the wipe of the background is the wipe of the cover, tile for tile and edge
+ * for edge: the background can never lead the mosaic, trail the corner, or meet a hard border
+ * the cover has already swept past. Every other family dissolves on [blendArriveAlpha]'s
+ * smoothstep: *Color sólido* composites the arriving base color over the stack — a continuous
+ * interpolation of the color actually on screen, from the resting picture at 0.0 to the
+ * arriving flat blend at 1.0 — and *Arte difuminado* cross-dissolves its blur and tint under
+ * the layer's one blur. The foot gradient washes the cover's lower edge toward the arriving
+ * color, strongest mid-sweep and gone by the settle; the contrast scrim ([BLEND_SCRIM_PEAK])
+ * rides the same bump in the APK B build only. A retract runs the shared progress back down
+ * and the whole arriving side retraces its way out with it — never a hard cut, never a flash
+ * of the track it left.
+ *
+ * Nothing resolvable — no sweep running, or the arriving cover's page let go — draws nothing:
+ * the stack beneath stands as the whole picture, and the background never invents a cover it
+ * cannot draw.
+ */
+private fun DrawScope.drawBlendArriving(
     sweep: CaratulasSweepSync,
+    transition: CaratulasTransition,
     settledKey: Any?,
     target: Any?,
-    from: LoadedPage?,
-    to: LoadedPage?,
+    fronts: Map<Any?, LoadedPage>,
     solidBlend: Boolean,
+    path: Path,
 ) {
-    if (from == null && to == null) return
-    if (from == null || to == null) {
-        // Only one side in hand: the one there is, plain — the background stands
-        // still until there is something to dissolve toward (or from).
-        val page = from ?: to
-        if (page != null) drawBlendPage(page, solidBlend)
-        return
-    }
+    // The sweep's own arriving song — even mid-retract, when the canvas's pages already
+    // belong to the earlier one — or, in the frame or two between the box resting and the
+    // canvas taking the settled cover over, the end the sweep landed on.
+    val landing = if (settledKey != null && settledKey == target) target else null
+    val key = sweep.arriving ?: landing ?: return
+    val page = fronts[key] ?: return
     val p = sweep.blendProgress(settledKey, target).coerceIn(0f, 1f)
+    if (p <= 0f) return
     val bump = blendSweepBump(p)
+    val windows = transition.family == CaratulasFamily.COMPUESTOS
     if (solidBlend) {
-        // The base color glides — never a swap — on the sweep's own eased progress.
-        drawRect(lerp(from.solid, to.solid, p))
+        // The base color interpolates — never a swap: the arriving color composites OVER the
+        // stack at the curve's alpha, which is a true lerp of the color on screen, whatever
+        // the stack beneath happens to be mid-fade.
+        if (windows) {
+            drawCompoundWindows(transition, p, sweep.forward, path) { drawRect(page.solid) }
+        } else {
+            drawRect(page.solid, alpha = blendArriveAlpha(p))
+        }
         if (bump > 0f) {
             // The clean gradient at the cover's lower edge: the arriving color leads at the
             // foot while the sweep runs, easing away to nothing by the settle.
             drawRect(
                 Brush.verticalGradient(
                     ART_FADE_FROM to Color.Transparent,
-                    1f to to.solid.copy(alpha = BLEND_EDGE_PEAK * bump),
+                    1f to page.solid.copy(alpha = BLEND_EDGE_PEAK * bump),
                 ),
             )
         }
     } else {
-        // The coordinated cross-dissolve: the leaving page stays whole underneath while the
-        // arriving one fades over it — both under the layer's one blur, one tint, one beat.
-        drawBlendPage(from, solidBlend)
-        drawBlendPage(to, solidBlend, alpha = p)
-        if (bump > 0f) {
-            // The subtle scrim, riding only the middle of the dissolve.
-            drawRect(
-                Brush.verticalGradient(
-                    0.42f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = BLEND_SCRIM_PEAK * bump),
-                ),
-            )
+        // The coordinated cross-dissolve of the blur and tint: the arriving page fades over
+        // the stack — both under the layer's one blur, one beat.
+        if (windows) {
+            drawCompoundWindows(transition, p, sweep.forward, path) { drawBlendPage(page, solid = false) }
+        } else {
+            drawBlendPage(page, solid = false, alpha = blendArriveAlpha(p))
         }
+    }
+    // The contrast scrim — the APK B build only, riding the middle of the interpolation and
+    // exactly absent at both of its ends.
+    if (BuildConfig.BLEND_SWEEP_SCRIM && bump > 0f) {
+        drawRect(
+            Brush.verticalGradient(
+                0.42f to Color.Transparent,
+                1f to Color.Black.copy(alpha = BLEND_SCRIM_PEAK * bump),
+            ),
+        )
     }
 }
 
@@ -1170,17 +1307,23 @@ private fun DrawScope.drawBlendPage(page: LoadedPage, solid: Boolean, alpha: Flo
 }
 
 /**
- * One face of the fullscreen art's held hand-over: the arriving song's front at its pan's very
- * start, or the page the last song ended on with its pan's clock still live — drawn with the
- * canvas's own [panCrop] math, so the overlay's two faces and the canvas beneath them agree
- * pixel for pixel. [loaded] misses the page (it failed, or left with its loader) and the face
- * draws nothing: the canvas's own picture stands in beneath.
+ * One face of the fullscreen art's hand-over, its role taken from the SWEEP and never from
+ * the current song (v4, background-driven): [key] matches [frontKey] — the cover the sweep
+ * is revealing, or the one it just landed on through the hand-back — and the face draws
+ * that front ([front], kept for it when it armed) at its pan's very start, the very place
+ * the canvas takes it up from; every other key is the page the art is HOLDING, drawn with
+ * its pan's clock still live. Both with the canvas's own [panCrop] math, so the overlay's
+ * two faces and the canvas beneath them agree pixel for pixel — including a skip back home,
+ * where the sweep keeps revealing the song it was leaving although the queue, `pages` and
+ * [state.song] have already moved back. A resolution that finds nothing draws nothing: the
+ * canvas's own picture stands in beneath.
  */
 @Composable
 private fun FullArtHandOverFace(
     key: Any?,
+    frontKey: Any?,
+    front: LoadedPage?,
     state: FullArtState,
-    pages: List<FullArtPage>,
     loaded: Map<String, LoadedPage>,
     zoom: Float,
     panSpeedPx: Float,
@@ -1194,11 +1337,11 @@ private fun FullArtHandOverFace(
                 val image: ImageBitmap?
                 val elapsedS: Float
                 val panDirection: Int
-                if (key == state.song) {
-                    // The arriving song's front, where its pan will begin — the very place the
-                    // canvas takes it up from the moment the sweep settles.
-                    val page = pages.firstOrNull()?.let { loaded[it.key] }
-                    image = page?.image
+                if (key == frontKey && front != null) {
+                    // The sweep's front: the cover it is revealing, at the very place its
+                    // pan will begin — the very place the canvas takes it up from the
+                    // moment the sweep settles.
+                    image = front.image
                     elapsedS = 0f
                     panDirection = state.peekPanDirection()
                 } else {
