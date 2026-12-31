@@ -15,7 +15,7 @@ val LocalCaratulasQueueIndex = compositionLocalOf<Int?> { null }
 
 /**
  * A new song's front fades in over this many ms on the fullscreen art: the cover hand-over's own
- * FIXED duration (1.5 s) while it plays — never a function of the audio crossfade's seconds
+ * FIXED duration (2 s) while it plays — never a function of the audio crossfade's seconds
  * (the decoupling, rama «Transiciones de carátulas 2») — so the fullscreen keeps the same beat
  * as the mini player and the big art instead of its own shorter, out-of-step one. Provided at
  * the app's root alongside [LocalCaratulasQueueIndex]; the default is the fullscreen art's

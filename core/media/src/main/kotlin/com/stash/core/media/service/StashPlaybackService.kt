@@ -153,8 +153,6 @@ class StashPlaybackService : MediaLibraryService() {
     @Inject lateinit var playbackResumer: PlaybackResumer
     @Inject lateinit var crossfadePreference: CrossfadePreference
     @Inject lateinit var playbackSessionBus: com.stash.core.media.PlaybackSessionBus
-    /** The carátulas switches and crossfade, for the system surfaces' artwork hand-off wait. */
-    @Inject lateinit var caratulasSync: com.stash.core.data.prefs.CaratulasTransitionSync
 
     /** Deps for the full-timeline lazy-resolve chain (LazyResolvingDataSource). */
     @Inject lateinit var streamResolver: com.stash.core.media.streaming.StreamSourceRegistry
@@ -530,14 +528,6 @@ class StashPlaybackService : MediaLibraryService() {
     /** Cached crossfade prefs (off by default); collected in [onCreate]. */
     @Volatile private var crossfadeEnabled = false
     @Volatile private var crossfadeDurationMs = 6000L
-
-    /**
-     * The artwork hand-off's wait for the system surfaces (the notification, the floating
-     * island and the control centre): the crossfade's own duration while a fade runs and the
-     * widgets-and-system switch is on, else null — a changed artwork URI then loads at once.
-     * Collected in [onCreate]; read by [CaratulasArtBitmapLoader] from any thread.
-     */
-    @Volatile private var caratulasArtHoldMs: Long? = null
 
     /** mediaId the spare is currently primed for, so we don't re-prepare it. */
     @Volatile private var crossfadePreparedId: String? = null
@@ -1011,14 +1001,14 @@ class StashPlaybackService : MediaLibraryService() {
             // bitmap so an Android-15 AOSP ROM recycling media3's shared cached
             // instance can't crash setMetadata. Wraps the default
             // cache→datasource chain (kept, so artwork isn't re-decoded).
-            // CaratulasArtBitmapLoader, the outermost, holds a CHANGED artwork URI for the
-            // crossfade's remaining seconds while the widgets-and-system switch is on (the
-            // cover hand-over, rama `configuracion`): the notification, the floating island
-            // and the control centre keep the previous cover until the ear hears the next one.
+            // CaratulasArtBitmapLoader, the outermost, holds NOTHING any more: the
+            // widgets-and-system surfaces take each new cover PERMANENTLY DIRECT
+            // (punto 5, rama «Transiciones de carátulas 2») — the notification, the
+            // floating island and the control centre land every cover at once.
             .setBitmapLoader(
                 CaratulasArtBitmapLoader(
                     scope = serviceScope,
-                    holdMs = { caratulasArtHoldMs },
+                    holdMs = { null },
                     delegate = SafeBitmapLoader(
                         androidx.media3.session.CacheBitmapLoader(
                             // Fetch notification / lock-screen artwork over the SHARED
@@ -1116,14 +1106,11 @@ class StashPlaybackService : MediaLibraryService() {
         serviceScope.launch { crossfadePreference.durationMs.collect { crossfadeDurationMs = it } }
         // Settings › Playback › When another app plays sound: lower, pause or keep playing.
         serviceScope.launch { otherAppSoundPreference.choice.collect { crossfadeEngine?.otherAppSound = it } }
-        // The cover hand-over for the system surfaces: PERMANENTLY DIRECT (punto 5) — the state
-        // always reports the widgets-and-system side inactive, so the session's artwork load for
-        // a changed cover never waits (CaratulasArtBitmapLoader holds nothing): the notification,
-        // the floating island and the control centre take each new cover at once, decoupled from
-        // any crossfade, and the state's own fixed duration is read for nothing here.
-        serviceScope.launch {
-            caratulasSync.state.collect { caratulasArtHoldMs = if (it.widgetsSystemActive) it.durationMs else null }
-        }
+        // The widgets-and-system side stays PERMANENTLY DIRECT (punto 5, and the switch's full
+        // removal in rama «Transiciones de carátulas 2»): the notification, the floating island
+        // and the control centre take each new cover at once — the session's artwork load holds
+        // nothing, ever, so there is no state left to watch here. The one carátulas system that
+        // remains lives inside the app's own surfaces, where no switch forks it any more.
         serviceScope.launch {
             hiResOutputController.crossfadeHeld.collect { setCrossfadeHeldForBitPerfect(it) }
         }

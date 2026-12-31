@@ -42,9 +42,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -80,6 +82,8 @@ import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.toBitmap
+import com.stash.core.ui.caratulas.CaratulasTransition
+import com.stash.core.ui.caratulas.CaratulasTransitionBox
 import com.stash.core.ui.caratulas.LocalCaratulasSongFadeMs
 import com.stash.core.ui.theme.LocalIsDarkTheme
 import com.stash.core.ui.theme.LocalStashColors
@@ -89,6 +93,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -149,6 +154,13 @@ private const val STILL_MAX_STEP_MS = 2 * STILL_TICK_MS
  */
 private const val NEW_SONG_SETTLE_MS = 1_000L
 private const val NEW_SONG_START_MS = 3_000L
+
+/**
+ * How long the held hand-over waits for the arriving song's front to load before giving up on
+ * the overlay sweep and falling back to the plain fade: the square art just drew this very
+ * cover, so its bitmap is nearly always already in hand and the wait is instant.
+ */
+private const val FRONT_WAIT_MS = 2_500L
 
 /**
  * The page full art opens on not in hand this long after opening (a slow back or inside page), the
@@ -230,6 +242,17 @@ internal class FullArtState {
     /** [pending] is a new song's front, or this song's new cover: it fades in over [songFadeMs]. */
     private var pendingIsNewSong = false
 
+    /**
+     * The selected transition owns the hand-over (the unification, rama «Transiciones de
+     * carátulas 2»): while this holds, the tick keeps the LAST song's page on screen — no
+     * promotion, no fade — because the overlay box draws both covers trading places above
+     * it, with the very style, direction, curve and beat the mini player and the square art
+     * play. [releaseHandOver] lets the canvas take the new front the instant the box comes
+     * to rest, its final frame and the canvas's first one the same picture.
+     */
+    internal var handOverHold by mutableStateOf(false)
+        private set
+
     /** Set from the layer on each composition: the song [pages] are of. */
     internal var song: Any? = null
 
@@ -238,7 +261,7 @@ internal class FullArtState {
 
     /**
      * A new song's front fades in over this many ms — the cover hand-over's own fixed duration,
-     * passed in live by the screen (the hand-over's own 1.5 s, decoupled from any audio blend),
+     * passed in live by the screen (the hand-over's own 2 s, decoupled from any audio blend),
      * so the fullscreen art keeps the same beat as the mini player and the big art instead of its
      * own shorter, out-of-step one. The [SONG_FADE_MS] intrinsic default stands when the
      * hand-over is off.
@@ -269,6 +292,9 @@ internal class FullArtState {
         lastFrameMs = now
         openedMs = now
         segment = schedule.segmentAt(position)
+        // Reopened: the overlay that owned any hold left with the close (the layer drops it),
+        // so no stale hold may freeze the pages this fresh session cycles through.
+        handOverHold = false
         val first = start.coerceIn(0, pages.size - 1)
         // Fresh, it's unready already ([close]). Turned back on before it had shrunk away, it stays
         // ready only if this page is in hand: never the square hidden over a page not drawn.
@@ -295,18 +321,28 @@ internal class FullArtState {
         ready = false
         shown.clear()
         pending = null
+        handOverHold = false
         // The next open tells the square art its page again, whatever page this one ended on.
         reported = -1
     }
 
-    /** A new song: its front, faded to over the page the last one ended on, over [fadeMs]. */
-    fun newSong(now: Long, fadeMs: Long = SONG_FADE_MS) {
+    /**
+     * A new song: its front, faded to over the page the last one ended on, over [fadeMs].
+     *
+     * [hold] true and the canvas does not fade at all: the overlay box owns the hand-over
+     * (the unification, rama «Transiciones de carátulas 2»), so the tick HOLDS the last
+     * song's page until [releaseHandOver] — the selected transition draws both covers
+     * trading places above it, the very same sweep every other surface plays, and the
+     * plain fade stands only when the hand-over is off or the front never comes in.
+     */
+    fun newSong(now: Long, fadeMs: Long = SONG_FADE_MS, hold: Boolean = false) {
         songShown = song
         songFadeMs = fadeMs.coerceAtLeast(0L)
         songMs = 0L
         settleUntilMs = now + NEW_SONG_SETTLE_MS
         offset = 0
         pendingIsNewSong = true
+        handOverHold = hold
         if (pages.isEmpty()) {
             // No pages yet (a Listen Together session just ended, or the song has no art): nothing to
             // fade to. The first tick that has pages finds segment -1 and takes this song's front.
@@ -395,7 +431,7 @@ internal class FullArtState {
             pending = pageFor(segment)
         }
         val next = pending
-        if (next != null && next.key in loaded) {
+        if (next != null && next.key in loaded && !handOverHold) {
             pending = null
             val fade = if (pendingIsNewSong) songFadeMs else PAGE_FADE_MS
             pendingIsNewSong = false
@@ -451,6 +487,33 @@ internal class FullArtState {
 
     /** The pan's side, alternating page to page. */
     private fun direction(): Int = if (turns++ % 2 == 0) 1 else -1
+
+    /** The pan's side for the NEXT page put on screen, without spending the turn. */
+    internal fun peekPanDirection(): Int = if (turns % 2 == 0) 1 else -1
+
+    /**
+     * The overlay box has come to rest: the canvas takes the new song's front AT ONCE — born
+     * fully landed, its pan's clock starting now — so its first frame after the hand-over is
+     * the very frame the box ended on, and the overlay leaves without a seam. A pending page
+     * still loading promotes the ordinary way once it lands, with the plain fade.
+     */
+    fun releaseHandOver(now: Long) {
+        if (!handOverHold) return
+        handOverHold = false
+        val next = pending
+        if (next != null && next.key in loaded) {
+            pending = null
+            val fade = if (pendingIsNewSong) songFadeMs else PAGE_FADE_MS
+            pendingIsNewSong = false
+            val current = shown.lastOrNull()
+            if (current == null || current.page.key != next.key) {
+                shown.add(Shown(next, now - fade.coerceAtLeast(1L), playMs, direction(), fade))
+                while (shown.size > MAX_SHOWN) shown.removeAt(0)
+                fadeMs = now
+            }
+        }
+        wake()
+    }
 }
 
 @Composable
@@ -497,6 +560,13 @@ internal fun FullArtTheme(on: Boolean, content: @Composable () -> Unit) {
  *
  * Drawn behind Now Playing's controls, which stay as they are, in white.
  *
+ * A track change with the art out plays the SELECTED transition (the unification, rama
+ * «Transiciones de carátulas 2»): the same style, direction, curve and duration the mini
+ * player and the square art run, over the canvas — which holds the last song's page still
+ * until the sweep settles, then takes the new front at once, the overlay's final frame and
+ * the canvas's first one the same picture. Chained changes carry the sweep on without a
+ * restart, and a change back home retracts it — the very behaviour every other surface has.
+ *
  * @param active Full art is on.
  * @param visible Now Playing is settled at the top of the sheet: drawn only then.
  * @param artShown The art is up, not lyrics. With lyrics up only the blend stays, under them,
@@ -512,6 +582,10 @@ internal fun FullArtTheme(on: Boolean, content: @Composable () -> Unit) {
  * @param zoom How close the art shows the album: a square cover this many screen widths across.
  * @param panDpPerS How fast a page pans across what its crop hides; 0 holds it still, centred.
  * @param solidBlend The blend is a color from each page's bottom edge, not the page blurred.
+ * @param transition The selected cover transition for the expanded art's hand-over: a track
+ *   change with the art out plays THIS sweep — the very one the mini player and the square
+ *   art run. Null (the hand-over off, or the surface not fed one) keeps the intrinsic
+ *   crossfade the art always had.
  * @param topText The top row carries small type, not only icons (a session's station name and LIVE
  *   line): the shade under it is the deeper one ([topShade]).
  */
@@ -537,6 +611,8 @@ internal fun FullArtLayer(
     solidBlend: Boolean,
     /** A new song's front fades in over this — null (the default) reads [LocalCaratulasSongFadeMs], provided at the app's root with the hand-over's resolved duration. */
     songFadeMs: Long? = null,
+    /** The selected cover transition the expanded art plays on a track change — the same sweep every surface runs. Null keeps the intrinsic crossfade. */
+    transition: CaratulasTransition? = null,
     modifier: Modifier = Modifier,
     topText: Boolean = false,
 ) {
@@ -588,6 +664,23 @@ internal fun FullArtLayer(
     val pans = panDpPerS > 0f && artShown
     val currentPans by rememberUpdatedState(pans)
 
+    // The fullscreen art's new-song hand-over: the caller's own beat, or the app-root local's —
+    // the hand-over's resolved duration (the same one the mini player and the big art keep)
+    // while it plays, and the art's own intrinsic 300 ms crossfade when it does not.
+    val songFade = songFadeMs ?: LocalCaratulasSongFadeMs.current
+    // Another song: with the unified system on and the art out, the SELECTED transition owns
+    // the hand-over (the unification, rama «Transiciones de carátulas 2») — the canvas HOLDS
+    // the last song's page under the overlay box while the sweep plays, and takes the new
+    // front the instant the box rests. Otherwise the front simply fades in over the page the
+    // last song ended on, as it always did.
+    var lastTrack by remember { mutableStateOf(trackKey) }
+    // The held hand-over, while it runs: the cover it came FROM (with its queue place) and the
+    // song it is going TO. Null when no overlay is playing.
+    var handOver by remember { mutableStateOf<Pair<Any?, Any?>?>(null) }
+    // The overlay box has come to rest: the canvas takes the settled cover over, then the
+    // overlay leaves — its final frame and the canvas's first one are the same picture.
+    var handOverSettled by remember { mutableStateOf(false) }
+
     // Opened (or reopened with the sheet): the page the square art was showing.
     LaunchedEffect(target) {
         if (target) {
@@ -596,18 +689,44 @@ internal fun FullArtLayer(
             state.song = currentTrack
             state.schedule = currentSchedule
             state.open(now, currentPosition(), currentStart)
+        } else {
+            // Closing (or leaving the top of the sheet): no overlay outlives the art — the hold
+            // left with the pages it was holding ([FullArtState.close]), and the box with it.
+            handOver = null
+            handOverSettled = false
         }
     }
-    // The fullscreen art's new-song fade: the caller's own, or the app-root local's — the
-    // hand-over's resolved duration (the same beat the mini player and the big art keep) while
-    // it plays, and the art's own intrinsic 300 ms crossfade when it does not.
-    val songFade = songFadeMs ?: LocalCaratulasSongFadeMs.current
-    // Another song: its album's front, over the hand-over's own duration.
-    var lastTrack by remember { mutableStateOf(trackKey) }
-    LaunchedEffect(trackKey, songFade) {
+    LaunchedEffect(trackKey, songFade, transition, artShown) {
         if (trackKey != lastTrack) {
+            val from = lastTrack
             lastTrack = trackKey
-            state.newSong(withFrameMillis { it }, songFade)
+            val out = artShown && state.ready && state.grow.value >= 1f && pages.isNotEmpty()
+            if (transition != null && out) {
+                // The canvas holds the last song's page while the overlay plays the sweep.
+                state.newSong(withFrameMillis { it }, songFade, hold = true)
+                // The arriving front's bitmap in hand before the sweep starts, so the overlay
+                // never reveals a page it cannot draw: the square art just showed this very
+                // cover, so it is nearly always already in memory. A page that fails — or
+                // never lands — releases the hold with no overlay, and the plain fade stands.
+                val front = pages.first()
+                val inHand = withTimeoutOrNull(FRONT_WAIT_MS) {
+                    snapshotFlow { loaded[front.key] != null || front.key in failed }.first { it }
+                }
+                if (inHand == null || front.key in failed) {
+                    state.releaseHandOver(withFrameMillis { it })
+                } else {
+                    handOver = from to trackKey
+                }
+            } else {
+                state.newSong(withFrameMillis { it }, songFade)
+            }
+        }
+    }
+    LaunchedEffect(handOverSettled) {
+        if (handOverSettled) {
+            state.releaseHandOver(withFrameMillis { it })
+            handOver = null
+            handOverSettled = false
         }
     }
     // The frame loop: while it's out and in sight. It ticks every frame only while the art moves
@@ -752,6 +871,65 @@ internal fun FullArtLayer(
                 },
         )
 
+        // The hand-over's own layer (the unification, rama «Transiciones de carátulas 2»):
+        // while the selected transition plays, the arriving song's front and the page the last
+        // song ended on trade places through the very same [CaratulasTransitionBox] the mini
+        // player and the square art run — one style, one direction, one curve, one beat — over
+        // the canvas, which holds the last song's page still until the sweep settles. The
+        // leaving face keeps its pan's live clock (the canvas's own math, read here), and the
+        // arriving face starts its pan exactly where the canvas will take it up, so the
+        // hand-back at rest is the same picture frame for frame — never a seam, never a tirón.
+        val ho = handOver
+        if (ho != null && transition != null) {
+            // The queue place the held cover was last seen at — the track key carries it — so
+            // the overlay's FIRST sweep resolves its direction the way a long-lived surface
+            // would, even though it composed after the change.
+            val settledQueueIndex = (ho.first as? Pair<*, *>)?.second as? Int
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        compositingStrategy = CompositingStrategy.Offscreen
+                        alpha = artAlpha.value * state.grow.value
+                    }
+                    .drawWithContent {
+                        drawContent()
+                        // The same foot melt the canvas applies, so the transitioning art
+                        // melts into the blend exactly as the still one does.
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color.Black,
+                                ART_FADE_FROM to Color.Black,
+                                1f to Color.Black.copy(alpha = 1f - state.grow.value),
+                                startY = 0f,
+                                endY = size.height,
+                            ),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    },
+            ) {
+                CaratulasTransitionBox(
+                    target = ho.second,
+                    transition = transition,
+                    durationMs = songFade,
+                    settledKey = ho.first,
+                    settledQueueIndex = settledQueueIndex,
+                    active = true,
+                    onSettled = { handOverSettled = true },
+                ) { faceKey ->
+                    FullArtHandOverFace(
+                        key = faceKey,
+                        state = state,
+                        pages = pages,
+                        loaded = loaded,
+                        zoom = zoom,
+                        panSpeedPx = panSpeedPx,
+                        still = loopsStill,
+                    )
+                }
+            }
+        }
+
         // Shade: at the top under the top row, and from the art's middle down under the controls,
         // so white type reads on a white page. Deeper under a top row of small type ([topText]).
         val shadeDensity = LocalDensity.current
@@ -833,6 +1011,62 @@ private fun fadeAlpha(index: Int, now: Long, shown: Shown, still: Boolean): Floa
     val t = ((now - shown.bornMs).toFloat() / shown.fadeMs).coerceIn(0f, 1f)
     // A new song's front lands fast and settles (ease-out); pages taking turns breathe in and out.
     return if (shown.fadeMs < PAGE_FADE_MS) 1f - (1f - t) * (1f - t) * (1f - t) else easeInOutSine(t)
+}
+
+/**
+ * One face of the fullscreen art's held hand-over: the arriving song's front at its pan's very
+ * start, or the page the last song ended on with its pan's clock still live — drawn with the
+ * canvas's own [panCrop] math, so the overlay's two faces and the canvas beneath them agree
+ * pixel for pixel. [loaded] misses the page (it failed, or left with its loader) and the face
+ * draws nothing: the canvas's own picture stands in beneath.
+ */
+@Composable
+private fun FullArtHandOverFace(
+    key: Any?,
+    state: FullArtState,
+    pages: List<FullArtPage>,
+    loaded: Map<String, LoadedPage>,
+    zoom: Float,
+    panSpeedPx: Float,
+    still: Boolean,
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .drawBehind {
+                val (full, extraZoom) = fullArtBox(size.width, size.height, zoom)
+                val image: ImageBitmap?
+                val elapsedS: Float
+                val panDirection: Int
+                if (key == state.song) {
+                    // The arriving song's front, where its pan will begin — the very place the
+                    // canvas takes it up from the moment the sweep settles.
+                    val page = pages.firstOrNull()?.let { loaded[it.key] }
+                    image = page?.image
+                    elapsedS = 0f
+                    panDirection = state.peekPanDirection()
+                } else {
+                    // The page the art is holding: its own pan's clock, kept live, so the
+                    // leaving face pans exactly as the canvas beneath would have drawn it.
+                    val held = state.shown.lastOrNull()
+                    val page = held?.let { loaded[it.page.key] }
+                    image = page?.image
+                    elapsedS = if (held == null || still) 0f else (state.playMs - held.atPlayMs) / 1000f
+                    panDirection = held?.direction ?: 1
+                }
+                if (image == null) return@drawBehind
+                val crop = panCrop(
+                    image.width.toFloat(), image.height.toFloat(),
+                    full.width, full.height,
+                    elapsedS = elapsedS,
+                    direction = panDirection,
+                    holdS = state.schedule.holdMs / 1000f,
+                    speedPxPerS = if (still) 0f else panSpeedPx,
+                    zoom = extraZoom,
+                )
+                drawPage(image, crop, 1f)
+            },
+    )
 }
 
 /** [image] drawn into [dst] at any fraction of a pixel, so a slow pan never steps. */

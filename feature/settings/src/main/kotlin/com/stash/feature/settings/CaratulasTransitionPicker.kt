@@ -141,9 +141,9 @@ class CaratulasTransitionPickerViewModel @Inject constructor(
  * The "Cover transition" row (rama `transiciones`): the one global transition every surface
  * plays, picked from the catalog grouped by its four families — the twenty single transitions
  * plus the four bidirectional pair blocks (punto 2), whose members no longer list loose. Its
- * duration is never a setting here — the hand-over owns a FIXED intermediate one (1.5 s,
- * decoupled from any crossfade, rama «Transiciones de carátulas 2»), so there is nothing to
- * resolve or spell out. Fundido is the initial default. With [enabled] false the row grays out
+ * duration is never a setting here — the hand-over owns a FIXED one (the 2 seconds every
+ * surface plays, decoupled from any crossfade, rama «Transiciones de carátulas 2»), so there
+ * is nothing to resolve or spell out. Fundido is the initial default. With [enabled] false the row grays out
  * and stops answering: nothing reproduces the transition right now, so picking one would invite
  * a contradictory state. The sheet stays open on a pick so the choice can be auditioned
  * against the others before dismissing.
@@ -304,7 +304,7 @@ private fun CaratulasTransitionSheet(
 /**
  * A live look at [transition] (rama `transiciones`): two placeholder covers trade places with
  * the picked transition, on a slow loop, so the listener sees what a choice does before keeping
- * it. The preview plays at the hand-over's own FIXED beat (the same 1.5 s every surface plays —
+ * it. The preview plays at the hand-over's own FIXED beat (the same 2 s every surface plays —
  * the decoupling left nothing else to pace it by). The loop is a plain toggle on a fixed beat —
  * swap, play, one quiet beat, swap — so the restart never lands mid-flight and the cycle runs
  * without a hitch; the renderer eases every face once (the compuestos no longer ease the eased
@@ -318,7 +318,9 @@ private fun CaratulasTransitionPreview(transition: CaratulasTransition, modifier
     LaunchedEffect(transition) {
         coverA = !coverA // the tapped transition plays at once; then the loop keeps swapping
         while (true) {
-            delay(1_900)
+            // The hand-over's own 2 s, plus one quiet beat before the next swap, so the loop's
+            // restart never lands mid-flight (the swap always meets the box at rest).
+            delay(2_400)
             coverA = !coverA
         }
     }

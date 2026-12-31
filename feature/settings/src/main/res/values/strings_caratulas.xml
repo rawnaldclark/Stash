@@ -1,17 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Settings > Appearance > Album covers: the master switch and the in-app switch. The cover
-         transition is fully decoupled from the audio crossfade (rama «Transiciones de carátulas
-         2»): it fires on a track change alone — manual or automatic, playing or paused — at its
-         own fixed duration, so no string here mentions the blend any more, and the
+    <!-- Settings > Appearance > Album covers: the master switch alone. The cover transition is
+         fully decoupled from the audio crossfade (rama «Transiciones de carátulas 2»): it fires
+         on a track change alone — manual or automatic, playing or paused — at its own fixed
+         two-second duration, so no string here mentions the blend any more, and the
          keep-transitions-without-crossfade option left with the dependency it governed. The
-         Deshacer lives in the cover transition sheet's top bar (session memory only — nothing
-         cached, punto 3). The widgets-and-system surfaces take each new cover directly
-         (punto 5): no transition runs there, so their old switch and its strings are gone.
+         redundant in-app switch («Cover transitions in the app») is gone too: the mini player,
+         Now Playing and the fullscreen art ALWAYS run the one unified hand-over the transition
+         picker chooses, so no text or state is left to fork them. The Deshacer lives in the
+         cover transition sheet's top bar (session memory only — nothing cached, punto 3). The
+         widgets-and-system surfaces take each new cover directly (punto 5): no transition runs
+         there, so their old switch and its strings are gone.
          English only: every other language is translated externally (Weblate) from this base. -->
     <string name="settings_caratulas_section">Album covers</string>
     <string name="settings_caratulas_master_title">Cover animations</string>
     <string name="settings_caratulas_master_desc">Off, the covers swap at once, without animation</string>
-    <string name="settings_caratulas_in_app_title">Cover transitions in the app</string>
-    <string name="settings_caratulas_in_app_desc">The mini player and Now Playing hand the cover over with the selected transition, on every track change — playing or paused</string>
 </resources>

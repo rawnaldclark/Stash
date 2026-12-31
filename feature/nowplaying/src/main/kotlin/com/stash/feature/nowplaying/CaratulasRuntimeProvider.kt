@@ -49,13 +49,14 @@ class CaratulasRuntimeViewModel @Inject constructor(
 
     /**
      * A new song's front fades in over this many ms on the fullscreen art: the hand-over's own
-     * FIXED duration (1.5 s) while it plays, so the fullscreen keeps the same beat as the mini
+     * FIXED duration (2 s) while it plays, so the fullscreen keeps the same beat as the mini
      * player and the big art; the fullscreen art's own intrinsic 300 ms crossfade (FullArt's
      * `SONG_FADE_MS`) stands when the hand-over is off. Nothing of the blend's own seconds
-     * reaches this value any more.
+     * reaches this value any more — and with the in-app switch gone, the master alone decides
+     * whether this beat or the intrinsic one plays, on every surface alike.
      */
     val songFadeMs: StateFlow<Long> = caratulasSync.state
-        .map { sync -> if (sync.inAppActive) sync.durationMs else 300L }
+        .map { sync -> if (sync.active) sync.durationMs else 300L }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 300L)
 }
 

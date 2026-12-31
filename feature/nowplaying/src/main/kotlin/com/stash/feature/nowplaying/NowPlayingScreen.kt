@@ -177,8 +177,10 @@ fun NowPlayingScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     // The cover hand-over (rama `transiciones`): the global transition over its own fixed
-    // duration, firing on every track change — manual or automatic, playing or paused — while
-    // the master and the in-app switch allow it. Nothing of the crossfade reaches here.
+    // two-second duration, firing on every track change — manual or automatic, playing or
+    // paused — while the master switch allows it. Nothing of the crossfade reaches here, and
+    // no second switch exists to fork one surface away from another: the mini player, the
+    // square art and the fullscreen art all follow this one runtime.
     val caratulasRuntime by caratulas.state.collectAsStateWithLifecycle()
     val track = uiState.currentTrack
     // The album's back, once its image is in hand: a tap on the art turns the cover over to it, and
@@ -1140,6 +1142,10 @@ fun NowPlayingScreen(
                 zoom = fullArtZoom,
                 panDpPerS = fullArtPan.dpPerSecond,
                 solidBlend = fullArtBlend == com.stash.core.data.prefs.FullArtBlend.SOLID,
+                // The expanded art plays the SELECTED transition on a track change (the
+                // unification): the very sweep the mini player and the square art run — or
+                // null with the hand-over off, and the art's own intrinsic crossfade stands.
+                transition = if (caratulasRuntime.active) caratulasRuntime.transition else null,
                 // A session's name and its LIVE or PRIVATE line are small type, which needs the deeper shade.
                 topText = room != null,
             )

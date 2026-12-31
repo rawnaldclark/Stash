@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -42,7 +43,7 @@ import kotlinx.coroutines.launch
  * 2»): a TRACK CHANGE alone fires it — manual (Next/Prev) or automatic (a track ends and the
  * next one starts) — the same while the player plays and while it sits paused. Nothing of the
  * blend's time, state, duration or activation reaches this box; the duration the caller passes
- * is the hand-over's own fixed, intermediate one.
+ * is the hand-over's own fixed one — the 2 seconds every surface plays, at one steady pace.
  *
  * The whole hand-over runs on ONE explicit progress `Animatable` — no `AnimatedContent` and its
  * per-child transition state anywhere — driven by ONE tween that is never restarted mid-flight
@@ -54,7 +55,11 @@ import kotlinx.coroutines.launch
  *
  *  - a *debounce* ([CARATULAS_DEBOUNCE_MS]) holds a burst of song changes for a quiet window,
  *    so the hand-over plays ONCE — from the cover on screen to the last-chosen song — instead
- *    of restarting mid-flight on every tap;
+ *    of restarting mid-flight on every tap. A box composed LATE — the fullscreen art's overlay,
+ *    which waits for the arriving page's bitmap — passes its own [settledKey] and
+ *    [settledQueueIndex] so its FIRST hand-over still knows where it came from and which way
+ *    the song change went; [onSettled] tells that caller when the box has come to rest, so the
+ *    surface beneath can take the settled cover over with no seam;
  *  - [CaratulasSwapMemory] keeps a fixed-size, in-memory-only history of the recent covers (and
  *    the direction their hand-overs ran): nothing accumulates without bound, and nothing touches
  *    the permanent storage with these frequent changes.
@@ -74,10 +79,14 @@ import kotlinx.coroutines.launch
  * edge-on with no blank frame (the cube on its restored two-door 90° roll); the compuestos
  * draw the arriving cover through animated shapes (tiles, strips, blinds, circles) clipped at
  * the draw level — one content instance, drawn through up to nine windows, never nine
- * composables. Every family mirrors its geometry when the song change went backward, and a
- * pair block (punto 2) plays the member its direction chose, its own forward variant. One
- * easing curve, applied ONCE (by the progress tween) in both directions — the compuestos no
- * longer ease the eased value again, which stalled the second half of every loop.
+ * composables. The compuestos' ENDS are seam-free by construction (the Venetian-blinds fix):
+ * at full progress the arriving cover draws UNCLIPPED and at zero progress nothing draws at
+ * all, and every abutting slat, strip and row clips at a pixel-snapped SHARED edge, so no
+ * sub-pixel seam can hang open for the settled cover to peek through. Every family mirrors
+ * its geometry when the song change went backward, and a pair block (punto 2) plays the
+ * member its direction chose, its own forward variant. One easing curve, applied ONCE (by
+ * the progress tween) in both directions — the compuestos no longer ease the eased value
+ * again, which stalled the second half of every loop.
  *
  * The box CLIPS to its own bounds (punto 3): a pushed, sliding or swinging face can never
  * draw over the lyrics or any view outside the box — the outgoing cover leaves cleanly
@@ -91,6 +100,27 @@ fun CaratulasTransitionBox(
     modifier: Modifier = Modifier,
     active: Boolean = true,
     queueIndex: Int? = null,
+    /**
+     * The cover the box starts out settled on, when it is composed AFTER a change already
+     * happened: the fullscreen art's overlay passes the page it is holding, so its first
+     * hand-over plays from there to [target] instead of landing settled on the new song with
+     * nothing to animate. The default settles straight onto [target]. Only the FIRST
+     * composition reads it: the box owns its settled state from there on.
+     */
+    settledKey: Any? = target,
+    /**
+     * The queue position [settledKey] was last seen at, when the caller knows it: the first
+     * hand-over's direction resolves from it, since the box composed late would otherwise
+     * only ever see the position the change already left behind.
+     */
+    settledQueueIndex: Int? = null,
+    /**
+     * Told the key the box has come to rest on — after a sweep completes, and after a change
+     * back home retracts its partial reveal. A caller that holds its own content underneath
+     * (the fullscreen art) takes the settled cover over at exactly this moment, with the
+     * box's own final frame already identical to what it hands back — never a seam.
+     */
+    onSettled: ((Any?) -> Unit)? = null,
     content: @Composable (Any?) -> Unit,
 ) {
     if (!active || durationMs <= 0L) {
@@ -110,13 +140,16 @@ fun CaratulasTransitionBox(
     }
 
     val memory = remember { CaratulasSwapMemory() }
-    var settled by remember { mutableStateOf(target) }
+    var settled by remember { mutableStateOf(settledKey) }
     var arriving by remember { mutableStateOf<Any?>(null) }
     var forward by remember { mutableStateOf(true) }
     // The queue position: the caller's own when it passes one, the app-root Local otherwise,
     // kept live so the effect always reads the latest one.
     val liveIndex by rememberUpdatedState(queueIndex ?: LocalCaratulasQueueIndex.current)
-    var lastStep by remember { mutableStateOf<Int?>(liveIndex) }
+    // A box composed late starts from the position its settled cover was last seen at, so the
+    // very first hand-over resolves its direction the same way a long-lived surface would.
+    var lastStep by remember { mutableStateOf<Int?>(settledQueueIndex ?: liveIndex) }
+    val currentOnSettled by rememberUpdatedState(onSettled)
     val progress = remember { Animatable(0f) }
     val path = remember { Path() }
 
@@ -184,11 +217,15 @@ fun CaratulasTransitionBox(
                     arriving = null
                     progress.snapTo(0f)
                 }
+                // The box has come to rest where it started: a caller holding the content
+                // underneath takes it back at this exact moment, its own final frame matching.
+                currentOnSettled?.invoke(settled)
                 continue
             }
             settled = showing
             arriving = null
             progress.snapTo(0f)
+            currentOnSettled?.invoke(showing)
         }
     }
 
@@ -509,6 +546,16 @@ private fun ContentDrawScope.drawCompound(
     // with their own plain DrawScope receiver, so the call is captured here once and the
     // blocks invoke the capture instead.
     val drawCover = { drawContent() }
+    // The sweep's two ENDS are seam-free by construction (the Venetian-blinds fix): at full
+    // progress the arriving cover draws UNCLIPPED — one whole frame, every slat, strip, tile
+    // and window gone, so no clipping edge can leak a hairline of the cover underneath — and
+    // at zero progress nothing draws at all, the settled cover plain on screen. The same
+    // guarantee serves the retracted reveal coming home: the blinds fold away to nothing.
+    if (p >= 1f) {
+        drawCover()
+        return
+    }
+    if (p <= 0f) return
     when (type) {
         CaratulasTransition.REVELADO_CIRCULAR -> {
             val r = p * size.width.coerceAtLeast(size.height)
@@ -576,42 +623,62 @@ private fun ContentDrawScope.drawCompound(
             }
         }
         CaratulasTransition.FRAGMENTOS -> {
-            // Six vertical strips, each wiping downward, staggered; upward coming back.
-            val cw = size.width / 6f
-            for (i in 0 until 6) {
-                val tp = staggered(i, 6, p)
+            // Six vertical strips, each wiping downward, staggered; upward coming back. The
+            // columns clip at pixel-snapped SHARED edges, so no sub-pixel seam can open
+            // between two abutting strips.
+            val cols = 6
+            val cw = size.width / cols
+            for (i in 0 until cols) {
+                val tp = staggered(i, cols, p)
                 if (tp <= 0f) continue
+                val leftEdge = if (i == 0) 0f else (i * cw).roundToInt().toFloat()
+                val rightEdge = if (i == cols - 1) size.width else ((i + 1) * cw).roundToInt().toFloat()
                 if (forward) {
-                    clipRect(i * cw, 0f, (i + 1) * cw, size.height * tp) { drawCover() }
+                    clipRect(leftEdge, 0f, rightEdge, size.height * tp) { drawCover() }
                 } else {
-                    clipRect(i * cw, size.height * (1f - tp), (i + 1) * cw, size.height) { drawCover() }
+                    clipRect(leftEdge, size.height * (1f - tp), rightEdge, size.height) { drawCover() }
                 }
             }
         }
         CaratulasTransition.FRANJAS -> {
             // Five horizontal strips, each wiping rightward, staggered; leftward coming back.
-            val rh = size.height / 5f
-            for (i in 0 until 5) {
-                val tp = staggered(i, 5, p)
+            // The rows clip at pixel-snapped SHARED edges, the same seam-free guarantee the
+            // blinds carry.
+            val rows = 5
+            val rh = size.height / rows
+            for (i in 0 until rows) {
+                val tp = staggered(i, rows, p)
                 if (tp <= 0f) continue
+                val top = if (i == 0) 0f else (i * rh).roundToInt().toFloat()
+                val bottom = if (i == rows - 1) size.height else ((i + 1) * rh).roundToInt().toFloat()
                 if (forward) {
-                    clipRect(0f, i * rh, size.width * tp, (i + 1) * rh) { drawCover() }
+                    clipRect(0f, top, size.width * tp, bottom) { drawCover() }
                 } else {
-                    clipRect(size.width * (1f - tp), i * rh, size.width, (i + 1) * rh) { drawCover() }
+                    clipRect(size.width * (1f - tp), top, size.width, bottom) { drawCover() }
                 }
             }
         }
         CaratulasTransition.PERSIANA -> {
             // Eight blind slats, alternating the wipe's side; backward flips which slats start
-            // from which side.
-            val rh = size.height / 8f
-            for (i in 0 until 8) {
-                val tp = staggered(i, 8, p)
+            // from which side. The rows clip at PIXEL-SNAPPED SHARED edges: two abutting slats
+            // clip at the very same row, so the rasteriser's conservative snap can never open
+            // a gap between them — the residual hairline the settled cover used to peek
+            // through near the sweep's end, forward and backward alike, is gone by
+            // construction, and the sweep's own ends (above) leave no clipping behind at all.
+            val rows = 8
+            val rh = size.height / rows
+            for (i in 0 until rows) {
+                val tp = staggered(i, rows, p)
                 if (tp <= 0f) continue
                 val leftFirst = if (forward) i % 2 == 0 else i % 2 == 1
-                val left = if (leftFirst) 0f else size.width * (1f - tp)
-                val right = if (leftFirst) size.width * tp else size.width
-                clipRect(left, i * rh, right, (i + 1) * rh) { drawCover() }
+                val top = if (i == 0) 0f else (i * rh).roundToInt().toFloat()
+                val bottom = if (i == rows - 1) size.height else ((i + 1) * rh).roundToInt().toFloat()
+                // A slat at its own end spans the full width, so its arrival leaves no edge
+                // on the far side either (a clip at a fractional size.width would snap
+                // inward and leave a hairline column).
+                val left = if (leftFirst || tp >= 1f) 0f else size.width * (1f - tp)
+                val right = if (!leftFirst || tp >= 1f) size.width else size.width * tp
+                clipRect(left, top, right, bottom) { drawCover() }
             }
         }
         else -> drawContent()

@@ -21,12 +21,16 @@ import com.stash.feature.settings.components.settingsTarget
  * control centre and KLWP take each new cover directly and reliably, so their old switch left
  * the section with the feature.
  *
- * Under the master: the in-app switch, and the transition picker's row. The keep-transitions-
- * without-crossfade option is GONE (rama «Transiciones de carátulas 2», the total decoupling):
- * the hand-over no longer depends on the crossfade's time, state, duration or activation in any
- * way, so there is no timing source left for such an option to keep alive. It fired strictly on
- * a track change — manual or automatic — the same playing or paused, at its own fixed
- * intermediate duration, so no row or text here mentions the blend any more.
+ * Under the master: the transition picker's row — and nothing else. The redundant in-app switch
+ * («Cover transitions in the app») is GONE (rama «Transiciones de carátulas 2»): the mini
+ * player, Now Playing and the fullscreen art ALWAYS run the one unified hand-over the picker
+ * chooses, so there is nothing left for a second switch to fork — no bifurcation, no
+ * conditional text, no stored state. The keep-transitions-without-crossfade option is gone too
+ * (the total decoupling): the hand-over no longer depends on the crossfade's time, state,
+ * duration or activation in any way, so there is no timing source left for such an option to
+ * keep alive. It fired strictly on a track change — manual or automatic — the same playing or
+ * paused, at its own fixed two-second duration, so no row or text here mentions the blend any
+ * more.
  *
  * The Undo row stays out of this list: the Deshacer lives in the cover transition sheet's top
  * bar, watching that session's transition picks only.
@@ -39,12 +43,6 @@ import com.stash.feature.settings.components.settingsTarget
 @Composable
 internal fun CaratulasSettingsSection(viewModel: CaratulasSettingsViewModel = hiltViewModel()) {
     val master by viewModel.master.collectAsStateWithLifecycle()
-    val inApp by viewModel.inApp.collectAsStateWithLifecycle()
-
-    // The hand-over runs while the master and the in-app switch both say so: nothing of the
-    // crossfade gates it — no timing source, no pause when a blend is off. A track change
-    // alone fires the transition, playing or paused.
-    val transitionsPlay = master && inApp
 
     SettingsSectionLabel(stringResource(R.string.settings_caratulas_section))
     SettingsGroupCard(
@@ -60,21 +58,12 @@ internal fun CaratulasSettingsSection(viewModel: CaratulasSettingsViewModel = hi
             }
             // Off goes the master, off goes everything under it: grayed and inert, never a
             // half-alive row — but the rows stay visible, so what the master governs stays legible.
-            add {
-                SettingsToggleRow(
-                    title = stringResource(R.string.settings_caratulas_in_app_title),
-                    subtitle = stringResource(R.string.settings_caratulas_in_app_desc),
-                    checked = inApp,
-                    enabled = master,
-                    onCheckedChange = viewModel::onInAppToggle,
-                )
-            }
             // La transición en sí (rama `transiciones`): una transición global para cada
             // superficie, elegida del catálogo agrupado por sus cuatro familias y probada
             // en vivo en la hoja. Se atenúa cuando nada la reproduce. Su Deshacer de sesión
             // vive en la barra superior de esa hoja (punto 3), no aquí.
             add {
-                CaratulasTransitionRow(enabled = transitionsPlay)
+                CaratulasTransitionRow(enabled = master)
             }
         },
     )

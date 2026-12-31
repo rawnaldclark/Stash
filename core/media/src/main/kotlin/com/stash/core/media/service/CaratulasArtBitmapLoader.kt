@@ -12,22 +12,20 @@ import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.guava.future
 
 /**
- * The artwork hand-off's wait (rama `configuracion`): while a crossfade runs and the
- * widgets-and-system switch is on, loading a CHANGED artwork URI waits out the blend, so the
- * notification, the floating island and the control centre keep the previous cover until the
- * ear hears the next one — the same hold the home-screen widget applies
- * ([com.stash.app.widget.NowPlayingWidgetStore], on this branch), now on the session's side.
+ * The artwork hand-off's wait, at the session's outermost loader — kept as the wiring seam, but
+ * PERMANENTLY DIRECT now (punto 5, and the widgets-and-system switch's full removal in rama
+ * «Transiciones de carátulas 2»): the notification, the floating island and the control centre
+ * take each new cover at once, so nothing waits here any more and [holdMs] is fed null.
  *
- * [holdMs] returns the crossfade's own duration while the hand-off waits, or null when nothing
- * waits (the switch off, crossfade off, or the state not read yet): the load then lands at
- * once, as before. The first artwork in a process, and a repeat load of the URI on screen, are
- * never held — there is no old cover for them to wait out, and the delegate chain's own cache
- * makes a repeat instant once the blend is over.
+ * [holdMs] returns a wait in ms, or null when nothing waits: the load then lands at once, as
+ * before. The first artwork in a process, and a repeat load of the URI on screen, are never
+ * held — there is no old cover for them to wait out, and the delegate chain's own cache makes
+ * a repeat instant.
  *
- * The wait happens here, at the outermost loader, so every surface the session serves artwork
- * to sees the same timing; what sits inside (safe copy → cache → sized fetch) is untouched,
- * and the future media3 gets behaves like any other load: the notification keeps the previous
- * artwork until this one completes, then updates itself in place.
+ * The wait would happen here, at the outermost loader, so every surface the session serves
+ * artwork to sees the same timing; what sits inside (safe copy → cache → sized fetch) is
+ * untouched, and the future media3 gets behaves like any other load: the notification keeps
+ * the previous artwork until this one completes, then updates itself in place.
  *
  * In-line artwork data in the metadata is not a cover change: it loads at once.
  */
