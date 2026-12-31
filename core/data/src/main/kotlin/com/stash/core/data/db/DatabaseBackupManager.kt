@@ -110,6 +110,7 @@ private val NEVER_BACKED_UP = listOf(
     "art_backfill_schedule.preferences_pb",
     "song_volumes.preferences_pb",
     "auto_backup.preferences_pb",
+    "bluetooth_codec_preferences.preferences_pb", // Headset addresses and names stay on this phone.
 )
 
 /** The same list, for the test that keeps `data_extraction_rules.xml` in step with it. */
