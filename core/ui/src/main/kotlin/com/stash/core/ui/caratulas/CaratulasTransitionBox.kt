@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -546,25 +547,30 @@ private fun staggered(index: Int, count: Int, p: Float): Float {
 }
 
 /**
- * Draws the content through the compuesto's animated windows, at the draw level. [p] already
- * carries the hand-over's easing (the tween eased it): easing it again here would SQUARE the
- * curve — the second half of every cycle crawled at a near-flat slope and read as a hitch right
- * before the loop restarted. One easing, the same in both directions, the same curve the pushed
- * and swung faces ride. [forward] plays the wipe the way it came on a backward change: the
- * mosaic's tiles in reverse order, the strips wiping the other way, the blinds mirrored, the
- * corner reveal sweeping from the opposite corner — its FULL inverse, the same quality the
- * forward one has.
+ * Draws [drawCover] through the compuesto's animated windows, at the draw level — the one
+ * geometry shared by everything that reveals on the sweep's beat. [p] already carries the
+ * hand-over's easing (the tween eased it): easing it again here would SQUARE the curve — the
+ * second half of every cycle crawled at a near-flat slope and read as a hitch right before the
+ * loop restarted. One easing, the same in both directions, the same curve the pushed and swung
+ * faces ride. [forward] plays the wipe the way it came on a backward change: the mosaic's tiles
+ * in reverse order, the strips wiping the other way, the blinds mirrored, the corner reveal
+ * sweeping from the opposite corner — its FULL inverse, the same quality the forward one has.
+ *
+ * Public because the background rides it too (v4, background-driven, rama «Transiciones de
+ * carátulas 2»): the fullscreen art's blend — the «Mezcla de portada completa» — draws its
+ * arriving page through THESE very windows, on the very progress and direction the cover's
+ * sweep publishes, so a Corner reveal or a Mosaic wipes the background in perfect lockstep
+ * with the cover — the background can never lead the wipe, lag behind it, or hard-cut at a
+ * hand-off. The same seam-free ends serve both sides: at full progress the content draws
+ * unclipped and at zero progress nothing draws at all.
  */
-private fun ContentDrawScope.drawCompound(
+fun DrawScope.drawCompoundWindows(
     type: CaratulasTransition,
     p: Float,
     forward: Boolean,
     path: Path,
+    drawCover: () -> Unit,
 ) {
-    // drawContent() must dispatch on THIS ContentDrawScope: the clip blocks below shadow it
-    // with their own plain DrawScope receiver, so the call is captured here once and the
-    // blocks invoke the capture instead.
-    val drawCover = { drawContent() }
     // The sweep's two ENDS are seam-free by construction (the Venetian-blinds fix): at full
     // progress the arriving cover draws UNCLIPPED — one whole frame, every slat, strip, tile
     // and window gone, so no clipping edge can leak a hairline of the cover underneath — and
@@ -700,6 +706,18 @@ private fun ContentDrawScope.drawCompound(
                 clipRect(left, top, right, bottom) { drawCover() }
             }
         }
-        else -> drawContent()
+        else -> drawCover()
     }
 }
+
+/**
+ * The box's own wrapper: its content is what the windows reveal. drawContent() must dispatch on
+ * THIS ContentDrawScope — the clip blocks inside shadow it with their own plain DrawScope
+ * receiver — so the call is captured here once, as a plain lambda, and handed down.
+ */
+private fun ContentDrawScope.drawCompound(
+    type: CaratulasTransition,
+    p: Float,
+    forward: Boolean,
+    path: Path,
+) = drawCompoundWindows(type, p, forward, path) { drawContent() }
