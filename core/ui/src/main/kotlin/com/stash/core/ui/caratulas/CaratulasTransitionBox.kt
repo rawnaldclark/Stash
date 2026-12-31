@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -121,6 +122,14 @@ fun CaratulasTransitionBox(
      * box's own final frame already identical to what it hands back — never a seam.
      */
     onSettled: ((Any?) -> Unit)? = null,
+    /**
+     * Where this box's ONE live progress and direction are published, for a surface that
+     * animates its background on the very same beat (the blend integration, rama
+     * «Transiciones de carátulas 2»): the fullscreen art's «Mezcla de portada completa»
+     * reads it and dissolves its background with the sweep — never a second clock. Null
+     * (the default, and every surface without a background) changes nothing.
+     */
+    sync: CaratulasSweepSync? = null,
     content: @Composable (Any?) -> Unit,
 ) {
     if (!active || durationMs <= 0L) {
@@ -152,6 +161,11 @@ fun CaratulasTransitionBox(
     val currentOnSettled by rememberUpdatedState(onSettled)
     val progress = remember { Animatable(0f) }
     val path = remember { Path() }
+    // The shared source is handed the box's own progress Animatable — the very object the
+    // tween drives — so whatever reads the sync follows the sweep frame by frame through a
+    // state read, with no second clock and nothing to drift apart.
+    val currentSync by rememberUpdatedState(sync)
+    SideEffect { currentSync?.progress = progress }
 
     // ONE driver coroutine for the box's whole life (keyed only on what defines the animation
     // itself — the duration and the transition — never on the target): it waits for the next
@@ -173,6 +187,8 @@ fun CaratulasTransitionBox(
             lastStep = step
             memory.record(settled)
             arriving = to
+            currentSync?.forward = forward
+            currentSync?.arriving = to
             progress.snapTo(0f)
             var showing = to
             var cameHome = false
@@ -200,6 +216,7 @@ fun CaratulasTransitionBox(
                             else -> {
                                 showing = newer
                                 arriving = newer
+                                currentSync?.arriving = newer
                             }
                         }
                     }
@@ -216,6 +233,7 @@ fun CaratulasTransitionBox(
                 } finally {
                     arriving = null
                     progress.snapTo(0f)
+                    currentSync?.arriving = null
                 }
                 // The box has come to rest where it started: a caller holding the content
                 // underneath takes it back at this exact moment, its own final frame matching.
@@ -225,6 +243,7 @@ fun CaratulasTransitionBox(
             settled = showing
             arriving = null
             progress.snapTo(0f)
+            currentSync?.arriving = null
             currentOnSettled?.invoke(showing)
         }
     }
