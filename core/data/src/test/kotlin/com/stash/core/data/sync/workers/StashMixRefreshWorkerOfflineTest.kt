@@ -24,6 +24,7 @@ import com.stash.core.data.mix.MixGenerator
 import com.stash.core.data.mix.TagPoolBuilder
 import com.stash.core.data.mix.v2.MixPool
 import com.stash.core.data.prefs.DownloadNetworkPreference
+import com.stash.core.data.share.SharedMixPublishWorker
 import com.stash.core.model.DownloadNetworkMode
 import com.stash.core.model.MusicSource
 import com.stash.core.model.PlaylistType
@@ -139,6 +140,17 @@ class StashMixRefreshWorkerOfflineTest {
         assertThat(linked.captured).containsExactlyElementsIn(1L..15L).inOrder()
         assertThat(works(later)).isEmpty()
         assertThat(works(StashDiscoveryWorker.ONE_SHOT_WORK_NAME)).isEmpty()
+    }
+
+    /** Whoever follows a shared mix kept its old songs until the phone's next sync (Dec 31, 2026). */
+    @Test fun `a mix with other songs goes to its followers, one that stayed as it is doesn't`() {
+        run(saved, online = false)
+        assertThat(waiting(SharedMixPublishWorker.WORK_NAME)).hasSize(1)
+
+        workManager.cancelUniqueWork(SharedMixPublishWorker.WORK_NAME).result.get()
+        coEvery { playlistDao.getOrderedTrackIdsForPlaylist(100L) } returns (1L..15L).toList()
+        run(saved, online = false)
+        assertThat(waiting(SharedMixPublishWorker.WORK_NAME)).isEmpty()
     }
 
     @Test fun `a refresh takes over what still waited for a connection`() {

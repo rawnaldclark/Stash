@@ -48,6 +48,7 @@ import com.stash.core.data.record.MixTaste
 import com.stash.core.data.record.RecordMixTaste
 import com.stash.core.data.recs.ArtistKey
 import com.stash.core.data.recs.OneSong
+import com.stash.core.data.share.SharedMixPublishWorker
 import com.stash.core.data.sync.TrackMatcher
 import com.stash.core.data.sync.enqueueUniquePeriodicWorkReviving
 import com.stash.core.model.MusicSource
@@ -133,6 +134,9 @@ class StashMixRefreshWorker @AssistedInject constructor(
      * failures (an offline run just finds no candidates), so for someone with no Last.fm username nothing else would tell.
      */
     private var networkPartWorked = true
+
+    /** Whether this run gave a mix other songs. */
+    private var changedAMix = false
 
     companion object {
         private const val TAG = "StashMixRefresh"
@@ -601,6 +605,12 @@ class StashMixRefreshWorker @AssistedInject constructor(
         runCatching { ArtBackfillWorker.enqueueFromMixRefresh(applicationContext, userAsked = targetId > 0L) }
             .onFailure { Log.w(TAG, "art-backfill enqueue failed; refresh still succeeded", it) }
 
+        // A mix that is shared by link has other songs now: its followers get them too, not only after the next sync.
+        if (changedAMix) {
+            runCatching { SharedMixPublishWorker.enqueue(applicationContext, delaySeconds = 30) }
+                .onFailure { Log.w(TAG, "couldn't queue the shared mixes; the next start or sync sends them", it) }
+        }
+
         // A full run (every mix, discovery queued) is what the cold-start one-shot repeats; stamp it so the next cold
         // start within the day skips it (StashMixRefreshStamp). A single-mix or re-link run doesn't count, and neither
         // does one whose network part didn't work (networkPartWorked): offline, the next online cold start runs it again.
@@ -974,6 +984,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
                 name = recipe.name,
                 addedAt = nowInstant,
             )
+            changedAMix = true
             existing.id
         } else {
             val firstArt = tracks.firstNotNullOfOrNull { it.albumArtUrl }

@@ -837,6 +837,8 @@ class StashApplication : Application(), Configuration.Provider {
         if (!saverAtStart) ArtistImageBackfillWorker.enqueueOneTime(this)
         // Followed shared mixes: check on start, at most every 6 h (the worker gates per mix).
         if (!saverAtStart) com.stash.core.data.share.SharedMixFollowWorker.enqueue(this, force = false)
+        // What this phone shares goes out too if it changed without a sync (a new like, say). Unchanged, nothing is sent.
+        if (!saverAtStart) com.stash.core.data.share.SharedMixPublishWorker.enqueue(this)
         // v0.9.11: kick a background sweep that fills in bit-depth +
         // sample-rate for tracks downloaded before the columns existed.
         // The flag is set immediately on enqueue (not after success) so
