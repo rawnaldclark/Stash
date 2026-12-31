@@ -1320,7 +1320,8 @@ private fun LikedTab(
                 Column {
                     Text(
                         stringResource(
-                            if (track.isDownloaded) R.string.library_delete_track_body_disk
+                            if (track.source == com.stash.core.model.MusicSource.DEVICE) R.string.library_delete_track_body_user_file
+                            else if (track.isDownloaded) R.string.library_delete_track_body_disk
                             else R.string.library_delete_track_body,
                             track.title,
                             track.artist,
@@ -2289,7 +2290,8 @@ private fun TracksTab(
                 Column {
                     Text(
                         stringResource(
-                            if (track.isDownloaded) R.string.library_delete_track_body_disk
+                            if (track.source == com.stash.core.model.MusicSource.DEVICE) R.string.library_delete_track_body_user_file
+                            else if (track.isDownloaded) R.string.library_delete_track_body_disk
                             else R.string.library_delete_track_body,
                             track.title,
                             track.artist,

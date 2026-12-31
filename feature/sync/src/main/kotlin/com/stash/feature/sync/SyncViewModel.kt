@@ -889,7 +889,7 @@ class SyncViewModel @Inject constructor(
                 MusicSource.YOUTUBE -> syncPreferencesManager.setYoutubeSyncMode(SyncMode.REFRESH)
                 MusicSource.SPOTIFY -> syncPreferencesManager.setSpotifySyncMode(SyncMode.REFRESH)
                 MusicSource.SOUNDCLOUD -> syncPreferencesManager.setSoundCloudSyncMode(SyncMode.REFRESH)
-                MusicSource.LOCAL, MusicSource.BOTH, MusicSource.CLOUD -> Unit
+                MusicSource.LOCAL, MusicSource.BOTH, MusicSource.CLOUD, MusicSource.DEVICE -> Unit
             }
         }
         _uiState.update { it.copy(pendingRefreshSource = null) }

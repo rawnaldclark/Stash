@@ -90,7 +90,7 @@ class SongEditor internal constructor(
         // A song played without being saved carries a number made from its video's id, which could be another song's row.
         if (track.youtubeId != null && row.youtubeId != null && track.youtubeId != row.youtubeId) return null
         // Its names come from its file in the cloud, with every scan.
-        if (row.source == MusicSource.CLOUD) return null
+        if (row.source == MusicSource.CLOUD || row.source == MusicSource.DEVICE) return null
         return Details(row.toDomain(), edited = edits.of(row.id) != null, hasFile = row.isDownloaded && !row.filePath.isNullOrBlank())
     }
 

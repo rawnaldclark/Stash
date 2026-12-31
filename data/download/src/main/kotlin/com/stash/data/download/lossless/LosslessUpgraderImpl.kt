@@ -65,7 +65,7 @@ class LosslessUpgraderImpl @Inject constructor(
         // lossless sources or replaced. The sweep's SQL and the Library's Non-FLAC list already
         // leave it out; this holds for any other caller.
         if (track.soundCloudId != null || track.source == com.stash.core.model.MusicSource.SOUNDCLOUD) return@runCatching UpgradeResult.NoMatch
-        if (track.source == com.stash.core.model.MusicSource.CLOUD) return@runCatching UpgradeResult.NoMatch
+        if (track.source == com.stash.core.model.MusicSource.CLOUD || track.source == com.stash.core.model.MusicSource.DEVICE) return@runCatching UpgradeResult.NoMatch
         // Capture old path BEFORE the download — the row's current file_path
         // gets overwritten by markAsDownloaded, so reading post-persist would
         // give us the new path and we'd skip the delete. May be null for stub

@@ -73,6 +73,7 @@
     <string name="np_hidden_soundcloud">This plays the exact SoundCloud upload</string>
     <string name="np_hidden_together">Hidden while you\'re in a session</string>
     <string name="np_hidden_scanned">Not for songs from your folders</string>
+    <string name="np_hidden_user_file">Not for your own files</string>
     <string name="np_hidden_cloud">Not for songs from your cloud storage</string>
     <string name="np_hidden_no_cast">Cast isn\'t available on this phone</string>
     <string name="np_hidden_other">Not available right now</string>
@@ -1066,6 +1067,8 @@
     <string name="np_delete_block_title">Delete and block \'%1$s\'?</string>
     <string name="np_delete_title">Delete \'%1$s\'?</string>
     <string name="np_delete_block_body">It\'s deleted from your device and every playlist, and future syncs never bring it back.</string>
+    <string name="np_delete_body_user_file">This is your own file. It leaves your library, but stays on your phone.</string>
+    <string name="np_msg_removed_user_file">Removed from your library. The file is still on your phone.</string>
     <string name="np_delete_body">It\'s deleted from your device and removed from your playlists and Liked Songs.</string>
     <string name="np_delete_block_confirm">Delete &amp; Block</string>
     <string name="np_delete_confirm">Delete</string>

@@ -510,7 +510,7 @@ class LibraryViewModel @Inject constructor(
             // The batch-upgrade worklist: downloaded but still lossy.
             // A cloud song is the user's own file, never sent to the lossless lookup.
             SourceFilter.NON_FLAC -> allTracks.filter {
-                it.isDownloaded && it.fileFormat.lowercase() !in LOSSLESS_CODECS && it.source != MusicSource.CLOUD
+                it.isDownloaded && it.fileFormat.lowercase() !in LOSSLESS_CODECS && it.source != MusicSource.CLOUD && it.source != MusicSource.DEVICE
             }
             SourceFilter.CLOUD -> allTracks.filter { it.source == MusicSource.CLOUD }
             SourceFilter.DOWNLOADED -> allTracks.filter { it.isDownloaded }

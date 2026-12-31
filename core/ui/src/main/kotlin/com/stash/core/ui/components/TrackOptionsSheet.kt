@@ -204,7 +204,7 @@ fun TrackOptionsSheet(
         // (offer Remove) or it's not (offer Download). Both callbacks are
         // optional so screens that don't wire them (e.g. Library detail
         // under Path A) can simply leave them null and the rows vanish.
-        if (scanned) {
+        if (scanned || track.source == com.stash.core.model.MusicSource.DEVICE) {
             // Neither: it isn't Stash's download to remove, and it is already on the phone.
         } else if (track.isDownloaded && onRemoveDownload != null) {
             SheetOptionRow(
@@ -275,7 +275,7 @@ fun TrackOptionsSheet(
             Spacer(modifier = Modifier.height(4.dp))
             SheetOptionRow(
                 icon = Icons.Default.Delete,
-                label = "Delete",
+                label = if (track.source == com.stash.core.model.MusicSource.DEVICE) "Remove from library (keeps file)" else "Delete",
                 tint = MaterialTheme.colorScheme.error,
                 onClick = { onDelete(track) },
             )

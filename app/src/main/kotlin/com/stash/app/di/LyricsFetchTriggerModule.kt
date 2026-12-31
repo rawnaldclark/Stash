@@ -67,5 +67,20 @@ object LyricsFetchTriggerModule {
                     .build(),
             )
         }
+
+        override fun enqueueInTurn(trackId: Long) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "lyrics_device_files",
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                OneTimeWorkRequestBuilder<LyricsFetchWorker>()
+                    .setInputData(workDataOf(LyricsFetchWorker.KEY_TRACK_ID to trackId))
+                    .setConstraints(
+                        Constraints.Builder()
+                            .setRequiredNetworkType(NetworkType.CONNECTED)
+                            .build(),
+                    )
+                    .build(),
+            )
+        }
     }
 }

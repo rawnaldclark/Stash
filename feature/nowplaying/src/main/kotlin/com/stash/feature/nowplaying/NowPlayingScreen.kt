@@ -714,6 +714,7 @@ fun NowPlayingScreen(
             onBrowser = onBrowser,
             isScannedSong = isScannedSong,
             isCloudSong = isCloudSong,
+            isUserFile = track?.source == com.stash.core.model.MusicSource.DEVICE,
             isSoundCloudSong = isSoundCloudSong,
             isPreview = isPreview,
             streams = streams,
@@ -976,7 +977,13 @@ fun NowPlayingScreen(
             },
             text = {
                 androidx.compose.material3.Text(
-                    stringResource(if (pendingBlock) R.string.np_delete_block_body else R.string.np_delete_body),
+                    stringResource(
+                        when {
+                            pendingBlock -> R.string.np_delete_block_body
+                            track?.source == com.stash.core.model.MusicSource.DEVICE -> R.string.np_delete_body_user_file
+                            else -> R.string.np_delete_body
+                        },
+                    ),
                 )
             },
             confirmButton = {

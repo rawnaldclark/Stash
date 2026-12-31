@@ -283,7 +283,7 @@ class LikeCoordinator internal constructor(
     }
 
     private fun searchable(track: Track): Boolean =
-        track.source != MusicSource.CLOUD && track.source != MusicSource.SOUNDCLOUD && track.soundCloudId == null
+        track.source != MusicSource.CLOUD && track.source != MusicSource.DEVICE && track.source != MusicSource.SOUNDCLOUD && track.soundCloudId == null
 
     private fun hasId(track: Track, destination: Destination): Boolean = when (destination) {
         Destination.SPOTIFY -> track.spotifyUri != null

@@ -743,8 +743,12 @@ class MusicRepositoryImpl @Inject constructor(
     override suspend fun deleteTrack(track: Track): Boolean {
         // An All Songs file is the user's own file outside Stash: never deleted from here.
         if (track.isScannedSong) return false
-        // Best-effort file deletion -- the file may already be gone.
-        track.filePath?.let { deleteTrackAudio(track.id, it) }
+        // The user's own file only leaves the library. Any other: best-effort deletion, it may already be gone.
+        if (track.source == MusicSource.DEVICE) {
+            track.filePath?.let { com.stash.core.data.library.RemovedDeviceFiles.add(context, it) }
+        } else {
+            track.filePath?.let { deleteTrackAudio(track.id, it) }
+        }
         // Album art lives in the app's own storage (internal only) but route it
         // through the same helper so a future SAF-backed art cache would
         // work without another code change. Not a cover another song still shows.
@@ -897,6 +901,8 @@ class MusicRepositoryImpl @Inject constructor(
 
     override suspend fun removeDownload(trackId: Long) {
         val entity = trackDao.getById(trackId) ?: return
+        // Not a download: there is nothing of Stash's to remove.
+        if (entity.source == MusicSource.DEVICE) return
         entity.filePath?.let { deleteTrackAudio(trackId, it) }
         // Drop pending/in-flight queue entries so a fresh download can't
         // immediately repopulate the file we just removed.
@@ -1229,7 +1235,7 @@ class MusicRepositoryImpl @Inject constructor(
     override suspend fun removeDownloadsForPlaylist(playlistId: Long): Int {
         val tracks = trackDao.getByPlaylist(playlistId, includeStreamable = true)
             .first()
-        val downloaded = tracks.filter { it.isDownloaded }
+        val downloaded = tracks.filter { it.isDownloaded && it.source != MusicSource.DEVICE }
         for (entity in downloaded) {
             // Two of the playlist's songs on one file: it goes with the second,
             // once the first's row no longer records it.
@@ -1652,6 +1658,10 @@ class MusicRepositoryImpl @Inject constructor(
         if (alsoBlacklist && !blocklistGuard.reachesSongInAnotherPlaylist(track, fromPlaylistId)) {
             return blockForGood(track)
         }
+        // The user's own file stays in the library when its playlist goes.
+        if (track.source == MusicSource.DEVICE) return MusicRepository.CascadeRemovalSummary(
+            deleted = 0, keptProtected = 0, keptElsewhere = 1, blacklisted = 0,
+        )
         track.filePath?.let { deleteTrackAudio(trackId, it) }
         track.albumArtPath?.let { deleteTrackArt(trackId, it) }
         trackDao.delete(track)

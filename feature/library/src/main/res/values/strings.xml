@@ -745,13 +745,13 @@
         <item quantity="one">Remove %d song from this playlist?</item>
         <item quantity="other">Remove %d songs from this playlist?</item>
     </plurals>
-    <string name="playlist_delete_library_dialog_body">These tracks will be deleted from your library and their audio files removed from disk.</string>
+    <string name="playlist_delete_library_dialog_body">These tracks will be deleted from your library and their audio files removed from disk. Your own files stay on your phone.</string>
     <string name="playlist_remove_playlist_dialog_body">Removes the songs from this playlist. If any are also in Liked Songs or an in-app playlist, the file stays so those lists keep playing.</string>
     <!-- The same question with "Also block these songs" ticked: a blocked song goes from everywhere. -->
     <string name="playlist_remove_playlist_dialog_body_block">Removes the songs from every playlist and Liked Songs, and deletes their downloads.</string>
     <!-- One song: its question, with "Also block this song" off and on. -->
     <string name="playlist_delete_library_song_dialog_title">Delete from library?</string>
-    <string name="playlist_delete_library_song_dialog_body">This track will be deleted from your library and the audio file removed from disk.</string>
+    <string name="playlist_delete_library_song_dialog_body">This track will be deleted from your library and the audio file removed from disk. Your own files stay on your phone.</string>
     <string name="playlist_remove_song_dialog_title">Delete %1$s?</string>
     <string name="playlist_remove_song_dialog_body">Removes the song from this playlist. If it\'s also in Liked Songs or an in-app playlist, the file stays so those lists keep playing.</string>
     <string name="playlist_remove_song_dialog_body_block">Removes the song from every playlist and Liked Songs, and deletes its download.</string>
@@ -810,8 +810,8 @@
         <item quantity="other">Delete %d songs?</item>
     </plurals>
     <plurals name="library_batch_delete_body_disk">
-        <item quantity="one">%d song will be removed from your library and deleted from disk.</item>
-        <item quantity="other">%d songs will be removed from your library and deleted from disk.</item>
+        <item quantity="one">%d song will be removed from your library and deleted from disk. Your own files stay on your phone.</item>
+        <item quantity="other">%d songs will be removed from your library and deleted from disk. Your own files stay on your phone.</item>
     </plurals>
     <plurals name="library_batch_delete_body">
         <item quantity="one">%d song will be removed from your library.</item>
@@ -845,6 +845,7 @@
     <string name="library_liked_empty_hint">No liked songs yet — tap the heart on a track to like it</string>
     <string name="library_delete_track_title">Delete “%1$s”?</string>
     <string name="library_delete_track_body_disk">“%1$s” by %2$s will be removed from your library and deleted from disk.</string>
+    <string name="library_delete_track_body_user_file">“%1$s” by %2$s is your own file. It leaves your library, but stays on your phone.</string>
     <string name="library_delete_track_body">“%1$s” by %2$s will be removed from your library.</string>
     <string name="library_block_single_song">Also block this song from future syncs</string>
     <string name="library_search_hint">Search library...</string>
@@ -876,9 +877,9 @@
     <string name="library_remove_playlist_title">Remove “%1$s”?</string>
     <string name="library_remove_playlist_body">The playlist is removed from your library; its songs stay. If you shared it, its link stops working for everyone who follows it. This cannot be undone.</string>
     <string name="library_delete_playlist_title">Delete “%1$s”?</string>
-    <string name="library_delete_playlist_body">“%1$s” is removed, and its songs are deleted from your device, except songs that are also in Liked Songs or another playlist. This cannot be undone.</string>
+    <string name="library_delete_playlist_body">“%1$s” is removed, and its songs are deleted from your device, except songs that are also in Liked Songs or another playlist. This cannot be undone. Your own files stay on your phone.</string>
     <!-- The same question with "Also block these songs" ticked. -->
-    <string name="library_delete_playlist_body_block">“%1$s” is removed, and its songs are deleted from your device, except songs that are also in Liked Songs or another playlist. Those stay and aren\'t blocked. This cannot be undone.</string>
+    <string name="library_delete_playlist_body_block">“%1$s” is removed, and its songs are deleted from your device, except songs that are also in Liked Songs or another playlist. Those stay and aren\'t blocked. This cannot be undone. Your own files stay on your phone.</string>
     <string name="library_delete_playlist_only_here_note">It stops mirroring here; your other devices keep their copy.</string>
     <string name="library_delete_playlist_everywhere">Everywhere — on all your linked devices</string>
     <string name="library_delete_playlist_only_here">Only here — and stop mirroring it</string>
@@ -893,8 +894,8 @@
     <string name="library_artist_delete_all">Delete All by Artist</string>
     <string name="library_artist_delete_all_title">Delete all by %1$s?</string>
     <plurals name="library_artist_delete_all_body">
-        <item quantity="one">This will delete the 1 downloaded song by this artist from your device.</item>
-        <item quantity="other">This will delete all %d downloaded songs by this artist from your device.</item>
+        <item quantity="one">This will delete the 1 downloaded song by this artist from your device. Your own files stay on your phone.</item>
+        <item quantity="other">This will delete all %d downloaded songs by this artist from your device. Your own files stay on your phone.</item>
     </plurals>
     <!-- Library > Albums with no saved album. The first is for Offline mode, where only albums that are whole on the phone show ("Online" is the other mode's name). -->
     <string name="library_albums_empty_download_mode">Albums show here once every song is on your phone. Save an album and download it, or switch to Online to see them all.</string>

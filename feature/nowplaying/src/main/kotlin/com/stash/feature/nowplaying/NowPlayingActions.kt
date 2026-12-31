@@ -33,6 +33,8 @@ internal data class ActionContext(
     /** The current track is from the user's own cloud storage (see [CLOUD_HIDDEN]). */
     val isCloudSong: Boolean = false,
     val isSoundCloudSong: Boolean = false,
+    /** The user's own file from a scanned folder (see [USER_FILE_HIDDEN]). */
+    val isUserFile: Boolean = false,
     val isPreview: Boolean = false,
     /**
      * Songs stream (Stream only). In Download mode nothing streams, so Streaming quality would
@@ -61,6 +63,9 @@ internal val SCANNED_HIDDEN: Set<NowPlayingAction> = setOf(
  */
 internal val CLOUD_HIDDEN: Set<NowPlayingAction> = setOf(NowPlayingAction.FLAG_WRONG_MATCH)
 
+/** The user's own file is what plays: nothing to download, remove or match again. */
+internal val USER_FILE_HIDDEN: Set<NowPlayingAction> = setOf(NowPlayingAction.DOWNLOAD, NowPlayingAction.FLAG_WRONG_MATCH)
+
 /**
  * Whether [action] can show right now, pinned or not. These are the rules the row and the
  * menu had before pins: no Radio, Queue or Speed in a room; no Speed while casting; Post to
@@ -75,6 +80,7 @@ internal fun isActionAvailable(action: NowPlayingAction, ctx: ActionContext): Bo
     !ctx.hasArtist && action == NowPlayingAction.VIEW_ARTIST -> false
     ctx.isScannedSong && action in SCANNED_HIDDEN -> false
     ctx.isCloudSong && action in CLOUD_HIDDEN -> false
+    ctx.isUserFile && action in USER_FILE_HIDDEN -> false
     else -> isActionAvailableForAnySong(action, ctx)
 }
 
@@ -206,6 +212,7 @@ internal fun hiddenReason(action: NowPlayingAction, ctx: ActionContext): Int? = 
     ctx.inRoom && action != NowPlayingAction.POST_TO_COMMUNITY -> R.string.np_hidden_together
     ctx.isScannedSong && action in SCANNED_HIDDEN -> R.string.np_hidden_scanned
     ctx.isCloudSong && action in CLOUD_HIDDEN -> R.string.np_hidden_cloud
+    ctx.isUserFile && action in USER_FILE_HIDDEN -> R.string.np_hidden_user_file
     action == NowPlayingAction.CAST -> R.string.np_hidden_no_cast
     ctx.casting && action == NowPlayingAction.PLAYBACK_SPEED -> R.string.np_hidden_casting
     else -> R.string.np_hidden_other
@@ -223,7 +230,7 @@ internal fun hiddenReason(action: NowPlayingAction, ctx: ActionContext): Int? = 
  */
 internal fun canFindBetterMatch(ctx: ActionContext, onComputer: Boolean): Boolean =
     ctx.streams && !ctx.isDownloaded && !ctx.inRoom && !ctx.casting && !ctx.onBrowser && !onComputer &&
-        !ctx.isScannedSong && !ctx.isCloudSong && !ctx.isSoundCloudSong && !ctx.isPreview
+        !ctx.isScannedSong && !ctx.isUserFile && !ctx.isCloudSong && !ctx.isSoundCloudSong && !ctx.isPreview
 
 /**
  * True when the row can take no more pins (the editor dims the empty pins and says why). The
