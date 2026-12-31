@@ -63,7 +63,8 @@ internal class ShuffleFromPlayingSong(private val random: Random = Random.Defaul
 
     /**
      * The next new queue keeps [order] (its timeline indexes in play order) instead of a fresh one: the music a live station
-     * stood in front of. Told ahead of the queue, whose songs the service still has to look up.
+     * stood in front of, or the last session, which the screen lists shuffled before it plays. Told ahead of the queue,
+     * whose songs the service still has to look up.
      */
     fun orderNextQueue(order: IntArray) {
         comingOrder = order

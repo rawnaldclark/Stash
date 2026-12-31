@@ -1054,10 +1054,11 @@ class PlayerRepositoryImpl @Inject constructor(
         restore: Boolean = false,
         songTap: Boolean = false,
         ownModes: Boolean = restore,
+        walk: GhostWalk? = null,
     ) {
         queueBuildsInFlight.incrementAndGet()
         try {
-            setQueueBuilding(tracks, startIndex, startPositionMs, source, play, restore, songTap, ownModes)
+            setQueueBuilding(tracks, startIndex, startPositionMs, source, play, restore, songTap, ownModes, walk)
         } finally {
             queueBuildsInFlight.decrementAndGet()
         }
@@ -1075,6 +1076,8 @@ class PlayerRepositoryImpl @Inject constructor(
         songTap: Boolean,
         /** The caller has set shuffle and repeat for this queue; any other keeps what's on ([takeOverGhostModes]). */
         ownModes: Boolean,
+        /** The shuffled order the screen already lists this queue in; null leaves it to the service. */
+        walk: GhostWalk?,
     ) {
         // Any explicit setQueue (playlist tap, single-song play, etc.) leaves
         // library-shuffle mode behind. Snapshot is cleared so a stale Track
@@ -1183,6 +1186,19 @@ class PlayerRepositoryImpl @Inject constructor(
         // A song tapped in a list, or Play All, is a deliberate pick like Play: songs that failed before it don't count
         // against it. After a stop its first failure stopped the music again, though the next song could play.
         if (play) cascadeGuard.onUserTransport()
+        // A big queue's window has its order in its timeline (above); any other plays on as the ghost listed it.
+        val order = if (window == null) walk?.slots(items, built.startSlot) else null
+        toldWalk = order?.toList()
+        // Ahead of the songs: sent after them it still arrives first.
+        if (order != null) {
+            controller.sendCustomCommand(
+                SessionCommand(StashPlaybackService.COMMAND_SET_SHUFFLE_ORDER, Bundle.EMPTY),
+                Bundle().apply {
+                    putIntArray(StashPlaybackService.EXTRA_SHUFFLE_ORDER, order)
+                    putBoolean(StashPlaybackService.EXTRA_ORDERS_NEXT_QUEUE, true)
+                },
+            )
+        }
         controller.setMediaItems(items, built.startSlot, startPositionMs)
         // After Listen Together the user's queue comes back paused and unprepared, like the cold-start
         // ghost: nothing resolves until they press play (Media3 prepares an idle player on play).
@@ -1286,7 +1302,7 @@ class PlayerRepositoryImpl @Inject constructor(
         // Re-check after the suspension: a tap may have loaded a real queue meanwhile.
         if (_playerState.value.currentTrack != null || (controllerDeferred?.mediaItemCount ?: 0) > 0) return
         ghostSession = true
-        _playerState.value = PlayerState(
+        val shown = PlayerState(
             currentTrack = current,
             isPlaying = false,
             positionMs = plan.positionMs.coerceAtLeast(0L),
@@ -1298,6 +1314,8 @@ class PlayerRepositoryImpl @Inject constructor(
             isStreaming = !current.isDownloaded,
             source = plan.source,
         )
+        // The order shuffle played it in isn't saved, only the queue's own: a new one, made here, is what the screen lists.
+        _playerState.value = if (plan.isShuffled) shuffledGhost(shown) else shown
         Log.i(TAG, "cold start: showing last session paused (${tracks.size} tracks, index=$index)")
     }
 
@@ -1357,19 +1375,21 @@ class PlayerRepositoryImpl @Inject constructor(
     /**
      * Loads a persisted [plan] into the player with its shuffle, repeat and source, starting at [startIndex]. Shuffle and
      * repeat are the ones on screen while the ghost shows it: one just pressed there may still be on its way to the store.
+     * Under shuffle the ghost's rows are the order it plays in, from [row] (the paused song's when null).
      */
     private suspend fun loadPlan(
         plan: PlaybackResumer.ResumePlan,
         startIndex: Int,
         startPositionMs: Long,
         play: Boolean,
+        row: Int? = null,
     ) {
         val tracks = plan.tracks.map { it.toDomain() }
         val shown = _playerState.value.takeIf { ghostQueueActive() }
         val controller = ensureController()
         controller?.shuffleModeEnabled = shown?.isShuffleEnabled ?: plan.isShuffled
         controller?.repeatMode = (shown?.repeatMode ?: plan.repeatMode).toPlayerRepeatMode()
-        setQueueInternal(tracks, startIndex, startPositionMs, plan.source, play, restore = true)
+        setQueueInternal(tracks, startIndex, startPositionMs, plan.source, play, restore = true, walk = shown?.walkFrom(row))
     }
 
     /**
@@ -3834,28 +3854,29 @@ class PlayerRepositoryImpl @Inject constructor(
         val ghost = _playerState.value
         val planIds = plan?.tracks?.map { it.id }.orEmpty()
         val planIdSet = planIds.toHashSet()
+        val row = if (tappedId == null) ghost.currentIndex else ghost.queue.map { it.id }.indexOfCopy(tappedId, tappedCopy)
         if (plan != null && ghost.queue.all { it.id in planIdSet }) {
             val start = tappedId?.let { planIds.indexOfCopy(it, tappedCopy) ?: planIds.indexOf(it) } ?: plan.startIndex
-            loadPlan(plan, start, if (tappedId == null) plan.positionMs else 0L, play)
+            loadPlan(plan, start, if (tappedId == null) plan.positionMs else 0L, play, row)
             return true
         }
-        val start = if (tappedId == null) {
-            ghost.currentIndex
-        } else {
-            ghost.queue.map { it.id }.indexOfCopy(tappedId, tappedCopy) ?: return true // the row has gone
-        }
+        val start = row ?: return true // the row has gone
+        // Shuffled here: the player gets the songs in their own order, so turning shuffle off there brings it back.
+        val rows = ghostOwnIds?.takeIf { ghost.isShuffleEnabled }?.let { ghost.rowsInOrderOf(it) }
+            ?: ghost.queue.indices.toList()
         val library = plan?.tracks.orEmpty().associate { it.id to it.toDomain() }
         val logical = currentQueueTracks.associateBy { it.id }
         val controller = ensureController()
         controller?.shuffleModeEnabled = ghost.isShuffleEnabled
         controller?.repeatMode = ghost.repeatMode.toPlayerRepeatMode()
         setQueueInternal(
-            tracks = ghost.queue.map { library[it.id] ?: logical[it.id] ?: it },
-            startIndex = start,
+            tracks = rows.map { ghost.queue[it] }.map { library[it.id] ?: logical[it.id] ?: it },
+            startIndex = rows.indexOf(start),
             startPositionMs = if (tappedId == null) ghost.positionMs else 0L,
             source = ghost.source,
             play = play,
             restore = true,
+            walk = ghost.walkFrom(start),
         )
         return true
     }
@@ -3917,9 +3938,17 @@ class PlayerRepositoryImpl @Inject constructor(
     /**
      * Shuffle or repeat pressed on the ghost: on screen and in the saved session, for whatever loads next ([loadPlan],
      * [takeOverGhostModes]). The service's own toggle turned a mode of the empty player that nothing showed or kept.
+     * Shuffle turned on shuffles what the ghost lists, at once: Up next stayed in the playlist's order until Play.
      */
     private suspend fun changeGhostModes(change: (PlayerState) -> PlayerState) {
-        _playerState.value = change(_playerState.value)
+        val before = _playerState.value
+        val after = change(before)
+        if (after.isShuffleEnabled && !before.isShuffleEnabled) {
+            ghostOwnIds = before.queue.map { it.id }
+            _playerState.value = shuffledGhost(after)
+        } else {
+            _playerState.value = after
+        }
         persistGhost { saved ->
             val ghost = _playerState.value // as it is now: two quick presses both count
             if (!ghost.isShuffleEnabled) unshuffleGhost(saved.queueTrackIds)
@@ -3929,20 +3958,49 @@ class PlayerRepositoryImpl @Inject constructor(
 
     /**
      * The ghost's rows back in the queue's own order, which is how it is saved ([savedIds]): one kept from a stopped
-     * service lists Media3's shuffle walk (#468). Left alone when they aren't the same songs (a radio's, say).
+     * service lists Media3's shuffle walk (#468). One the saved queue doesn't hold whole (a radio's) goes back to how it
+     * was when shuffle was pressed on it, or is left alone.
      */
     private fun unshuffleGhost(savedIds: List<Long>) {
         val ghost = _playerState.value
-        val shownIds = ghost.queue.map { it.id }
-        val playing = shownIds.getOrNull(ghost.currentIndex) ?: return
-        if (shownIds == savedIds || shownIds.sorted() != savedIds.sorted()) return
-        val rows = ghost.queue.associateBy { it.id }
+        if (ghost.currentIndex !in ghost.queue.indices) return
+        val rows = ghost.rowsInOrderOf(savedIds) ?: ghostOwnIds?.let { ghost.rowsInOrderOf(it) } ?: return
         _playerState.value = ghost.copy(
-            queue = savedIds.map(rows::getValue),
-            currentIndex = savedIds.indexOf(playing),
+            queue = rows.map(ghost.queue::get),
+            currentIndex = rows.indexOf(ghost.currentIndex),
             shuffleTimelineSlots = null,
         )
     }
+
+    /** The ghost's songs in the order they had when shuffle was pressed on it. */
+    private var ghostOwnIds: List<Long>? = null
+
+    /** This queue's rows in the order [ids] has their songs in, copy by copy; null when [ids] doesn't hold them all. */
+    private fun PlayerState.rowsInOrderOf(ids: List<Long>): List<Int>? {
+        val places = ids.indices.groupByTo(HashMap()) { ids[it] }
+        val placeOf = queue.map { places[it.id]?.removeFirstOrNull() ?: return null }
+        return queue.indices.sortedBy { placeOf[it] }
+    }
+
+    /**
+     * [ghost] with its rows as shuffle will play them: the paused song first, so that every other one is still to come (as
+     * the service does for a live queue, [com.stash.core.media.service.ShuffleFromPlayingSong]), then the rest at random.
+     * [loadPlan] and [loadGhost] hand this order to the player. A big queue's rows are left: only a part of it is listed,
+     * and its whole order is shuffled when it plays ([rewindowForShuffle]).
+     */
+    private fun shuffledGhost(ghost: PlayerState): PlayerState {
+        val playing = ghost.queue.getOrNull(ghost.currentIndex) ?: return ghost
+        if (queueWindow != null) return ghost
+        return ghost.copy(
+            queue = listOf(playing) + ghost.queue.filterIndexed { i, _ -> i != ghost.currentIndex }.shuffled(),
+            currentIndex = 0,
+            shuffleTimelineSlots = null,
+        )
+    }
+
+    /** The order this ghost lists its songs in, from [row] on (the paused song's when null); null with shuffle off. */
+    private fun PlayerState.walkFrom(row: Int?): GhostWalk? =
+        if (isShuffleEnabled) GhostWalk(queue.map { it.id }, row ?: currentIndex) else null
 
     /** Position of the [copy]-th (0-based) occurrence of [id] in these ids, or null when there are fewer copies. */
     private fun List<Long>.indexOfCopy(id: Long, copy: Int): Int? =
@@ -5625,6 +5683,20 @@ class PlayerRepositoryImpl @Inject constructor(
         )
     }
 
+    /** The order the last queue was sent with ([setQueueBuilding]), until the service's own timeline shows it. */
+    private var toldWalk: List<Int>? = null
+
+    /**
+     * [walk], the player's order under shuffle, or the one just sent ([toldWalk]) while the controller only has its own
+     * guess at the new timeline, the songs in their own order: Up next and the artwork went there and back on Play.
+     */
+    private fun asTold(walk: List<Int>?): List<Int>? {
+        val told = toldWalk ?: return walk
+        if (walk != null && walk.size == told.size && walk.withIndex().all { (i, slot) -> i == slot }) return told
+        toldWalk = null
+        return walk
+    }
+
     internal fun updateState(controller: MediaController) {
         // A ghost survives refreshes from an empty player (idle events, reconnects);
         // the first refresh that carries real items retires it.
@@ -5689,7 +5761,7 @@ class PlayerRepositoryImpl @Inject constructor(
             }.takeIf { it.size == controller.mediaItemCount }
         } else {
             null
-        }
+        }.let(::asTold)
         shuffledDisplayIndices = shuffledIndices
 
         // Display the LOGICAL queue (the Track list handed to setQueue), not
@@ -6424,3 +6496,18 @@ internal fun savableQueueIds(ids: List<Long>): List<Long> =
  */
 internal fun isStillNextUp(currentIndex: Int, nextIndex: Int, timelineIndex: Int): Boolean =
     timelineIndex == nextIndex && timelineIndex != currentIndex
+
+/** The songs of the paused last session in the order the screen lists them under shuffle ([ids]); it starts at row [at]. */
+internal class GhostWalk(private val ids: List<Long>, private val at: Int) {
+    /**
+     * That order as slots of [items], the queue made from the same songs in their own order, which starts at [startSlot].
+     * A song that got no item (it can't play now) is passed over. Null when the two don't hold the same songs otherwise: the
+     * order is the service's then.
+     */
+    fun slots(items: List<MediaItem>, startSlot: Int): IntArray? {
+        val free = items.indices.filter { it != startSlot }.groupByTo(HashMap()) { items[it].queueTrackId() }
+        if (ids.getOrNull(at) != items.getOrNull(startSlot)?.queueTrackId()) return null
+        val order = ids.mapIndexedNotNull { row, id -> if (row == at) startSlot else free[id]?.removeFirstOrNull() }
+        return order.takeIf { it.size == items.size }?.toIntArray()
+    }
+}

@@ -123,6 +123,18 @@ class ShuffleFromPlayingSongTest {
     }
 
     @Test
+    fun `the last session plays in the order the screen listed it`() {
+        player.shuffleModeEnabled = true
+        shuffle.orderNextQueue(intArrayOf(2, 0, 4, 1, 3))
+        player.setMediaItems(items(0..4), 2, 0L)
+        assertThat(walk()).containsExactly("2", "0", "4", "1", "3").inOrder()
+
+        // Only that queue: the next one of its size starts at its own song.
+        player.setMediaItems(items(10..14), 3, 0L)
+        assertThat(walk().first()).isEqualTo("13")
+    }
+
+    @Test
     fun `an order for another queue is let go`() {
         player.shuffleModeEnabled = true
         shuffle.orderNextQueue(IntArray(5) { 4 - it })
