@@ -1988,4 +1988,24 @@
     <string name="settings_web_link_confirm_body_after_code_computer">. Então este celular pode ser o controle: enquanto o Stash toca lá, você vê aqui e o que tocar toca lá.</string>
     <string name="settings_web_link_linked_desc_computer">Vinculado. Abra o Stash lá e toque alguma coisa: este celular vira o controle. Tocar em › Computadores leva sua música para lá.</string>
     <string name="account_try_again">Tentar novamente</string>
+    <string name="settings_lossless_tier_hires_48_short">Hi-Res 48</string>
+    <string name="settings_lossless_tier_hires_48">Hi-Res 48 (24-bit/48 kHz)</string>
+    <string name="settings_lossless_tier_hires_48_hint">~40 MB / 4 min</string>
+    <string name="settings_flac_quality_dac">O Android informa que %1$s aceita até %2$s. A correspondência para ele: %3$s.</string>
+    <string name="settings_flac_quality_not_picked">Você ainda não escolheu uma, então as músicas ainda podem vir acima da opção marcada. Toque em uma opção para torná-la o limite, incluindo a marcada.</string>
+    <string name="settings_flac_quality_note">Escolha o máximo que o seu DAC reproduz. Uma música acima disso é convertida no seu celular depois do download. As que você já tem ficam como estão.</string>
+    <string name="settings_auto_backup_title">Backups automáticos</string>
+    <string name="settings_auto_backup_off">Desativado</string>
+    <string name="settings_auto_backup_every_day">Todo dia</string>
+    <string name="settings_auto_backup_every_week">Toda semana</string>
+    <string name="settings_auto_backup_off_subtitle">Salva um em um intervalo, na pasta que você escolher</string>
+    <string name="settings_auto_backup_first_subtitle">A primeira está a caminho</string>
+    <string name="settings_auto_backup_saved_subtitle">Último backup: %1$s</string>
+    <string name="settings_auto_backup_just_saved_subtitle">Último backup salvo agora mesmo</string>
+    <string name="settings_auto_backup_folder_gone_subtitle">O Stash não consegue abrir a pasta. Escolha-a novamente abaixo.</string>
+    <string name="settings_auto_backup_not_saved_subtitle">O último não foi salvo. Verifique se há espaço na pasta.</string>
+    <string name="settings_auto_backup_folder_title">Pasta de backup</string>
+    <string name="settings_auto_backup_folder_none">Escolher uma pasta</string>
+    <string name="settings_auto_backup_no_picker">Este celular não tem seletor de pastas.</string>
+    <string name="settings_auto_backup_footer">Cada backup guarda sua biblioteca e configurações, não suas músicas baixadas nem seus logins. Os %1$d mais recentes ficam na pasta.</string>
 </resources>

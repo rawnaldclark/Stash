@@ -4,6 +4,7 @@
     <plurals name="lt_guest_cap">
         <item quantity="one">Podes ter %1$d canción en espera. Engade máis a medida que se reproducen.</item>
         <item quantity="many">Podes ter %1$d cancións en espera. Engade máis a medida que se reproducen.</item>
+        <item quantity="other">Podes ter %1$d cancións en espera. Engade máis a medida que se reproducen.</item>
     </plurals>
     <string name="lt_only_host_changes_song">Só o anfitrión pode cambia-la canción. Utiliza Reproducir a Continuación para engadila.</string>
     <string name="session_leave_first">Abandona esta sesión primeiro</string>
@@ -30,10 +31,12 @@
     <plurals name="session_requests_sent_to">
         <item quantity="one">%1$d solicitude enviada a %2$s</item>
         <item quantity="many">%1$d solicitudes enviadas a %2$s</item>
+        <item quantity="other">%1$d solicitudes enviadas a %2$s</item>
     </plurals>
     <plurals name="session_requests_cap">
         <item quantity="one">Tes %1$d solicitude enviada</item>
         <item quantity="many">Tes %1$d solicitudes enviadas</item>
+        <item quantity="other">Tes %1$d solicitudes enviadas</item>
     </plurals>
     <string name="session_requests_full">A sesión non admite máis solicitudes agora mesmo</string>
     <string name="session_ended">A sesión finalizou</string>
@@ -56,6 +59,7 @@
     <plurals name="session_requests_sent">
         <item quantity="one">%1$d solicitud enviada</item>
         <item quantity="many">%1$d elsolicitudes enviadas</item>
+        <item quantity="other">%1$d elsolicitudes enviadas</item>
     </plurals>
     <string name="notification_action_repeat_one">Repetir Unha</string>
     <string name="notification_action_shuffle_off">Aleatorio Apagado</string>
@@ -80,6 +84,7 @@
     <plurals name="away_requests_title">
         <item quantity="one">%d petición agardando</item>
         <item quantity="many">%d peticións agardando</item>
+        <item quantity="other">%d peticións agardando</item>
     </plurals>
     <string name="session_host_reconnecting_unnamed">O anfitrión está reconectando. Téntao de novo nun chisco.</string>
     <string name="auto_live_notice_text">A túa estación púxose en directo por sí soa. A xente pode sintoniza-lo que ti reproduces.</string>

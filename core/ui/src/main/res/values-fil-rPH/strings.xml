@@ -24,4 +24,5 @@
         <item quantity="one">%d boto</item>
         <item quantity="other">%d boto</item>
     </plurals>
+    <string name="track_options_edit">I-edit ang mga detalye</string>
 </resources>

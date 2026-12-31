@@ -838,7 +838,8 @@
     <string name="settings_mirror_plays_subtitle_note">" · Les titres écoutés depuis le site web apparaissent dans l’historique, mais jamais dans vos « Stash Mixes »"</string>
     <plurals name="settings_mirror_held_unlikes">
         <item quantity="one">La synchronisation affiche %1$d, ce qui diffère de ce téléphone. Voulez-vous l\'envoyer à %2$s ou conserver cette valeur ?</item>
-        <item quantity="other">La synchronisation contient %1$d « Je n\'aime pas » provenant de ce téléphone. Souhaitez-vous les envoyer vers %2$s ou conserver ces « J\'aime » ?</item>
+        <item quantity="many">La synchronisation contient %1$d Je n\'aime pas provenant de ce téléphone. Souhaitez-vous les envoyer vers %2$s ou conserver ces J\'aime ?</item>
+        <item quantity="other">La synchronisation contient %1$d Je n\'aime pas provenant de ce téléphone. Souhaitez-vous les envoyer vers %2$s ou conserver ces J\'aime ?</item>
     </plurals>
     <string name="settings_mirror_keep_likes">Garder les « J’aime »</string>
     <string name="settings_mirror_send_unlikes">Envoyer les « Je n’aime pas »</string>

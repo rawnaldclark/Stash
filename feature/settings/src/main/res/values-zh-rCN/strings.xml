@@ -1842,4 +1842,24 @@
     <string name="tidal_app_open_info">打开应用信息</string>
     <string name="tidal_app_cd_done">已完成</string>
     <string name="tidal_app_cd_todo">尚未完成</string>
+    <string name="settings_lossless_tier_hires_48_short">Hi-Res 48</string>
+    <string name="settings_lossless_tier_hires_48">Hi-Res 48（24-bit/48 kHz）</string>
+    <string name="settings_lossless_tier_hires_48_hint">约 40 MB / 4 分钟</string>
+    <string name="settings_flac_quality_dac">Android 显示 %1$s 最高支持 %2$s。与其匹配的是：%3$s。</string>
+    <string name="settings_flac_quality_not_picked">你还没有选择，所以歌曲仍可能超过当前标记的档位。点按一个档位即可设为上限，包括已标记的那个。</string>
+    <string name="settings_flac_quality_note">选择你的 DAC 所能播放的上限。超过它的歌曲会在下载后于手机上转换。已有的歌曲保持不变。</string>
+    <string name="settings_auto_backup_title">自动备份</string>
+    <string name="settings_auto_backup_off">关闭</string>
+    <string name="settings_auto_backup_every_day">每天</string>
+    <string name="settings_auto_backup_every_week">每周</string>
+    <string name="settings_auto_backup_off_subtitle">按计划保存到你自己选择的文件夹</string>
+    <string name="settings_auto_backup_first_subtitle">第一个正在生成</string>
+    <string name="settings_auto_backup_saved_subtitle">上次保存：%1$s</string>
+    <string name="settings_auto_backup_just_saved_subtitle">刚刚保存</string>
+    <string name="settings_auto_backup_folder_gone_subtitle">Stash 无法打开该文件夹，请在下方重新选择。</string>
+    <string name="settings_auto_backup_not_saved_subtitle">上次未能保存。请检查文件夹中的剩余空间。</string>
+    <string name="settings_auto_backup_folder_title">备份文件夹</string>
+    <string name="settings_auto_backup_folder_none">选择文件夹</string>
+    <string name="settings_auto_backup_no_picker">这部手机没有文件夹选择器。</string>
+    <string name="settings_auto_backup_footer">每个备份包含你的曲库和设置，不包含已下载的歌曲或登录信息。最新的 %1$d 个会保留在文件夹中。</string>
 </resources>
