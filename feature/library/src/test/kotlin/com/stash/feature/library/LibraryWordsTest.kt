@@ -73,7 +73,7 @@ class LibraryWordsTest {
     @Test fun `a batch delete says once what goes, and from where`() {
         counted(R.plurals.library_batch_delete_title) { "Delete ${songs(it)}?" }
         counted(R.plurals.library_batch_delete_body) { "${songs(it)} will be removed from your library." }
-        counted(R.plurals.library_batch_delete_body_disk) { "${songs(it)} will be removed from your library and deleted from disk." }
+        counted(R.plurals.library_batch_delete_body_disk) { "${songs(it)} will be removed from your library and deleted from disk. Your own files stay on your phone." }
     }
 
     @Test fun `Stash Bot sets the thousands of a song count apart`() {

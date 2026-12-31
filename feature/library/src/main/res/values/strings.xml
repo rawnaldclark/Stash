@@ -877,9 +877,9 @@
     <string name="library_remove_playlist_title">Remove “%1$s”?</string>
     <string name="library_remove_playlist_body">The playlist is removed from your library; its songs stay. If you shared it, its link stops working for everyone who follows it. This cannot be undone.</string>
     <string name="library_delete_playlist_title">Delete “%1$s”?</string>
-    <string name="library_delete_playlist_body">“%1$s” is removed, and its songs are deleted from your device, except songs that are also in Liked Songs or another playlist. This cannot be undone. Your own files stay on your phone.</string>
+    <string name="library_delete_playlist_body">“%1$s” is removed, and its songs are deleted from your device, except songs that are also in Liked Songs or another playlist. Your own files stay on your phone. This cannot be undone.</string>
     <!-- The same question with "Also block these songs" ticked. -->
-    <string name="library_delete_playlist_body_block">“%1$s” is removed, and its songs are deleted from your device, except songs that are also in Liked Songs or another playlist. Those stay and aren\'t blocked. This cannot be undone. Your own files stay on your phone.</string>
+    <string name="library_delete_playlist_body_block">“%1$s” is removed, and its songs are deleted from your device, except songs that are also in Liked Songs or another playlist. Those stay and aren\'t blocked. Your own files stay on your phone. This cannot be undone.</string>
     <string name="library_delete_playlist_only_here_note">It stops mirroring here; your other devices keep their copy.</string>
     <string name="library_delete_playlist_everywhere">Everywhere — on all your linked devices</string>
     <string name="library_delete_playlist_only_here">Only here — and stop mirroring it</string>
