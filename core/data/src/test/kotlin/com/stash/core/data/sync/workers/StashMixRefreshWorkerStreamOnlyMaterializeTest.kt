@@ -243,6 +243,34 @@ class StashMixRefreshWorkerStreamOnlyMaterializeTest {
         assertEquals(listOf(1L, 2L), linked.takeLast(2))
     }
 
+    /** On a phone, two of two new mixes lost some of the listener's first songs while they filled, and "Up next" still played them. */
+    @Test fun `while it is made, the listener's own songs in it stay too, whatever is picked now`() = runTest {
+        val making = workDataOf(StashMixRefreshWorker.KEY_MATERIALIZE_ONLY to true, StashMixRefreshWorker.KEY_MAKING to 1L)
+        coEvery { trackDao.getByIds(any()) } answers {
+            firstArg<List<Long>>().map { TrackEntity(id = it, title = "t$it", artist = "a$it", isDownloaded = true) }
+        }
+        val there = listOf(130L) + (1L..7L)
+        val linked = linked(newMix(), own = listOf(9L, 2L, 8L, 11L, 12L, 13L, 14L), finds = (100L until 145L).toList(), there = there, data = making)
+        assertEquals(15, linked.size)
+        assertEquals(130L, linked.first())
+        assertEquals((1L..7L).toList(), linked.takeLast(7))
+
+        // Not while it is made: a refresh picks anew.
+        val refreshed = linked(newMix(), own = listOf(9L, 2L, 8L, 11L, 12L, 13L, 14L), finds = (100L until 145L).toList(), there = there)
+        assertEquals(listOf(9L, 2L, 8L, 11L, 12L, 13L, 14L), refreshed.takeLast(7))
+    }
+
+    @Test fun `an own song that is blocked or can't play leaves a mix that is made`() = runTest {
+        val making = workDataOf(StashMixRefreshWorker.KEY_MATERIALIZE_ONLY to true, StashMixRefreshWorker.KEY_MAKING to 1L)
+        coEvery { blocklistGuard.isBlockedByTrackId(3L) } returns true
+        coEvery { trackDao.getByIds(any()) } answers {
+            firstArg<List<Long>>().map { TrackEntity(id = it, title = "t$it", artist = "a$it", isDownloaded = it != 5L, isStreamable = false) }
+        }
+        val own = (21L..27L).toList()
+        val linked = linked(newMix(), own = own, finds = (100L until 145L).toList(), there = (1L..7L).toList(), data = making)
+        assertEquals(listOf(1L, 2L, 4L, 6L, 7L, 21L, 22L), linked.takeLast(7))
+    }
+
     @Test fun `a find that is blocked leaves its place to the next one`() = runTest {
         coEvery { blocklistGuard.isBlockedByTrackId(match { it in 100L..104L }) } returns true
         val linked = linked(newMix(), own = emptyList(), finds = (100L until 120L).toList())

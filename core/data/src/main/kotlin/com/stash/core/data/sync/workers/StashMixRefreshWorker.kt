@@ -721,17 +721,18 @@ class StashMixRefreshWorker @AssistedInject constructor(
 
     /**
      * Find-or-create a playlist row for this recipe, then replace its
-     * tracklist with [tracks] in correct order. Returns a
+     * tracklist with [picked] in correct order. Returns a
      * [MaterializeResult] with the playlist_id and the discovery-survivor
      * track ids actually inserted, so the caller can fold those into the
      * cross-mix excludeIds accumulator for subsequent recipes.
      *
-     * [keepFinds]: the mix is being made ([KEY_MAKING]). [searching]: more finds for it may come, so the listener's own songs don't
+     * [keepFinds]: the mix is being made ([KEY_MAKING]), so the songs it has stay, the listener's own too ([withOwnSongsKept]).
+     * [searching]: more finds for it may come, so the listener's own songs don't
      * take the places left for them yet.
      */
     private suspend fun materializeMix(
         recipe: StashMixRecipeEntity,
-        tracks: List<TrackEntity>,
+        picked: List<TrackEntity>,
         now: Long,
         excludeIds: Set<Long>,
         rotationSeed: Long,
@@ -753,6 +754,7 @@ class StashMixRefreshWorker @AssistedInject constructor(
             ?.let { playlistDao.getById(it) }
             ?.takeIf { it.type == PlaylistType.STASH_MIX }
             ?: playlistDao.findBySourceId(sourceId)?.takeIf { it.type == PlaylistType.STASH_MIX }
+        val tracks = if (keepFinds && existing != null) withOwnSongsKept(existing.id, picked, recipe, taste) else picked
 
         // ── v0.9.42 idempotency backstop ──────────────────────────────────
         // Compute the discovery survivors (and therefore the FULL ordered
@@ -1000,6 +1002,34 @@ class StashMixRefreshWorker @AssistedInject constructor(
         // membership transaction, reading the committed rows.
         playlistDao.refreshMixCover(playlistId)
         return MaterializeResult(playlistId, discoveryTrackIds, own)
+    }
+
+    /**
+     * [picked] with the listener's own songs that the mix already has put first. A mix fills up over several passes, and each
+     * picks their songs anew: a song played since, or a tag read since, changed the pick, so songs left the mix while "Up next"
+     * still played them. One that may not be in it any more (blocked, its artist left out, nothing to play) still goes.
+     */
+    private suspend fun withOwnSongsKept(
+        playlistId: Long,
+        picked: List<TrackEntity>,
+        recipe: StashMixRecipeEntity,
+        taste: MixTaste?,
+    ): List<TrackEntity> {
+        val finds = playlistDao.getStreamableOrDoneTrackIdsForRecipe(recipe.id).toHashSet()
+        val there = playlistDao.getOrderedTrackIdsForPlaylist(playlistId).filter { it !in finds }
+        if (there.isEmpty()) return picked
+        val byId = picked.associateBy { it.id }
+        val rows = byId + trackDao.getByIds(there.filter { it !in byId }).associateBy { it.id }
+        val leftOut = com.stash.core.data.mix.LeftOut.of(recipe)
+        val once = OneSong.Once()
+        val stay = mutableListOf<TrackEntity>()
+        for (track in there.mapNotNull { rows[it] }) {
+            val gone = !(track.isDownloaded || track.isStreamable) || track.artist in leftOut ||
+                taste?.avoids(track.title, track.artist) == true || blocklistGuard.isBlockedByTrackId(track.id)
+            if (!gone && once.add(track.artist, track.title)) stay += track
+        }
+        val others = picked.filter { once.add(it.artist, it.title) }
+        return (stay + others).take(maxOf(picked.size, stay.size))
     }
 
     /**
