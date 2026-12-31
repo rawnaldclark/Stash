@@ -1,13 +1,19 @@
 package com.stash.feature.nowplaying.radio
 
+import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -37,6 +43,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -279,5 +286,44 @@ class LiveRadioScreenTest {
         rule.onNodeWithText("Favourites").assertDoesNotExist()
         coVerify(exactly = 0) { vm.stations(any(), any()) }
         coVerify(exactly = 0) { vm.choices(any()) }
+    }
+
+    /** The page on a TV, which has no touch: that's what lets a row hold the highlight. */
+    private fun openOnTv() {
+        shadowOf(rule.activity.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
+        lateinit var input: InputModeManager
+        rule.setContent {
+            input = LocalInputModeManager.current
+            CompositionLocalProvider(LocalListenTogetherRole provides role.value) {
+                StashTheme { LiveRadioScreen(player.value, onBack = { backs++ }, viewModel = vm) }
+            }
+        }
+        rule.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+    }
+
+    @Test fun `on a TV the highlight stays on the station that was picked`() {
+        val stations = List(30) { InternetStation("Station $it", "https://radio.example.org/$it") }
+        coEvery { vm.stations(StationFilter.NAME, "") } returns stations
+        openOnTv()
+        rule.onNodeWithText("Station 2").performSemanticsAction(SemanticsActions.RequestFocus).performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        verify { vm.tuneIn(stations[2]) }
+        rule.runOnIdle {
+            active.value = stations[2]
+            player.value = player.value.copy(currentTrack = null, broadcast = Broadcast("Station 2", null, false))
+        }
+        rule.waitForIdle()
+        rule.onNode(isFocused()).assertTextContains("Station 2")
+    }
+
+    @Test fun `on a TV a picked genre hands the highlight to its first station`() {
+        val jazz = List(3) { InternetStation("Jazz $it", "https://radio.example.org/jazz$it") }
+        coEvery { vm.choices(StationFilter.GENRE) } returns listOf("Blues", "Jazz")
+        coEvery { vm.stations(StationFilter.GENRE, "Jazz") } returns jazz
+        openOnTv()
+        chip("Genre")
+        rule.onNodeWithText("Jazz").performSemanticsAction(SemanticsActions.RequestFocus).performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNode(isFocused()).assertTextContains("Jazz 0")
     }
 }

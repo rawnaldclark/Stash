@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,9 +37,7 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,8 +94,11 @@ import com.stash.core.ui.components.SectionHeader
 import com.stash.core.ui.components.StashModalBottomSheet
 import com.stash.core.ui.components.bottomChromePadding
 import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.FilledTonalButton
 import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.IconToggleButton
 import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.isTv
 import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.tvFocusRingOf
 import com.stash.core.ui.components.tvInnerButtons
@@ -138,6 +141,11 @@ fun LiveRadioScreen(
     val focus = LocalFocusManager.current
     val scroll = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    // On a TV the highlight stays on what was picked, so the next station is one press away: no keyboard to put away and no
+    // jump to the top. A picked genre, country or language makes way for its stations, so there it goes to the first of those.
+    val tv = isTv()
+    val firstStation = remember { FocusRequester() }
+    var toFirstStation by remember { mutableStateOf(false) }
     // A tap on a station brings its card into view. The first one's card joins the list, above what the list holds on to, only
     // once the station is on.
     var showCard by remember { mutableStateOf(false) }
@@ -165,6 +173,14 @@ fun LiveRadioScreen(
                 viewModel.stations(filter, stationQuery)?.let { DirectoryResults.Stations(it) }
             } ?: DirectoryResults.Failed
         }
+    }
+
+    LaunchedEffect(directory, toFirstStation) {
+        if (!toFirstStation || (directory !is DirectoryResults.Stations && directory != DirectoryResults.Failed)) return@LaunchedEffect
+        repeat(3) { withFrameNanos { } }
+        // Nothing there to take it when no station came.
+        runCatching { firstStation.requestFocus() }
+        toFirstStation = false
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -257,8 +273,9 @@ fun LiveRadioScreen(
                             headlineContent = { Text(choice) },
                             trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.clickable(role = Role.Button) {
+                            modifier = Modifier.tvFocusRing().clickable(role = Role.Button) {
                                 focus.clearFocus()
+                                toFirstStation = tv
                                 pickedChoice = true
                                 stationQuery = choice
                                 scope.launch { scroll.scrollToItem(0) }
@@ -276,17 +293,18 @@ fun LiveRadioScreen(
                             else -> R.string.live_radio_no_stations
                         })
                     }
-                    items(list.items, key = { it.url }) { row ->
+                    itemsIndexed(list.items, key = { _, it -> it.url }) { i, row ->
                         StationRow(
                             station = row,
                             on = live != null && row.url == station?.url,
                             favourite = row.url in favouriteUrls,
                             onStar = viewModel::setFavourite,
                             onTune = {
-                                focus.clearFocus()
+                                if (!tv) focus.clearFocus()
                                 viewModel.tuneIn(row)
-                                showCard = true
+                                showCard = !tv
                             },
+                            modifier = if (i == 0) Modifier.focusRequester(firstStation) else Modifier,
                         )
                     }
                 }
@@ -371,6 +389,7 @@ private fun StationRow(
     favourite: Boolean,
     onStar: (InternetStation, Boolean) -> Unit,
     onTune: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val accent = LocalAlbumChrome.current.selectedTab
     ListItem(
@@ -383,7 +402,7 @@ private fun StationRow(
         leadingContent = { Icon(RadioSignal.Icon, null, tint = if (on) accent else MaterialTheme.colorScheme.onSurfaceVariant) },
         trailingContent = { StationStar(station, favourite, onStar) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.tvInnerButtons().tvFocusRing().clickable(role = Role.Button, onClick = onTune),
+        modifier = modifier.tvInnerButtons().tvFocusRing().clickable(role = Role.Button, onClick = onTune),
     )
 }
 
@@ -439,6 +458,7 @@ private fun StationSearch(
     val requester = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val tv = isTv()
     Column {
         SearchBox(query, onQuery, filter.hint(), Modifier.padding(horizontal = 20.dp, vertical = 8.dp), Modifier.focusRequester(requester), link = filter == StationFilter.URL)
         val labels = FILTERS.map { stringResource(it.label()) }
@@ -449,7 +469,7 @@ private fun StationSearch(
                 val option = FILTERS[labels.indexOf(label)]
                 if (option != filter) onFilter(option)
                 if (option.canBrowse || option == StationFilter.FAVOURITES) {
-                    focus.clearFocus()
+                    if (!tv) focus.clearFocus()
                 } else {
                     requester.requestFocus()
                     keyboard?.show()

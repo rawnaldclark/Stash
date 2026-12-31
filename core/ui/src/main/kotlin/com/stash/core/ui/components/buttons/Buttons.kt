@@ -10,6 +10,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonElevation
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButtonColors
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
@@ -17,7 +18,9 @@ import com.stash.core.ui.components.isTv
 import com.stash.core.ui.components.tvSeenRing
 import androidx.compose.material3.Button as MaterialButton
 import androidx.compose.material3.FilledIconButton as MaterialFilledIconButton
+import androidx.compose.material3.FilledTonalButton as MaterialFilledTonalButton
 import androidx.compose.material3.IconButton as MaterialIconButton
+import androidx.compose.material3.IconToggleButton as MaterialIconToggleButton
 import androidx.compose.material3.OutlinedButton as MaterialOutlinedButton
 import androidx.compose.material3.TextButton as MaterialTextButton
 
@@ -131,6 +134,50 @@ fun FilledIconButton(
     modifier = modifier.ringed(shape),
     enabled = enabled,
     shape = shape,
+    colors = colors,
+    interactionSource = interactionSource,
+    content = content,
+)
+
+@Composable
+fun FilledTonalButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape = ButtonDefaults.filledTonalShape,
+    colors: ButtonColors = ButtonDefaults.filledTonalButtonColors(),
+    elevation: ButtonElevation? = ButtonDefaults.filledTonalButtonElevation(),
+    border: BorderStroke? = null,
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+    interactionSource: MutableInteractionSource? = null,
+    content: @Composable RowScope.() -> Unit,
+) = MaterialFilledTonalButton(
+    onClick = onClick,
+    modifier = modifier.ringed(shape),
+    enabled = enabled,
+    shape = shape,
+    colors = colors,
+    elevation = elevation,
+    border = border,
+    contentPadding = contentPadding,
+    interactionSource = interactionSource,
+    content = content,
+)
+
+@Composable
+fun IconToggleButton(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: IconToggleButtonColors = IconButtonDefaults.iconToggleButtonColors(),
+    interactionSource: MutableInteractionSource? = null,
+    content: @Composable () -> Unit,
+) = MaterialIconToggleButton(
+    checked = checked,
+    onCheckedChange = onCheckedChange,
+    modifier = modifier.ringed(CircleShape),
+    enabled = enabled,
     colors = colors,
     interactionSource = interactionSource,
     content = content,
