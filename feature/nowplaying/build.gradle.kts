@@ -5,6 +5,28 @@ plugins {
 android {
     namespace = "com.stash.feature.nowplaying"
 
+    buildFeatures {
+        // BuildConfig carries the blend variant flag below; nothing else in this module reads it.
+        buildConfig = true
+    }
+
+    defaultConfig {
+        // The v4 blend variants (rama «Transiciones de carátulas 2»): the fullscreen blend's
+        // transition-only contrast scrim is a BUILD flag, so the same branch ships two APKs —
+        //   -Pstash.blendSweepScrim=false  → APK A, the smooth interpolation with NO extra scrim;
+        //   -Pstash.blendSweepScrim=true   → APK B, the interpolation + the contrast scrim for
+        //                                     the controls' legibility (the default: what the
+        //                                     branch shipped before the variants existed).
+        // FullArt.kt reads it as BuildConfig.BLEND_SWEEP_SCRIM; anything but an explicit false
+        // keeps the scrim, so a plain local build is never left guessing.
+        val blendScrim = providers.gradleProperty("stash.blendSweepScrim").getOrElse("true")
+        buildConfigField(
+            "Boolean",
+            "BLEND_SWEEP_SCRIM",
+            if (blendScrim.equals("false", ignoreCase = true)) "false" else "true",
+        )
+    }
+
     testOptions {
         unitTests {
             // Return Kotlin defaults from stubbed Android SDK methods so
