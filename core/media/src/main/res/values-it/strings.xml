@@ -39,7 +39,7 @@
     <string name="lt_suggestions_full">L\'host ha già ricevuto i tuoi suggerimenti. Riprova dopo che avrà risposto.</string>
     <string name="lt_add_waiting">Al momento non sei connesso. Verrà configurato al ripristino della connessione.</string>
     <string name="lt_your_song_skipped_by">Saltato %1$s: %2$s non si può riprodurre</string>
-    <string name="session_end_private_first">Termina prima la tua sessione privata</string>
+    <string name="session_end_private_first">Termina prima l\'ascolto insieme</string>
     <plurals name="session_requests_sent_to">
         <item quantity="one">%1$d richiesta inviata a %2$s</item>
         <item quantity="many">%1$d richieste inviate a %2$s</item>
@@ -67,4 +67,25 @@
     <string name="session_ended">La sessione è terminata</string>
     <string name="session_off_air">Questa stazione non è più in onda</string>
     <string name="shuffle_play">Riproduzione casuale</string>
+    <string name="auto_live_channel">Le tue stazioni</string>
+    <string name="radio_depth_mixed">Misto</string>
+    <string name="radio_depth_mixed_note">Alcuni noti, la maggior parte nuovi</string>
+    <string name="radio_depth_far">Lontano</string>
+    <string name="auto_live_notice_title">%1$s è in onda</string>
+    <string name="radio_depth_far_note">Brani meno noti</string>
+    <string name="radio_depth_close">Chiudi</string>
+    <string name="radio_depth_close_note">Chi ti aspetteresti</string>
+    <string name="session_deck_out">Hai saltato due turni, quindi sei fuori dalla consolle</string>
+    <string name="auto_live_notice_text">La tua stazione è andata in onda automaticamente. Le persone possono sintonizzarsi su ciò che trasmetti.</string>
+    <plurals name="away_requests_title">
+        <item quantity="one">%d richiesta in attesa</item>
+        <item quantity="many">%d richieste in attesa</item>
+        <item quantity="other">%d richieste in attesa</item>
+    </plurals>
+    <string name="away_requests_text">Apri Stash per riprodurli o saltali.</string>
+    <string name="session_cohosts_full">Una sessione può avere 3 co-conduttori</string>
+    <string name="session_request_no_room">La coda è piena. La richiesta è ancora in attesa.</string>
+    <string name="session_host_reconnecting">%1$s si sta riconnettendo. Riprova tra un attimo.</string>
+    <string name="session_host_reconnecting_unnamed">L\'host sta tentando di riconnettersi. Riprova tra un attimo.</string>
+    <string name="auto_live_notice_end">Fine della sessione</string>
 </resources>

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="listening_recent_stream_playlist_plain">Playlist</string>
+    <string name="listening_door_top_spoken">Les titres les plus écoutés au cours des 30 derniers jours. N° 1 : %1$s.</string>
+    <string name="recap_door_title">Votre %1$s</string>
+    <string name="listening_recent_liked">Titres J’aime</string>
+    <plurals name="listening_stat_plays">
+        <item quantity="one">Lecture</item>
+        <item quantity="many">Lecture</item>
+        <item quantity="other">Lecture</item>
+    </plurals>
+    <string name="listening_door_history">Historique</string>
+    <string name="listening_history_paused">En pause</string>
+    <string name="listening_recent_playing">Lecture</string>
+    <string name="listening_door_top">Titres les plus écoutés</string>
+    <string name="listening_title">Votre écoute</string>
+    <string name="listening_recent_song">Titre · %1$s</string>
+    <string name="listening_recent_album">Album · %1$s</string>
+    <plurals name="listening_recent_playlist">
+        <item quantity="one">Playlist · %d titre</item>
+        <item quantity="many">Playlist · %d titres</item>
+        <item quantity="other">Playlist · %d titres</item>
+    </plurals>
+    <string name="listening_recent_stream_playlist">Playlist · %1$s</string>
+    <string name="listening_door_top_none">Rien en 30 jours</string>
+    <string name="listening_door_history_spoken">Historique, %1$s.</string>
+    <string name="listening_door_top_none_spoken">Titres les plus écoutés au cours des 30 derniers jours. Rien pour l\'instant.</string>
+    <string name="listening_open">Ouvrez « Votre écoute »</string>
+    <plurals name="listening_week_streak">
+        <item quantity="one">%1$s jour d\'affilée</item>
+        <item quantity="many">%1$s jours d\'affilée</item>
+        <item quantity="other">%1$s jours d\'affilée</item>
+    </plurals>
+    <string name="listening_history_last_played">Dernière écoute %1$s</string>
+    <string name="listening_week_eyebrow">7 derniers jours</string>
+    <string name="listening_door_top_range">30 jours</string>
+    <string name="recap_door_title_so_far">Votre %1$s jusqu\'à présent</string>
+    <plurals name="listening_stat_streak">
+        <item quantity="one">jour d\'affilée</item>
+        <item quantity="many">jours d\'affilée</item>
+        <item quantity="other">jours d\'affilée</item>
+    </plurals>
+    <string name="listening_week_spoken">Au cours des 7 derniers jours, %1$s ont écouté. %2$s. Ouvre votre historique d\'écoute.</string>
+    <plurals name="listening_history_today">
+        <item quantity="one">%d écoute aujourd\'hui</item>
+        <item quantity="many">%d écoutes aujourd\'hui</item>
+        <item quantity="other">%d écoutes aujourd\'hui</item>
+    </plurals>
+    <string name="listening_about">environ</string>
+    <string name="recap_door_cd">%1$s, %2$s. Ouvre votre rétrospective.</string>
+    <string name="recap_door_eyebrow">Rétrospective</string>
+    <string name="listening_week_nothing">Rien au cours des 7 derniers jours</string>
+    <plurals name="listening_stat_artists">
+        <item quantity="one">artiste</item>
+        <item quantity="many">artistes</item>
+        <item quantity="other">artistes</item>
+    </plurals>
+    <plurals name="listening_stat_songs">
+        <item quantity="one">titre</item>
+        <item quantity="many">titres</item>
+        <item quantity="other">titres</item>
+    </plurals>
+    <string name="recap_door_eyebrow_watch">Regardez votre rétrospective</string>
+</resources>

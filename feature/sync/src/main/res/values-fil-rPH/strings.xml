@@ -20,4 +20,137 @@
     <!-- Sync tab overhaul: Download mode -->
     <!-- Sync tab overhaul: History screen -->
     <!-- Sync tab overhaul: an account's playlists -->
+<string name="sync_source_stat_playlists">PLAYLISTS</string>
+    <string name="sync_blocked_songs_title">Mga Naka-block na Kanta</string>
+    <string name="sync_switch_to_refresh_title">Lumipat sa I-refresh?</string>
+    <string name="sync_cancel">Kanselahin</string>
+    <plurals name="sync_failed_downloads_count">
+        <item quantity="one">Kailangang suriin ang %d track</item>
+        <item quantity="other">Kailangang suriin ang %d tracks</item>
+    </plurals>
+    <string name="sync_failed_downloads_empty_title">Nahuli na ang lahat!</string>
+    <string name="sync_failed_downloads_empty_subtitle">Walang nabigong pag-download.</string>
+    <plurals name="sync_failed_downloads_count_subtitle">
+        <item quantity="one">Hindi ma-download ang %d track.</item>
+        <item quantity="other">Hindi ma-download ang %d tracks.</item>
+    </plurals>
+    <string name="sync_downloads_phase_needs_review">Kailangang suriin</string>
+    <string name="sync_downloads_phase_failed">Failed</string>
+    <string name="sync_undoing">Ina-undo…</string>
+    <string name="sync_cd_collapse">I-collapse</string>
+    <string name="sync_downloads_title">Downloads</string>
+    <string name="sync_downloads_waiting_generic">Naghihintay</string>
+    <string name="sync_downloads_phase_downloaded">Downloaded</string>
+    <string name="sync_downloads_section_up_next">Susunod</string>
+    <string name="sync_downloads_section_downloading">Nagda-download</string>
+    <string name="sync_source_stat_recommended">RECOMMENDED</string>
+    <string name="sync_downloads_waiting_tidal">Naghihintay para sa Tidal</string>
+    <string name="sync_undo_dialog_body">Babalik ang iyong library sa dating estado nito bago ang huling sync: maibabalik ang mga playlist na itinago nito, maitatago ang mga playlist na idinagdag nito, at maibabalik ang mga playlist na nilinis nito kasama ang orihinal na pagkakasunod-sunod ng mga kanta%1$s.\n\nMananatili ang mga track na ikaw mismo ang nagdagdag o nag-alis, pati na rin ang mga Download switch na binago mo. Hindi na maibabalik ang mga na-delete nang downloaded file.\n\nPansamantalang hihinto ang auto-sync hanggang i-tap mo ang Sync, para hindi nito ulitin ang proseso.</string>
+    <string name="sync_downloads_section_recent">Recent</string>
+    <string name="sync_downloads_keep">Keep</string>
+    <string name="sync_review_sub_flagged">I-tap para pumili ng kapalit</string>
+    <string name="sync_review_sub_unmatched">I-tap para mag-review</string>
+    <string name="sync_failed_downloads_title">Mga Nabigong Pag-download</string>
+    <plurals name="sync_playlists_count">
+        <item quantity="one">%d playlist</item>
+        <item quantity="other">%d playlists</item>
+    </plurals>
+    <string name="sync_time_just_now">ngayon lang</string>
+    <string name="sync_undo_sync_confirm">I-undo ang pag-sync</string>
+    <plurals name="sync_blocked_songs_count">
+        <item quantity="one">Hindi na muling ida-download ang %d song</item>
+        <item quantity="other">Hindi na muling ida-download ang %d songs</item>
+    </plurals>
+    <plurals name="sync_review_need_review">
+        <item quantity="one">Kailangang suriin ang %d song</item>
+        <item quantity="other">Kailangang suriin ang %d songs</item>
+    </plurals>
+    <plurals name="sync_review_flagged_wrong">
+        <item quantity="one">Namarkahang maling tugma ang %d song</item>
+        <item quantity="other">Namarkahang maling tugma ang %d songs</item>
+    </plurals>
+    <string name="sync_downloads_clear_queue_confirm">Kinakansela ang bawat naghihintay na pag-download at humihinto na ang mga tumatakbo. Muling mada-download ang mga kanta mula sa iyong mga playlist sa susunod na pag-sync, o kapag na-tap mo ang Download sa playlist.</string>
+    <string name="sync_downloads_empty_history_title">Wala pang history ng pag-download</string>
+    <string name="sync_downloads_clear_queue">I-clear ang queue</string>
+    <string name="sync_downloads_empty_history_subtitle">Lalabas dito ang mga nakumpleto at nabigong pag-download.</string>
+    <string name="sync_downloads_clear_history">I-clear ang kasaysayan</string>
+    <string name="sync_downloads_clear_confirm_title">%s?</string>
+    <string name="sync_downloads_queue_position">#%1$d·%2$s</string>
+    <string name="sync_downloads_cd_cancel">Kanselahin %s</string>
+    <string name="sync_downloads_waiting_aac_item">Hindi pa available bilang AAC</string>
+    <string name="sync_downloads_waiting_reset_item">Naghihintay para sa pang-araw-araw na pag-reset</string>
+    <string name="sync_downloads_msg_history_cleared">Nabura ang kasaysayan</string>
+    <string name="sync_downloads_msg_queued">Nakapila ang download</string>
+    <string name="sync_source_stat_mixes">MIXES</string>
+    <string name="sync_source_stat_liked">LIKED</string>
+    <string name="sync_source_empty_spotify">Lalabas dito ang iyong mga Spotify playlist at daily mix pagkatapos ng unang pag-sync. I-tap ang Sync Now para i-load ang mga ito — walang magda-download hangga\'t hindi mo ito i-on.</string>
+    <string name="sync_downloads_waiting_aac">Hindi pa available bilang AAC</string>
+    <string name="sync_downloads_waiting_reset">Naghihintay para sa pang-araw-araw na pag-reset</string>
+    <string name="sync_downloads_waiting_fallback">Naghihintay para sa Lossy fallback</string>
+    <string name="sync_source_empty_lastfm">Isang playlist ng mga track na inirerekomenda ng Last.fm — na hango sa iyong pinakikinggan — ang bubuuin sa susunod na pag-sync. I-tap ang Sync Now para simulan ito.</string>
+    <string name="sync_log_copy">Kopyahin</string>
+    <string name="sync_downloads_empty_queue_subtitle">Lalabas dito ang mga bagong download.</string>
+    <string name="sync_review_sub_both">%1$d walang katugma · %2$d namarkahan — i-tap para ayusin</string>
+    <string name="sync_undone_title">Na-undo na ang pag-sync</string>
+    <string name="sync_title">Sync</string>
+    <string name="sync_downloads_subtitle">Tingnan ang mga kasalukuyang download, pila, at history</string>
+    <string name="sync_downloads_cd">Buksan ang mga download</string>
+    <string name="sync_failed_downloads_cd_block">Block</string>
+    <plurals name="sync_failed_downloads_more_count">
+        <item quantity="one">+ %1$d pa (ipinapakita ang unang %2$d)</item>
+        <item quantity="other">+ %1$d pa (ipinapakita ang unang %2$d)</item>
+    </plurals>
+    <string name="sync_failed_downloads_title_artist">%1$s — %2$s</string>
+    <string name="sync_failed_downloads_playlist_reason">%1$s · %2$s</string>
+    <string name="sync_failed_downloads_cd_retry">Retry</string>
+    <string name="sync_cd_expand">I-expand</string>
+    <string name="sync_time_mins_ago">%d min ago</string>
+    <string name="sync_time_hours_ago">%d hr ago</string>
+    <plurals name="sync_time_days_ago">
+        <item quantity="one">%d day ago</item>
+        <item quantity="other">%d days ago</item>
+    </plurals>
+    <string name="sync_section_schedule">Iskedyul</string>
+    <string name="sync_section_library">Aklatan</string>
+    <string name="sync_section_recent_syncs">Mga kamakailang pag-sync</string>
+    <string name="sync_downloads_msg_cancelled">Nakansela ang pag-download</string>
+    <plurals name="sync_review_unmatched">
+        <item quantity="one">Hindi mahanapan ng katugma ang %d song</item>
+        <item quantity="other">Hindi mahanapan ng katugma ang %d songs</item>
+    </plurals>
+    <plurals name="sync_failed_downloads_retry_tracks">
+        <item quantity="one">Subukang muli ang %d track</item>
+        <item quantity="other">Subukang muli ang %d tracks</item>
+    </plurals>
+    <string name="sync_downloads_phase_processing">Pagproseso</string>
+    <string name="sync_ok">OK</string>
+    <string name="sync_section_sources">Sources</string>
+    <string name="sync_undo_last_sync_title">I-undo ang huling pag-sync</string>
+    <string name="sync_undo_last_sync_subtitle">Ibinabalik ang %1$s sa dati nitong estado %2$s</string>
+    <string name="sync_downloads_tab_queue">Queue (%d)</string>
+    <string name="sync_downloads_tab_history">History (%d)</string>
+    <string name="sync_downloads_waiting_tidal_item">Abala ang Tidal. Susubukan ko ulit maya-maya.</string>
+    <string name="sync_downloads_waiting_fallback_item">Naghihintay na maging aktibo ang Lossy fallback</string>
+    <string name="sync_downloads_waiting_lossless_item">Naghihintay para sa isang walang pagkawalang mapagkukunan</string>
+    <string name="sync_downloads_phase_cancelled">Kinansela</string>
+    <string name="sync_downloads_phase_matching">Paghahanap ng kapareha</string>
+    <string name="sync_downloads_phase_downloading">Pag-download</string>
+    <string name="sync_downloads_phase_tagging">Pagdaragdag ng metadata</string>
+    <string name="sync_downloads_phase_in_progress">Kasalukuyang ginagawa</string>
+    <string name="sync_downloads_phase_queued">Queued</string>
+    <string name="sync_downloads_msg_nothing_to_cancel">Walang dapat kanselahin</string>
+    <string name="sync_log_title">SYNC LOG</string>
+    <string name="sync_undo">I-undo</string>
+    <string name="sync_auto_sync_paused_note">Nahinto ang auto-sync pagkatapos ng I-undo. I-tap ang Sync para ipagpatuloy.</string>
+    <string name="sync_undo_dialog_title">I-undo ang huling pag-sync?</string>
+    <string name="sync_source_empty_youtube">Lalabas dito ang iyong mga Home Mix, Nagustuhang Kanta, at mga playlist mula sa iyong YouTube Music library pagkatapos ng unang pag-sync. Walang magda-download hangga\'t hindi mo pinipili ang gusto mo — walang nakakagulat na pag-download.</string>
+    <string name="sync_blocked_songs_none">Walang naka-block na mga kanta</string>
+    <plurals name="sync_downloads_msg_cancelled_count">
+        <item quantity="one">Kinansela ang %d download</item>
+        <item quantity="other">Kinansela ang %d downloads</item>
+    </plurals>
+    <string name="sync_downloads_msg_cancel_failed">Hindi makansela ang pag-download</string>
+    <string name="sync_downloads_empty_queue_title">Walang kasalukuyang pag-download</string>
+    <string name="sync_downloads_cd_retry">Subukan muli %s</string>
+    <string name="sync_downloads_waiting_lossless">Naghihintay ng lossless</string>
 </resources>

@@ -1,3 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">Stash</string>
+    <string name="resume_playback_short">Tiếp tục</string>
+    <string name="resume_playback_long">Tiếp tục phát</string>
+    <string name="cast_connect_failed">Không thể kết nối với %1$s</string>
+    <string name="cast_speaker_failing">Loa không thể phát các bài hát này. Hãy kiểm tra xem loa và điện thoại này có đang kết nối cùng một mạng Wi-Fi hay không, rồi thử lại.</string>
+    <string name="like_mirror_signed_out">Các lượt thích của bạn không thể kết nối với %1$s. Vui lòng đăng nhập lại trong phần Cài đặt.</string>
+    <string name="widget_now_playing_label">Đang phát</string>
+    <string name="widget_now_playing_square_label">Đang phát (ảnh bìa)</string>
+    <string name="widget_now_playing_description">Bài hát đang phát, kèm nút phát/tạm dừng và bài tiếp theo</string>
+    <string name="widget_now_playing_square_description">Ảnh bìa bài hát đang phát, kèm nút phát/tạm dừng và chuyển bài tiếp theo</string>
+    <string name="widget_nothing_playing">Không có gì đang phát</string>
+    <string name="widget_open_stash">Mở Stash</string>
+    <string name="widget_play">Phát</string>
+    <string name="widget_pause">Tạm dừng</string>
+    <string name="widget_next">Bài hát tiếp theo</string>
+    <string name="widget_preview_title">Tên bài hát</string>
+    <string name="widget_preview_artist">Nghệ sĩ</string>
+    <plurals name="tidied_duplicates">
+        <item quantity="one">Đã dọn dẹp %d bài hát trùng lặp</item>
+        <item quantity="other">Đã dọn dẹp %d những bài hát trùng lặp</item>
+    </plurals>
+    <plurals name="clips_downloading_again">
+        <item quantity="one">Dang tải lại %d bài hát: bài hát đã được lưu dưới dạng clip ngắn</item>
+        <item quantity="other">Dang tải lại %d những bài hát: những bài hát đã được lưu dưới dạng những đoạn clip ngắn</item>
+    </plurals>
+    <string name="nav_home">Trang chủ</string>
+    <string name="nav_library">Thư viện</string>
+    <string name="nav_search">Tìm kiếm</string>
+    <string name="nav_sync">Đồng bộ</string>
+    <string name="nav_settings">Cài đặt</string>
+    <string name="music_page_artist_not_found">Không tìm thấy nghệ sĩ này</string>
+    <string name="music_page_album_not_found">Không tìm thấy album này</string>
+    <string name="music_page_looking_artist">Đang tìm kiếm nghệ sĩ…</string>
+    <string name="music_page_looking_album">Đang tìm kiếm album…</string>
 </resources>

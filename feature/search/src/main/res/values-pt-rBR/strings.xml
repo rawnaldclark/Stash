@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="artist_release_album">Álbum</string>
+    <string name="search_track_view_album">Ver álbum</string>
+    <string name="search_section_albums">Álbuns</string>
+    <string name="search_section_artists">Artistas</string>
+    <string name="mood_retry">Tentar novamente</string>
+    <string name="mood_load_failed">Não foi possível carregar esta página. Verifique sua conexão e tente de novo.</string>
+    <string name="mood_empty">Nada para tocar aqui por enquanto.</string>
+    <string name="mood_offline">O Offline toca só seus downloads. Mude para Online para navegar por climas e gêneros.</string>
+    <string name="mood_song_card">%1$s de %2$s</string>
+    <string name="search_hint">Músicas, artistas, álbuns…</string>
+    <string name="search_section_songs">Músicas</string>
+    <string name="artist_release_single">Single</string>
+    <string name="artist_release_ep">EP</string>
+    <string name="artist_release_mixtape">Mixtape</string>
+    <string name="artist_release_compilation">Compilação</string>
+    <string name="search_moods">Climas e momentos</string>
+    <string name="search_genres">Gêneros</string>
+    <string name="mood_back">Voltar</string>
+    <string name="artist_latest_release">Lançamento recente</string>
+    <plurals name="artist_monthly_listeners">
+        <item quantity="one">%1$s ouvinte mensal</item>
+        <item quantity="many">%1$s ouvintes mensais</item>
+        <item quantity="other">%1$s ouvintes mensais</item>
+    </plurals>
+    <string name="artist_latest_releases">Lançamentos recentes</string>
+    <string name="search_track_view_artist">Ver artista</string>
+</resources>

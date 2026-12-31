@@ -373,4 +373,10 @@
         <item quantity="other">Saltati %1$s su %2$s volte</item>
     </plurals>
     <string name="record_mix_mid">Medio %1$d</string>
+    <string name="record_import_channel">Le tue statistiche</string>
+    <string name="record_eyebrow">Le tue statistiche</string>
+    <string name="record_mix_locale">it</string>
+    <string name="record_error_storage_title">Spazio insufficiente sul telefono</string>
+    <string name="record_mix_card_share">%1$d%% di quello che hai riprodotto</string>
+    <string name="record_lastfm_reconnect_title">Last.fm ha disconnesso Stash</string>
 </resources>

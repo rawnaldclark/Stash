@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="listen_suggest_to">Suggérer à %1$s</string>
+    <string name="listen_suggest_to_host">Faire une suggestion à l\'animateur</string>
+    <string name="listen_request">Demande</string>
+    <string name="vote_up">Voter pour</string>
+    <string name="mode_online_caption">Diffusion en continu et lecture des fichiers téléchargés</string>
+    <string name="mode_offline_caption">Téléchargements uniquement</string>
+    <string name="mode_online">En ligne</string>
+    <string name="mode_offline">Hors ligne</string>
+    <string name="mode_cd_online">En ligne. Les morceaux qui ne sont pas téléchargés sont diffusés en streaming</string>
+    <string name="mode_cd_offline">Hors ligne. Seuls les morceaux téléchargés peuvent être écoutés</string>
+    <plurals name="votes">
+        <item quantity="one">%d vote</item>
+        <item quantity="many">%d votes</item>
+        <item quantity="other">%d votes</item>
+    </plurals>
+    <string name="vote_down">Voter contre</string>
+    <string name="vote_listen_first">Écoutez d\'abord</string>
+    <string name="mode_cd_change">Changer de dossier</string>
+    <string name="track_options_view_artist">Voir l\'artiste</string>
+</resources>

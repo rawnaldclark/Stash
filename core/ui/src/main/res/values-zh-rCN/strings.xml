@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="track_options_view_artist">查看艺人</string>
+    <string name="made_playlist_delete">删除播放列表</string>
+    <string name="made_playlist_delete_title">删除“%1$s”？</string>
+    <string name="made_playlist_delete_text">你下载或喜欢的歌曲会保留。如果你分享过该播放列表，其链接将失效。此操作无法撤销。</string>
+    <string name="made_playlist_delete_everywhere">它将从你的所有设备上删除。</string>
+    <string name="made_playlist_delete_confirm">删除</string>
+    <string name="listen_request">点播</string>
+    <string name="vote_up">赞成</string>
+    <string name="listen_suggest_to">建议给 %1$s</string>
+    <string name="vote_down">反对</string>
+    <plurals name="votes">
+        <item quantity="one">%d vote</item>
+        <item quantity="other">%d 票</item>
+    </plurals>
+    <string name="vote_listen_first">先听一下</string>
+    <string name="mode_offline_caption">仅下载内容</string>
+    <string name="mode_online">在线</string>
+    <string name="mode_offline">离线</string>
+    <string name="mode_cd_online">在线。未下载的歌曲将串流播放</string>
+    <string name="mode_cd_offline">离线。仅播放已下载的歌曲</string>
+    <string name="mode_cd_change">更改模式</string>
+    <string name="track_options_view_album">查看专辑</string>
+    <string name="listen_suggest_to_host">建议给主持人</string>
+    <string name="mode_online_caption">串流并播放下载内容</string>
+</resources>

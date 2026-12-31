@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_notification_title">Stash %1$s đã sẵn sàng</string>
+    <string name="update_notification_tap_to_see">Nhấn để xem có gì mới.</string>
+    <string name="update_notification_tap_to_download">Nhấn để lấy từ GitHub.</string>
+    <string name="update_ready_notification_title">Stash %1$s đã sẵn sàng để cài đặt</string>
+    <string name="update_ready_notification_text">Nhấn để cài đặt.</string>
+    <string name="notif_downloads_title">Đang tải xuống các bài hát</string>
+    <string name="notif_downloads_preparing">Đang chuẩn bị…</string>
+    <string name="notif_downloads_progress">%1$d của %2$d</string>
+    <string name="notif_downloads_progress_waiting">%1$d của %2$d · %3$d đang chờ định dạng lossless</string>
+    <string name="notif_action_pause">Tạm dừng</string>
+    <string name="notif_action_resume">Tiếp tục</string>
+    <string name="notif_storage_full_title">Đã tạm dừng các tải xuống</string>
+    <string name="notif_storage_full_text">Điện thoại của bạn đã hết dung lượng. Hãy giải phóng dung lượng, sau đó nhấn Tiếp tục.</string>
+    <string name="notif_rate_limited_title">Tốc độ tải xuống đã chậm lại</string>
+    <string name="notif_rate_limited_text">YouTube yêu cầu chúng ta chờ đợi. Hãy thử lại vào khoảng %1$s.</string>
+    <plurals name="notif_summary_downloaded">
+        <item quantity="one">Đã tải xuống %d bài hát</item>
+        <item quantity="other">Đã tải xuống %d các bài hát</item>
+    </plurals>
+    <string name="notif_summary_try_later">%1$d sẽ thử lại sau</string>
+    <string name="notif_summary_failed">%1$d đã thất bại</string>
+    <string name="notif_summary_paused">%1$d đã tạm dừng</string>
+    <string name="notif_summary_no_space">%1$d đang chờ không gian trống</string>
+</resources>

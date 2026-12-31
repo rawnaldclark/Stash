@@ -39,7 +39,7 @@
     <string name="sync_undo_last_sync_title">Desfazer última sincronização</string>
     <string name="failed_matches_find_searching_youtube">Procurando em todo o YouTube…</string>
     <string name="sync_downloads_keep">Manter</string>
-    <string name="sync_failed_downloads_cd_retry">Tentar de novo</string>
+    <string name="sync_failed_downloads_cd_retry">Tentar novamente</string>
     <string name="sync_schedule_preset_weekdays">Dias de semana</string>
     <string name="sync_hero_last_sync">ÚLTIMA SINCRONIZAÇÃO</string>
     <string name="sync_phase_error">Erro</string>
@@ -136,7 +136,7 @@
     <string name="sync_manage_not_in_library">Não está na sua biblioteca</string>
     <string name="sync_manage_out_section">Não na sua biblioteca · %1$d</string>
     <string name="sync_in_library_on">Na sua biblioteca</string>
-    <string name="sync_in_library_off">Não na sua biblioteca</string>
+    <string name="sync_in_library_off">Não está na sua biblioteca</string>
     <string name="sync_downloads_row">Downloads</string>
     <string name="sync_downloads_none">Nenhuma em andamento</string>
     <string name="failed_matches_find_label">Encontrar você mesmo</string>
@@ -158,7 +158,7 @@
         <item quantity="other">%1$s · %2$d músicas novas</item>
     </plurals>
     <string name="sync_downloads_waiting_tidal_item">O Tidal está ocupado. Tentando de novo em instantes.</string>
-    <string name="sync_downloads_waiting_lossless_item">Esperando uma fonte sem perdas</string>
+    <string name="sync_downloads_waiting_lossless_item">Esperando uma fonte Lossless</string>
     <string name="sync_flagged_section_subtitle">Toque em Sincronizar novamente acima para encontrar faixas substitutas e, em seguida, aprove a substituição.</string>
     <string name="failure_network_short">Erro de rede</string>
     <string name="sync_discover_mixes_off">Desativado: nenhum mix novo é adicionado e as sincronizações duram menos</string>
@@ -477,7 +477,7 @@
     <string name="sync_downloads_tab_history">Histórico (%d)</string>
     <string name="sync_downloads_empty_queue_title">Nenhum download em andamento</string>
     <string name="sync_downloads_empty_queue_subtitle">Novos downloads aparecem aqui.</string>
-    <string name="sync_downloads_waiting_lossless">Esperando a versão sem perdas</string>
+    <string name="sync_downloads_waiting_lossless">Esperando a versão Lossless</string>
     <string name="sync_downloads_phase_queued">Na fila</string>
     <plurals name="sync_downloads_msg_cancelled_count">
         <item quantity="one">%d download cancelado</item>

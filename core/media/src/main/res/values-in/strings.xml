@@ -31,4 +31,49 @@
     <string name="lt_stopped_cant_play_more">Sesi dijeda: Anda tidak dapat memutar %1$s. Ketuk Putar untuk mencoba lagu berikutnya.</string>
     <string name="lt_only_host_changes_song">Hanya host yang dapat mengganti lagu. Gunakan Putar Berikutnya untuk menambahkannya ke antrean.</string>
     <string name="lt_queue_full">Antrean sesi sudah penuh</string>
+    <string name="session_end_private_first">Akhiri Mendengarkan Bersama terlebih dahulu</string>
+    <string name="session_live_failed">Tidak bisa siaran langsung. Coba lagi.</string>
+    <string name="session_requests_full">Sesi ini tidak dapat menerima permintaan lagi saat ini</string>
+    <string name="session_request_passed">%1$s diteruskan ke %2$s</string>
+    <string name="session_request_passed_unnamed">Host meneruskan %1$s</string>
+    <string name="session_ended_named">Sesi %1$s telah berakhir</string>
+    <string name="session_ended">Sesi berakhir</string>
+    <string name="session_deck_out">Kamu melewatkan dua giliran, jadi kamu dikeluarkan</string>
+    <string name="auto_live_channel">Stasiun Anda</string>
+    <string name="auto_live_notice_title">%1$s sedang mengudara</string>
+    <string name="auto_live_notice_text">Stasiun Anda mengudara secara otomatis. Orang-orang dapat mendengarkan siaran Anda.</string>
+    <plurals name="away_requests_title">
+        <item quantity="one">%d request waiting</item>
+        <item quantity="other">%d permintaan menunggu</item>
+    </plurals>
+    <string name="session_off_air">Stasiun ini sedang tidak mengudara</string>
+    <string name="session_not_your_station">Stasiun itu bukan milikmu</string>
+    <string name="auto_live_notice_end">Akhiri sesi</string>
+    <string name="away_requests_text">Buka Stash untuk memainkannya atau melewatinya.</string>
+    <string name="session_couldnt_join">Tidak dapat bergabung dalam sesi ini</string>
+    <plurals name="session_requests_sent">
+        <item quantity="one">%1$d request sent</item>
+        <item quantity="other">%1$d permintaan terkirim</item>
+    </plurals>
+    <string name="session_live_offline">Tidak dapat melakukan siaran langsung. Periksa koneksi Anda dan coba lagi.</string>
+    <string name="session_only_host_changes_song">Hanya host yang dapat mengubah lagu. Ajukan permintaan saja.</string>
+    <string name="session_cohosts_full">Satu sesi dapat memiliki 3 co-host</string>
+    <string name="session_request_no_room">Antrian sudah penuh. Permintaan tersebut masih menunggu.</string>
+    <string name="session_host_reconnecting">%1$s sedang menyambungkan kembali. Coba lagi sebentar lagi.</string>
+    <string name="session_host_reconnecting_unnamed">Host sedang mencoba menyambungkan kembali. Coba lagi sebentar lagi.</string>
+    <string name="session_removed">Anda telah dikeluarkan dari sesi ini</string>
+    <string name="session_leave_first">Tinggalkan sesi ini terlebih dahulu</string>
+    <plurals name="session_requests_sent_to">
+        <item quantity="one">%1$d request sent to %2$s</item>
+        <item quantity="other">%1$d permintaan dikirim ke %2$s</item>
+    </plurals>
+    <plurals name="session_requests_cap">
+        <item quantity="one">You have %1$d request waiting</item>
+        <item quantity="other">Anda memiliki %1$d permintaan yang menunggu</item>
+    </plurals>
+    <string name="session_live_off">Saat ini fitur siaran langsung belum tersedia</string>
+    <string name="session_your_station_off_air">Stasiun Anda sedang tidak mengudara</string>
+    <string name="session_slow_down">Berhenti dulu sejenak, lalu coba lagi</string>
+    <string name="session_update_needed">Perbarui Stash untuk bergabung dalam sesi ini</string>
+    <string name="session_live_blocked">Anda tidak bisa siaran langsung di Komunitas.</string>
 </resources>

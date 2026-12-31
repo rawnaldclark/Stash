@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_track_view_album">查看专辑</string>
+    <string name="search_track_view_artist">查看艺人</string>
+    <string name="search_hint">歌曲、艺人、专辑…</string>
+    <string name="mood_empty">此处暂时没有可播放的内容。</string>
+    <string name="mood_load_failed">无法加载此页面。请检查你的连接并重试。</string>
+    <plurals name="artist_monthly_listeners">
+        <item quantity="one">%1$s monthly listener</item>
+        <item quantity="other">每月听众 %1$s</item>
+    </plurals>
+    <string name="search_section_artists">艺人</string>
+    <string name="search_section_albums">专辑</string>
+    <string name="artist_latest_releases">最新发行</string>
+    <string name="artist_release_album">专辑</string>
+    <string name="artist_release_single">单曲</string>
+    <string name="artist_release_ep">EP</string>
+    <string name="artist_release_mixtape">混音带</string>
+    <string name="artist_release_compilation">合辑</string>
+    <string name="search_moods">心情与时刻</string>
+    <string name="mood_back">返回</string>
+    <string name="search_genres">流派</string>
+    <string name="mood_retry">重试</string>
+    <string name="mood_offline">离线模式仅播放已下载的内容。切换到在线模式以浏览心情和流派。</string>
+    <string name="mood_song_card">%2$s 的 %1$s</string>
+    <string name="search_section_songs">歌曲</string>
+    <string name="artist_latest_release">最新发行作品</string>
+</resources>

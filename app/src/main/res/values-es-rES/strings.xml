@@ -26,4 +26,14 @@
     <string name="widget_next">Siguiente canción</string>
     <string name="widget_now_playing_square_description">La portada de la canción que se está reproduciendo, con reproducir, pausar y siguiente</string>
     <string name="widget_preview_artist">Artista</string>
+    <string name="music_page_artist_not_found">No se encontró este artista</string>
+    <string name="music_page_album_not_found">No se encontró este álbum</string>
+    <string name="music_page_looking_artist">Buscando el artista…</string>
+    <string name="music_page_looking_album">Buscando el álbum…</string>
+    <string name="nav_library">Biblioteca</string>
+    <string name="nav_home">Inicio</string>
+    <string name="nav_sync">Sincronizar</string>
+    <string name="nav_settings">Ajustes</string>
+    <string name="cast_speaker_failing">El altavoz no pudo reproducir estas canciones. Comprueba que esté en la misma Wi-Fi que este dispositivo y vuelve a intentarlo.</string>
+    <string name="nav_search">Buscar</string>
 </resources>
