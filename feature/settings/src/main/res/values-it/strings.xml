@@ -52,7 +52,6 @@
     <string name="settings_lossless_subtitle_off">Disattivato: i brani vengono riprodotti da JioSaavn o YouTube</string>
     <string name="settings_lossless_tier_max_short">Massimo</string>
     <string name="settings_license_label">Licenza</string>
-    <string name="settings_quality_tier_high">Alta</string>
     <string name="settings_donate_upi">UPI (India)</string>
     <string name="settings_donate_paypal">PayPal</string>
     <string name="settings_backup_export_dialog_title">Esporta backup</string>
@@ -568,7 +567,6 @@
     <string name="settings_hires_bit_perfect_dialog_title">Abbassa prima il volume del DAC</string>
     <string name="settings_supporter_resend_code_button">Invia un nuovo codice</string>
     <string name="settings_supporter_different_email_button">Usa un email differente</string>
-    <string name="settings_quality_tier_best">Migliore</string>
     <string name="settings_quality_tier_normal">Normale</string>
     <string name="settings_quality_tier_low">Basso</string>
     <string name="settings_supporter_remove_code_button">Rimuovi il codice di supporto da questo dispositivo</string>
@@ -607,7 +605,7 @@
     <string name="settings_diagnostics_section">Diagnostica</string>
     <string name="settings_attach_most_recent_crash">Allega l\'ultimo arresto anomalo alla segnalazione di bug</string>
     <string name="settings_download_mode_lossless_desc">Massima qualità, file di dimensioni maggiori.</string>
-    <string name="settings_download_quality_rates_desc">Imposta i download da YouTube alle velocità indicate di seguito e JioSaavn a 96 kbps su Basso e Normale, 160 su Alto e 320 su Migliore e Massimo.</string>
+    <string name="settings_download_quality_rates_desc">Imposta i download da YouTube alle velocità indicate sopra e JioSaavn a 96 kbps su Basso, 160 su Normale e 320 su Massimo.</string>
     <string name="settings_send_computer_waiting_desc">Apri Stash sul tuo computer e scegli quali canzoni scaricare.</string>
     <plurals name="settings_send_computer_finished">
         <item quantity="one">Il tuo brano è sul tuo computer.</item>

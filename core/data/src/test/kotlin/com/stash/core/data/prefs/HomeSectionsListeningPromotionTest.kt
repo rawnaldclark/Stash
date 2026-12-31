@@ -48,7 +48,8 @@ class HomeSectionsListeningPromotionTest {
         )
         assertEquals(
             listOf(
-                HomeSection.MADE_FOR_YOU, HomeSection.RADIOS, HomeSection.YOUR_PLAYLISTS,
+                // Live radio, new too, above Radios
+                HomeSection.MADE_FOR_YOU, HomeSection.LIVE_RADIO, HomeSection.RADIOS, HomeSection.YOUR_PLAYLISTS,
                 HomeSection.BECAUSE_YOU_LIKE, HomeSection.NEW_FROM_ARTISTS, HomeSection.NEW_RELEASES,
                 HomeSection.QOBUZ_PLAYLISTS, HomeSection.TOP_ALBUMS, HomeSection.MOOD_DECADES, HomeSection.COMMUNITY,
             ),

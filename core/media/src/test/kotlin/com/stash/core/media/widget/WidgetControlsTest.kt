@@ -44,15 +44,25 @@ class WidgetControlsTest {
         assertThat(buttons.showsPause).isFalse()
         assertThat(buttons.playPause.foreground).isTrue()
         assertThat(buttons.playPause.keyCode).isEqualTo(KeyEvent.KEYCODE_MEDIA_PLAY)
-        assertThat(buttons.next.skipFirst).isTrue()
-        assertThat(buttons.next.foreground).isTrue()
+        assertThat(buttons.next!!.skipFirst).isTrue()
+        assertThat(buttons.next!!.foreground).isTrue()
+    }
+
+    @Test
+    fun `a live station has no Next, playing or paused - its Play and Pause are a song's`() {
+        for (playing in listOf(true, false)) for (running in listOf(true, false)) {
+            val state = song.copy(isPlaying = playing)
+            val buttons = WidgetControls.of(state.copy(isStation = true), running)!!
+            assertThat(buttons.next).isNull()
+            assertThat(buttons.playPause).isEqualTo(WidgetControls.of(state, running)!!.playPause)
+        }
     }
 
     @Test
     fun `every foreground start ends in a Play key (Android needs the notification within seconds)`() {
         for (playing in listOf(true, false)) for (running in listOf(true, false)) {
             val buttons = WidgetControls.of(song.copy(isPlaying = playing), running)!!
-            for (t in listOf(buttons.playPause, buttons.next)) {
+            for (t in listOf(buttons.playPause, buttons.next!!)) {
                 if (t.foreground) assertThat(t.keyCode).isEqualTo(KeyEvent.KEYCODE_MEDIA_PLAY)
             }
         }

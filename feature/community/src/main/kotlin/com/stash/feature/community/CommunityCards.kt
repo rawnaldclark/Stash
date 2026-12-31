@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.MinTouch
 import com.stash.core.ui.components.ShimmerPlaceholder
+import com.stash.core.ui.components.tvFocusRingOf
 import com.stash.core.ui.theme.StashTheme
 
 /*
@@ -99,6 +100,7 @@ internal fun StateCard(
                 Box(
                     Modifier
                         .heightIn(min = 40.dp)
+                        .tvFocusRingOf(interaction, CircleShape)
                         .clip(CircleShape)
                         .background(chrome.accent)
                         .indication(interaction, ripple())

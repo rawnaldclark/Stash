@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -112,6 +111,9 @@ import com.stash.core.ui.ambient.brandRoles
 import com.stash.core.ui.ambient.PaletteCache
 import com.stash.core.ui.ambient.PaletteKind
 import com.stash.core.ui.ambient.roles
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvSeenRing
 import com.stash.core.ui.share.ShareImage
 import com.stash.core.ui.theme.LocalStashColors
 import com.stash.core.ui.theme.StashDarkColorScheme
@@ -125,6 +127,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.reflect.KProperty
+import com.stash.core.ui.theme.TvHighlight
 
 private const val TAG = "RecapScreen"
 
@@ -175,7 +178,7 @@ fun RecapScreen(
     LightStatusBarIcons()
 
     CompositionLocalProvider(LocalStashColors provides StashExtendedColorsDark) {
-        MaterialTheme(colorScheme = StashDarkColorScheme, typography = StashTypography) {
+        MaterialTheme(colorScheme = StashDarkColorScheme, typography = StashTypography) { TvHighlight {
             Box(Modifier.fillMaxSize().background(RecapBase)) {
                 when (val s = state) {
                     RecapUiState.Loading -> CircularProgressIndicator(
@@ -191,7 +194,7 @@ fun RecapScreen(
                     }
                 }
             }
-        }
+        } }
     }
 }
 
@@ -650,7 +653,7 @@ private fun BottomActions(
                     onClick = onPlayTop,
                     shape = RoundedCornerShape(24.dp),
                     color = RecapInk.primary,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).tvFocusRing(RoundedCornerShape(24.dp)),
                 ) {
                     Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = RecapBase, modifier = Modifier.size(22.dp))
@@ -681,7 +684,7 @@ private fun GlassPill(label: String, icon: ImageVector?, onClick: () -> Unit, mo
         shape = RoundedCornerShape(24.dp),
         color = RecapInk.glass,
         border = BorderStroke(1.dp, RecapInk.glassBorder),
-        modifier = modifier.height(44.dp),
+        modifier = modifier.tvSeenRing(RoundedCornerShape(24.dp)).height(44.dp),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp),

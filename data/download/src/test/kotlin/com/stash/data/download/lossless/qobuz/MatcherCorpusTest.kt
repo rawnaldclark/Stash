@@ -92,7 +92,7 @@ class MatcherCorpusTest {
 
     private fun outcome(item: Item): Pair<Outcome, Candidate?> {
         val q = query(item.query, item.source)
-        val best = QobuzCandidateMatcher.pickBest(q, item.candidates.map { it to score(q, it) }) { it.durationSec }?.first
+        val best = QobuzCandidateMatcher.pickBest(q, item.candidates.map { it to score(q, it) }, credits = { it.title to it.artist }) { it.durationSec }?.first
         val hasMatch = item.candidates.any { it.verdict == "match" }
         return when {
             best == null && hasMatch -> Outcome.MISS to null

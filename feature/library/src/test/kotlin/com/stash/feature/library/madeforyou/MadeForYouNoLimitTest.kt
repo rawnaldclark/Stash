@@ -1,6 +1,5 @@
 package com.stash.feature.library.madeforyou
 
-import androidx.lifecycle.SavedStateHandle
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.dao.ArtistImageDao
 import com.stash.core.data.madeforyou.Answer
@@ -39,7 +38,7 @@ import org.robolectric.annotation.Config
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [33])
+@Config(sdk = [33])
 class MadeForYouNoLimitTest {
 
     private val none = ListeningSummary.Tile(0, emptyList())
@@ -59,7 +58,8 @@ class MadeForYouNoLimitTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun page(pass: OpusPass) = MadeForYouViewModel(
+    private fun page(pass: OpusPass) = BotSession(
+        context = RuntimeEnvironment.getApplication(),
         made = made,
         summary = mockk<ListeningSummary> { coEvery { read(any()) } returns listening },
         supporter = mockk<SupporterRepository> { coEvery { opusPass(any(), any()) } returns pass },
@@ -72,12 +72,11 @@ class MadeForYouNoLimitTest {
         },
         player = mockk(relaxed = true),
         bot = StashBotPreference.Fixed(on = true),
-        savedState = SavedStateHandle(),
-        context = RuntimeEnvironment.getApplication(),
+        scope = pageScope(),
     )
 
     /** Makes [times] playlists one after another, going back to the ask after each. */
-    private suspend fun MadeForYouViewModel.makes(times: Int) = repeat(times) {
+    private suspend fun BotSession.makes(times: Int) = repeat(times) {
         make(surprise = true)
         val s = withTimeout(60_000L) { state.first { it.saved } }
         assertThat(s.stage).isEqualTo(Stage.Building)

@@ -55,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -90,9 +91,14 @@ import com.stash.core.ui.components.LikeIcons
 import com.stash.core.ui.components.MinTouch
 import com.stash.core.ui.components.ShimmerPlaceholder
 import com.stash.core.ui.components.VotePill
+import com.stash.core.ui.components.isTv
 import com.stash.core.ui.components.motion.pressScale
 import com.stash.core.ui.components.personColor
 import com.stash.core.ui.components.rememberPageActive
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.core.ui.components.tvInnerButtons
+import com.stash.core.ui.components.tvSkipped
 import com.stash.feature.community.sessions.LiveDot
 import com.stash.feature.community.sessions.LiveRed
 import kotlinx.coroutines.delay
@@ -201,7 +207,9 @@ internal fun FrontRow(
         )
     }
 
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+    // A TV's highlight in it is a touch too: the row would move on under the button that's about to be pressed.
+    val stays = if (isTv()) Modifier.onFocusChanged { if (it.hasFocus) touched = true } else Modifier
+    BoxWithConstraints(modifier.fillMaxWidth().then(stays)) {
         val stage = rememberStageText()
         if (maxWidth < WIDE) {
             // A little taller than wide, so a sentence of three lines still leaves the cover its room.
@@ -245,7 +253,7 @@ internal fun FrontRow(
                         transitionSpec = { (fadeIn(tween(COVER_DISSOLVE_MS)) togetherWith fadeOut(tween(1, delayMillis = COVER_DISSOLVE_MS))) using null },
                         label = "frontCover",
                     ) { url ->
-                        CoverArt(listOfNotNull(url), Modifier.size(coverSize).clickable(onClick = { touching.open(item) }).clearAndSetSemantics { }, corner = 12.dp)
+                        CoverArt(listOfNotNull(url), Modifier.size(coverSize).tvSkipped().clickable(onClick = { touching.open(item) }).clearAndSetSemantics { }, corner = 12.dp)
                     }
                     Column(Modifier.weight(1f)) {
                         saying()
@@ -313,6 +321,7 @@ private fun FrontWords(item: FrontItem, now: Long, lightIn: Boolean, onOpen: () 
                 lightIn = lightIn,
                 modifier = Modifier
                     .padding(top = 4.dp, bottom = 4.dp)
+                    .tvFocusRingAround(above = 0.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -422,7 +431,7 @@ internal fun RoundGo(icon: ImageVector, label: String, busy: Boolean, accent: Co
     Box(
         Modifier
             .size(52.dp)
-            .pressScale(interaction)
+            .pressScale(interaction, ringOnIt = CircleShape)
             .clip(CircleShape)
             .background(accent)
             .clickable(interactionSource = interaction, indication = ripple(), enabled = !busy, role = Role.Button, onClick = onClick)
@@ -446,7 +455,7 @@ internal fun KeepRing(kept: Boolean, busy: Boolean, accent: Color, label: String
     Box(
         Modifier
             .size(MinTouch)
-            .pressScale(interaction)
+            .pressScale(interaction, ringOnIt = CircleShape)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled && !busy, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
@@ -505,7 +514,7 @@ private fun QuietVotes(post: CommunityPost, listened: CommunityListenTracker.Lis
             .heightIn(min = MinTouch)
             .then(
                 if (post.mine) Modifier
-                else Modifier.clickable(
+                else Modifier.tvFocusRing(CircleShape).clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     role = Role.Button,
@@ -623,6 +632,8 @@ internal fun SentenceRow(
     Row(
         modifier
             .fillMaxWidth()
+            .tvInnerButtons()
+            .tvFocusRing()
             .clip(MaterialTheme.shapes.medium)
             .clickable(
                 interactionSource = interaction,

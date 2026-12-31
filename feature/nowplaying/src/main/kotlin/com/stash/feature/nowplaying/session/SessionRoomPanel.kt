@@ -83,11 +83,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.model.community.Station
 import com.stash.core.model.listen.RoomProtocol
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.personColor
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingOf
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
 import com.stash.feature.nowplaying.listen.PersonAvatar
@@ -382,6 +385,7 @@ internal fun RoomPeek(
     Column(
         Modifier
             .fillMaxWidth()
+            .tvFocusRing()
             .clickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = action, onClick = state::toggle)
             .semantics { stateDescription = standing }
             .padding(horizontal = PanelSide),
@@ -513,11 +517,13 @@ private fun FacePill(id: String, named: Boolean, modifier: Modifier = Modifier, 
     val name = faceName(id)
     val said = if (isBigFace(id)) stringResource(R.string.room_face_big, faceSpoken(id)) else faceSpoken(id)
     val style = MaterialTheme.typography.titleSmall
+    val shape = if (named) MaterialTheme.shapes.medium else CircleShape
     Column(
         modifier
             .height(RoomPanelMath.FACES_DP.dp)
-            .clip(if (named) MaterialTheme.shapes.medium else CircleShape)
+            .clip(shape)
             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+            .tvFocusRing(shape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = said }
             .padding(horizontal = 10.dp),
@@ -753,10 +759,11 @@ private fun Phrases(greet: Boolean, onSay: (String) -> Unit) {
             val lit = greet && id == "hi"
             // A 40 dp chip in a 48 dp touch target. A phrase this app can't word (a newer app's) isn't offered.
             if (words != null) {
+                val source = remember { MutableInteractionSource() }
                 Box(
                     Modifier
                         .heightIn(min = 48.dp)
-                        .clickable(interactionSource = null, indication = null, role = Role.Button) {
+                        .clickable(interactionSource = source, indication = null, role = Role.Button) {
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             onSay(id)
                         },
@@ -769,6 +776,7 @@ private fun Phrases(greet: Boolean, onSay: (String) -> Unit) {
                         maxLines = 1,
                         modifier = Modifier
                             .heightIn(min = 40.dp)
+                            .tvFocusRingOf(source, CircleShape)
                             .clip(CircleShape)
                             .background(if (lit) scheme.primary else scheme.onSurface.copy(alpha = 0.08f))
                             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -788,6 +796,7 @@ private fun StationRow(station: Station, follow: Boolean, onFollow: () -> Unit, 
     Row(
         modifier
             .fillMaxWidth()
+            .tvFocusRing(shape)
             .clip(shape)
             .background(ext.glassBackground)
             .border(1.dp, ext.glassBorder, shape)

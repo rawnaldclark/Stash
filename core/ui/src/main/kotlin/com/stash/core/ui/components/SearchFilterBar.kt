@@ -1,5 +1,6 @@
 package com.stash.core.ui.components
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,7 +10,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.components.buttons.IconButton
 import com.stash.core.ui.theme.StashTheme
 
 /**
@@ -53,13 +54,17 @@ fun SearchFilterBar(
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
 
+    val source = remember { MutableInteractionSource() }
     TextField(
         value = query,
         onValueChange = onQueryChanged,
+        interactionSource = source,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 8.dp)
-            .focusRequester(focusRequester),
+            .tvFocusRingOf(source, RoundedCornerShape(12.dp))
+            .focusRequester(focusRequester)
+            .tvInnerButtons(onInnerOk = onClear),
         placeholder = {
             Text(
                 text = placeholder,

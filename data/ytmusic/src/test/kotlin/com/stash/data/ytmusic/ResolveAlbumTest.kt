@@ -14,6 +14,7 @@ import org.junit.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doSuspendableAnswer
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 
@@ -39,6 +40,20 @@ class ResolveAlbumTest {
             whenever(inner.search(any(), anyOrNull())).thenReturn(parsed)
             whenever(inner.searchWithStatus(any(), anyOrNull()))
                 .thenReturn(InnerTubeClient.RequestOutcome(body = parsed, statusCode = 200))
+        }
+        return YTMusicApiClient(inner)
+    }
+
+    /** A client whose plain search answers [plain] and whose albums-filtered one answers [filtered] (null: no answer). */
+    private fun clientAnswering(plain: String, filtered: String?): YTMusicApiClient {
+        val inner = mock<InnerTubeClient>()
+        fun outcome(json: String?) = InnerTubeClient.RequestOutcome(
+            body = json?.let { Json.parseToJsonElement(it).jsonObject },
+            statusCode = if (json == null) 403 else 200,
+        )
+        runBlocking {
+            whenever(inner.searchWithStatus(any(), anyOrNull())).thenReturn(outcome(plain))
+            whenever(inner.searchWithStatus(any(), eq(InnerTubeClient.ALBUMS_FILTER_PARAMS))).thenReturn(outcome(filtered))
         }
         return YTMusicApiClient(inner)
     }
@@ -194,6 +209,69 @@ class ResolveAlbumTest {
         )
 
         assertEquals("MPREb_single", clientAnswering(response).resolveAlbum("Lithic", "Laura Misch")?.id)
+    }
+
+    // ── another version of the album isn't the album ──
+
+    /** "View Album" on "Blinding Lights" opened the Instrumental single (Pixel 5, Dec 30). */
+    @Test fun `an instrumental top card gives way to the release titled as asked`() = runTest {
+        val response = searchResponse(
+            albumTopCard("MPREb_instrumental", "Blinding Lights (Instrumental)", "Single", "The Weeknd", "2020"),
+            flatAlbumRow("MPREb_afterhours", "After Hours", "Album", "The Weeknd", "2020"),
+            flatAlbumRow("MPREb_single", "Blinding Lights", "Single", "The Weeknd", "2019"),
+        )
+
+        assertEquals("MPREb_single", clientAnswering(response).resolveAlbum("Blinding Lights", "The Weeknd")?.id)
+    }
+
+    /** The plain search lists a few albums only: when the plain release isn't among them, the albums search is asked. */
+    @Test fun `the release titled as asked is found by the albums search when the plain one leaves it out`() = runTest {
+        val plain = searchResponse(albumTopCard("MPREb_instrumental", "Blinding Lights (Instrumental)", "Single", "The Weeknd", "2020"))
+        val filtered = searchResponse(
+            flatAlbumRow("MPREb_cover", "Blinding Lights", "Single", "Somebody Else", "2021"),
+            flatAlbumRow("MPREb_single", "Blinding Lights", "Single", "The Weeknd", "2019"),
+        )
+
+        assertEquals("MPREb_single", clientAnswering(plain, filtered).resolveAlbum("Blinding Lights", "The Weeknd")?.id)
+    }
+
+    @Test fun `with no release titled as asked, YouTube's own answer stands`() = runTest {
+        val plain = searchResponse(
+            albumTopCard("MPREb_unplugged", "MTV Unplugged (Live)", "Album", "Lithic", "2010"),
+            flatAlbumRow("MPREb_other", "Sample The Sky", "Album", "Lithic", "2023"),
+        )
+
+        assertEquals("MPREb_unplugged", clientAnswering(plain, null).resolveAlbum("MTV Unplugged", "Lithic")?.id)
+    }
+
+    /** A search for Miley Cyrus' "Flowers" puts "Plastic Hearts" first, an album it isn't on (Pixel 5, Dec 30). */
+    @Test fun `the act's best known album gives way to the release titled as asked`() = runTest {
+        val plain = searchResponse(albumTopCard("MPREb_hearts", "Plastic Hearts", "Album", "Miley Cyrus", "2020"))
+        val filtered = searchResponse(flatAlbumRow("MPREb_flowers", "Flowers", "Single", "Miley Cyrus", "2023"))
+
+        assertEquals("MPREb_flowers", clientAnswering(plain, filtered).resolveAlbum("Flowers", "Miley Cyrus")?.id)
+        // Listed nowhere: the pick is handed over by its own title, for the caller to judge.
+        assertEquals("Plastic Hearts", clientAnswering(plain, null).resolveAlbum("Flowers", "Miley Cyrus")?.title)
+    }
+
+    /** Ed Sheeran's albums: a title made of signs has no letters to compare. */
+    @Test fun `an album titled with a sign isn't taken for another`() = runTest {
+        val response = searchResponse(
+            albumTopCard("MPREb_divide", "÷ (Deluxe)", "Album", "Ed Sheeran", "2017"),
+            flatAlbumRow("MPREb_equals", "=", "Album", "Ed Sheeran", "2021"),
+        )
+
+        assertEquals("MPREb_equals", clientAnswering(response).resolveAlbum("=", "Ed Sheeran")?.id)
+        assertEquals("MPREb_divide", clientAnswering(response).resolveAlbum("÷", "Ed Sheeran")?.id)
+    }
+
+    @Test fun `an instrumental asked for still opens the instrumental`() = runTest {
+        val response = searchResponse(
+            albumTopCard("MPREb_single", "Blinding Lights", "Single", "The Weeknd", "2019"),
+            flatAlbumRow("MPREb_instrumental", "Blinding Lights (Instrumental)", "Single", "The Weeknd", "2020"),
+        )
+
+        assertEquals("MPREb_instrumental", clientAnswering(response).resolveAlbum("Blinding Lights (Instrumental)", "The Weeknd")?.id)
     }
 
     /** A blank artist "contains" every name, so a card naming no artist must not count as a match. */

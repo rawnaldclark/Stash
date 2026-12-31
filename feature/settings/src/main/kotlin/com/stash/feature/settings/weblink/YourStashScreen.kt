@@ -1,5 +1,9 @@
 package com.stash.feature.settings.weblink
 
+import com.stash.core.ui.components.StashAlertDialog
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.activity.compose.BackHandler
@@ -29,15 +33,12 @@ import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.stash.core.common.onThisDevice
 import com.stash.core.data.weblink.LinkedDevice
 import com.stash.core.data.weblink.PairingSession
 import com.stash.core.data.weblink.PairingState
@@ -383,7 +385,7 @@ fun YourStashScreen(
             onDismissRequest = mirrorVm::messageShown,
             containerColor = MaterialTheme.colorScheme.surface,
             shape = MaterialTheme.shapes.large,
-            text = { Text(m, style = MaterialTheme.typography.bodyMedium) },
+            text = { Text(m.onThisDevice(), style = MaterialTheme.typography.bodyMedium) },
             confirmButton = { TextButton(onClick = mirrorVm::messageShown) { Text(stringResource(R.string.settings_ok)) } },
         )
     }
@@ -392,7 +394,7 @@ fun YourStashScreen(
             onDismissRequest = viewModel::messageShown,
             containerColor = MaterialTheme.colorScheme.surface,
             shape = MaterialTheme.shapes.large,
-            text = { Text(m, style = MaterialTheme.typography.bodyMedium) },
+            text = { Text(m.onThisDevice(), style = MaterialTheme.typography.bodyMedium) },
             confirmButton = { TextButton(onClick = viewModel::messageShown) { Text(stringResource(R.string.settings_ok)) } },
         )
     }
@@ -884,7 +886,7 @@ private fun RenameDialog(device: LinkedDevice, onSave: (String) -> Unit, onDismi
 
 @Composable
 private fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    StashAlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.large,

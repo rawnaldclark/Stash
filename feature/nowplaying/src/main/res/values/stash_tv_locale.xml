@@ -1,0 +1,5 @@
+<resources>
+    <string name="tv_queue_move_up">Move up</string>
+    <string name="tv_queue_move_down">Move down</string>
+    <string name="tv_queue_remove">Remove from queue</string>
+</resources>

@@ -9,6 +9,7 @@ import com.stash.core.data.db.dao.TrackTagDao
 import com.stash.core.data.db.entity.StashMixRecipeEntity
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.db.entity.TrackTagEntity
+import com.stash.core.data.mix.v2.MixPicks
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
@@ -111,6 +112,13 @@ class MixGeneratorFitTest {
 
         assertEquals(listOf(2L), streaming.fitsInLibrary(recipe(genres = "shoegaze")).map { it.id })
         assertEquals(emptyList<Long>(), generator.fitsInLibrary(recipe(genres = "shoegaze")).map { it.id })
+    }
+
+    @Test fun `an artist left out has no song in the mix, nor in its count`() = runTest {
+        val without = recipe(genres = "shoegaze").copy(leaveOutJson = MixPicks.leaveOutJson(listOf("ARTIST 2")))
+
+        assertEquals(setOf(1L, 4L, 6L), generator.generate(without).map { it.id }.toSet())
+        assertEquals(setOf(1L, 4L, 6L), generator.fitsInLibrary(without).map { it.id }.toSet())
     }
 
     private fun own(id: Long, vararg t: Pair<String, Float>) =

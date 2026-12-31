@@ -1,7 +1,9 @@
 package com.stash.core.data.prefs
 
 import android.content.Context
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -18,7 +20,30 @@ import javax.inject.Singleton
 private val Context.nowPlayingDataStore by preferencesDataStore(
     name = "now_playing_preference",
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+    produceMigrations = { listOf(DiscogsWithoutServer()) },
 )
+
+private val discogsArtKey = booleanPreferencesKey("discogs_art")
+private val discogsArtOnSinceKey = longPreferencesKey("discogs_art_on_since")
+
+/**
+ * A phone that comes from 0.9.130, the one version with no server to ask Discogs through: with Discogs art on, it noted
+ * that Discogs had turned Stash away and stored what the archive alone gave. Neither says anything about Discogs, so the
+ * note goes, and those albums are asked again as they play. Without this, Discogs art would read as on and do nothing for
+ * them for up to 30 days.
+ */
+internal class DiscogsWithoutServer(private val now: () -> Long = System::currentTimeMillis) : DataMigration<Preferences> {
+    private val noted = longPreferencesKey("discogs_refused_at")
+
+    override suspend fun shouldMigrate(currentData: Preferences): Boolean = noted in currentData
+
+    override suspend fun migrate(currentData: Preferences): Preferences = currentData.toMutablePreferences().apply {
+        remove(noted)
+        this[discogsArtOnSinceKey] = now()
+    }.toPreferences()
+
+    override suspend fun cleanUp() = Unit
+}
 
 /** How Now Playing's ambient moves (Settings > Appearance > Ambient style). */
 enum class AmbientStyle {
@@ -165,9 +190,6 @@ class NowPlayingPreference @Inject constructor(@ApplicationContext private val c
         context.nowPlayingDataStore.edit { it[fullArtBlendKey] = blend.name }
     }
 
-    private val discogsArtKey = booleanPreferencesKey("discogs_art")
-    private val discogsArtOnSinceKey = longPreferencesKey("discogs_art_on_since")
-
     /**
      * Settings > Appearance > Discogs art: Discogs fills in the back covers and inside pages the
      * Cover Art Archive lacks. Its images are its users' photos and scans, some of them poor, so
@@ -181,11 +203,16 @@ class NowPlayingPreference @Inject constructor(@ApplicationContext private val c
     suspend fun setDiscogsArt(on: Boolean) {
         context.nowPlayingDataStore.edit {
             it[discogsArtKey] = on
-            if (on) it[discogsArtOnSinceKey] = System.currentTimeMillis()
+            if (on) {
+                it[discogsArtOnSinceKey] = System.currentTimeMillis()
+                // Asking for it again is reason enough to try Discogs now, even if it turned Stash away a while ago.
+                it.remove(discogsRefusedAtKey)
+            }
         }
     }
 
-    private val discogsRefusedAtKey = longPreferencesKey("discogs_refused_at")
+    // Not "discogs_refused_at", which 0.9.130 wrote ([DiscogsWithoutServer]).
+    private val discogsRefusedAtKey = longPreferencesKey("discogs_turned_away_at")
 
     /** When Discogs last turned Stash away (0: it answers). Not a setting: the back cover lookup's own note. */
     val discogsRefusedAt = context.nowPlayingDataStore.data.map { it[discogsRefusedAtKey] ?: 0L }

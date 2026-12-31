@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stash.core.model.listen.RoomMember
 import com.stash.core.ui.components.personColor
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
 import com.stash.feature.nowplaying.listen.asLetters
@@ -81,6 +82,7 @@ internal fun CrowdBand(
     Row(
         modifier
             .fillMaxWidth()
+            .tvFocusRing(shape)
             .clip(shape)
             .background(ext.glassBackground)
             .border(1.dp, ext.glassBorder, shape)

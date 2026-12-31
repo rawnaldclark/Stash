@@ -1,8 +1,18 @@
 package com.stash.feature.library
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.core.ui.components.tvFocusRingOf
+import com.stash.core.ui.components.tvInnerButtons
 import android.net.Uri
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
+import com.stash.core.ui.components.StashAlertDialog
 import kotlin.math.absoluteValue
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -19,6 +29,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -43,7 +55,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
@@ -81,7 +92,6 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -89,14 +99,11 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import com.stash.core.ui.components.StashModalBottomSheet
-import androidx.compose.material3.OutlinedButton
+import com.stash.core.ui.components.StashMenuSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
@@ -113,7 +120,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -136,13 +142,17 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import com.stash.core.model.Playlist
 import com.stash.core.model.PlaylistType
+import com.stash.core.ui.components.BlurredCoverBackdrop
 import com.stash.core.ui.components.MadePlaylistCover
+import com.stash.core.ui.components.record.MixPicture
+import com.stash.core.data.db.PlaylistCoverFiles
 import com.stash.core.ui.components.LocalMusicPages
 import com.stash.core.ui.components.MusicPageLinks
 import com.stash.core.ui.components.viewAlbumOf
 import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.model.MusicPageQuery
 import com.stash.core.ui.components.isMadeForYou
+import com.stash.core.ui.components.isTv
 import com.stash.core.model.Track
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.GlassCard
@@ -154,6 +164,8 @@ import com.stash.core.ui.components.VerticalScrollbar
 import com.stash.core.ui.selection.RemoveDownloadsConfirmDialog
 import com.stash.core.ui.components.fastScrollSectionLetter
 import com.stash.core.ui.selection.SelectionAction
+import com.stash.core.ui.selection.deleteSongBody
+import com.stash.core.ui.selection.deleteSongsBody
 import com.stash.core.ui.selection.removeDownloadsNeedsConfirm
 import com.stash.core.ui.selection.SelectionScaffoldOverlay
 import com.stash.core.ui.selection.SelectionState
@@ -204,6 +216,7 @@ fun LibraryScreen(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val importState by viewModel.localImportState.collectAsStateWithLifecycle()
     val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle(initialValue = emptyList())
+    val ownMixes by viewModel.ownMixes.collectAsStateWithLifecycle()
     val likedTracks by viewModel.likedTracks.collectAsStateWithLifecycle()
     val likedFilter by viewModel.likedFilter.collectAsStateWithLifecycle()
     val likedSources by viewModel.likedSources.collectAsStateWithLifecycle()
@@ -285,6 +298,7 @@ fun LibraryScreen(
     Box(modifier = modifier.fillMaxSize()) {
         LibraryContent(
             state = state,
+            ownMixes = ownMixes,
             searchQuery = searchQuery,
             importState = importState,
             onShuffleLibrary = { viewModel.shuffleSongs(state) },
@@ -486,23 +500,16 @@ fun LibraryScreen(
             .filter { it.id in selection.selectedIds }
         val n = batchTracks.size
         var alsoBlacklist by remember(showBatchDelete) { mutableStateOf(false) }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { showBatchDelete = false },
             title = { Text(pluralStringResource(R.plurals.library_batch_delete_title, n, n)) },
             text = {
                 Column {
-                    Text(
-                        pluralStringResource(
-                            if (batchTracks.any { it.isDownloaded }) R.plurals.library_batch_delete_body_disk
-                            else R.plurals.library_batch_delete_body,
-                            n,
-                            n,
-                        ),
-                    )
+                    Text(deleteSongsBody(batchTracks, alsoBlacklist, LocalResources.current))
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { alsoBlacklist = !alsoBlacklist },
+                        modifier = Modifier.tvFocusRingAround().clickable { alsoBlacklist = !alsoBlacklist },
                     ) {
                         androidx.compose.material3.Checkbox(
                             checked = alsoBlacklist,
@@ -515,7 +522,7 @@ fun LibraryScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Text(
-                                text = stringResource(R.string.playlist_block_future_syncs_hint),
+                                text = stringResource(R.string.library_block_note),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -558,7 +565,7 @@ fun LibraryScreen(
                 android.os.StatFs(context.filesDir.path).availableBytes
             }.getOrDefault(Long.MAX_VALUE)
         }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { showFlacConfirm = false },
             title = { Text(stringResource(R.string.library_flac_dialog_title)) },
             text = {
@@ -608,6 +615,8 @@ fun LibraryScreen(
 @Composable
 private fun LibraryContent(
     state: LibraryUiState,
+    /** The mixes made in New mix, by playlist, with their feels (see [LibraryViewModel.ownMixes]). */
+    ownMixes: Map<Long, List<String>> = emptyMap(),
     onOpenLink: (String) -> Unit = {},
     onOpenPlaylistFile: (String) -> Unit = {},
     /** Field-facing query — updates this frame; see LibraryViewModel.searchQuery. */
@@ -1000,6 +1009,7 @@ private fun LibraryContent(
                 when (chipTabs[page].second) {
                     LibraryTab.PLAYLISTS -> PlaylistsGrid(
                         playlists = state.playlists,
+                        ownMixes = ownMixes,
                         anyServiceConnected = anyServiceConnected,
                         onPlayPlaylist = onPlayPlaylist,
                         onAddPlaylistToQueue = onAddPlaylistToQueue,
@@ -1271,10 +1281,8 @@ private fun LikedTab(
     // ── Context-menu bottom sheet (shared component) ────────────────────
     val musicPages = LocalMusicPages.current
     selectedTrack?.let { track ->
-        val sheetState = rememberModalBottomSheetState()
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = { selectedTrack = null },
-            sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
             com.stash.core.ui.components.TrackOptionsSheet(
@@ -1313,23 +1321,16 @@ private fun LikedTab(
     // ── Delete confirmation dialog ──────────────────────────────────────
     trackToDelete?.let { track ->
         var alsoBlacklist by remember(track.id) { mutableStateOf(false) }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { trackToDelete = null },
             title = { Text(stringResource(R.string.library_delete_track_title, track.title)) },
             text = {
                 Column {
-                    Text(
-                        stringResource(
-                            if (track.isDownloaded) R.string.library_delete_track_body_disk
-                            else R.string.library_delete_track_body,
-                            track.title,
-                            track.artist,
-                        ),
-                    )
+                    Text(deleteSongBody(track, alsoBlacklist, LocalResources.current))
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { alsoBlacklist = !alsoBlacklist },
+                        modifier = Modifier.tvFocusRingAround().clickable { alsoBlacklist = !alsoBlacklist },
                     ) {
                         androidx.compose.material3.Checkbox(
                             checked = alsoBlacklist,
@@ -1342,7 +1343,7 @@ private fun LikedTab(
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Text(
-                                text = stringResource(R.string.playlist_block_future_syncs_hint),
+                                text = stringResource(R.string.library_block_note),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1381,10 +1382,12 @@ private fun GlassSearchBar(
     modifier: Modifier = Modifier,
 ) {
     val extendedColors = StashTheme.extendedColors
+    val source = remember { MutableInteractionSource() }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .tvFocusRingOf(source, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp)),
         color = extendedColors.glassBackground,
         shape = RoundedCornerShape(16.dp),
@@ -1393,6 +1396,7 @@ private fun GlassSearchBar(
         TextField(
             value = query,
             onValueChange = onQueryChange,
+            interactionSource = source,
             placeholder = {
                 Text(
                     stringResource(R.string.library_search_hint),
@@ -1427,7 +1431,7 @@ private fun GlassSearchBar(
                 focusedTextColor = MaterialTheme.colorScheme.onBackground,
                 unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
             ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().tvInnerButtons(onInnerOk = { onQueryChange("") }),
         )
     }
 }
@@ -1465,7 +1469,7 @@ private fun LocalImportStrip(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    androidx.compose.material3.TextButton(onClick = onCancel) {
+                    TextButton(onClick = onCancel) {
                         Text(stringResource(R.string.library_cancel))
                     }
                 }
@@ -1494,7 +1498,7 @@ private fun LocalImportStrip(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                androidx.compose.material3.TextButton(onClick = onDismiss) {
+                TextButton(onClick = onDismiss) {
                     Text(stringResource(R.string.library_dismiss))
                 }
             }
@@ -1520,7 +1524,7 @@ private fun LocalImportStrip(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                androidx.compose.material3.TextButton(onClick = onDismiss) {
+                TextButton(onClick = onDismiss) {
                     Text(stringResource(R.string.library_dismiss))
                 }
             }
@@ -1534,6 +1538,8 @@ private fun LocalImportStrip(
 @Composable
 private fun PlaylistsGrid(
     playlists: List<Playlist>,
+    /** The mixes made in New mix, by playlist, with their feels: each is shown as its record. */
+    ownMixes: Map<Long, List<String>> = emptyMap(),
     anyServiceConnected: Boolean,
     onPlayPlaylist: (Playlist) -> Unit,
     onAddPlaylistToQueue: (Playlist) -> Unit,
@@ -1584,7 +1590,7 @@ private fun PlaylistsGrid(
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             state = gridState,
-            columns = GridCells.Fixed(2),
+            columns = if (isTv()) GridCells.Adaptive(160.dp) else GridCells.Fixed(2),
             contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = bottomChromePadding(8.dp)),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1608,6 +1614,8 @@ private fun PlaylistsGrid(
             items(playlists, key = { it.id }) { playlist ->
                 if (isMadeForYou(playlist.sourceId)) {
                     MadePlaylistCard(playlist, onClick = { onPlayPlaylist(playlist) }, onLongClick = { selectedPlaylist = playlist })
+                } else if (playlist.id in ownMixes && playlist.artUrl != null && !PlaylistCoverFiles.isPicked(playlist.artUrl)) {
+                    MixRecordCard(playlist, ownMixes.getValue(playlist.id), onClick = { onPlayPlaylist(playlist) }, onLongClick = { selectedPlaylist = playlist })
                 } else if (playlist.artUrl != null) {
                     // Playlist with artwork: image background + dark overlay
                     Box(
@@ -1615,6 +1623,7 @@ private fun PlaylistsGrid(
                             .fillMaxWidth()
                             .height(140.dp)
                             .clip(RoundedCornerShape(16.dp))
+                            .tvFocusRing(RoundedCornerShape(16.dp))
                             .combinedClickable(
                                 onClick = { onPlayPlaylist(playlist) },
                                 onLongClick = { selectedPlaylist = playlist },
@@ -1687,6 +1696,7 @@ private fun PlaylistsGrid(
                     GlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .tvFocusRing(RoundedCornerShape(16.dp))
                             .combinedClickable(
                                 onClick = { onPlayPlaylist(playlist) },
                                 onLongClick = { selectedPlaylist = playlist },
@@ -1745,10 +1755,8 @@ private fun PlaylistsGrid(
 
     // ── Context-menu bottom sheet ───────────────────────────────────────
     selectedPlaylist?.let { playlist ->
-        val sheetState = rememberModalBottomSheetState()
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = { selectedPlaylist = null },
-            sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
             // Header: playlist name + track count
@@ -1942,7 +1950,7 @@ private fun PlaylistsGrid(
     playlistToRemove?.let { playlist ->
         // A Stash account's space: removing it here removes it on every device (sync-v1 §11.6), said before anything goes.
         val allDevices = remember(playlist.id) { deleteGoesEverywhere(playlist.id) }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { playlistToRemove = null },
             title = { Text(stringResource(R.string.library_remove_playlist_title, playlist.name)) },
             text = {
@@ -1982,7 +1990,7 @@ private fun PlaylistsGrid(
         // A Stash account's space: there is no "only here" (sync-v1 §11.6). No choice, one line, and it goes everywhere.
         val allDevices = remember(playlist.id) { deleteGoesEverywhere(playlist.id) }
         var everywhere by remember(playlist.id) { mutableStateOf(allDevices) }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { playlistToDelete = null },
             title = { Text(stringResource(R.string.library_delete_playlist_title, playlist.name)) },
             text = {
@@ -2007,7 +2015,7 @@ private fun PlaylistsGrid(
                         ).forEach { (all, label) ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth().clickable { everywhere = all },
+                                modifier = Modifier.fillMaxWidth().tvFocusRingAround(above = 0.dp).clickable { everywhere = all },
                             ) {
                                 androidx.compose.material3.RadioButton(selected = everywhere == all, onClick = { everywhere = all })
                                 Text(label, style = MaterialTheme.typography.bodyMedium)
@@ -2017,7 +2025,7 @@ private fun PlaylistsGrid(
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { alsoBlacklist = !alsoBlacklist },
+                        modifier = Modifier.tvFocusRingAround().clickable { alsoBlacklist = !alsoBlacklist },
                     ) {
                         androidx.compose.material3.Checkbox(
                             checked = alsoBlacklist,
@@ -2030,7 +2038,7 @@ private fun PlaylistsGrid(
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Text(
-                                text = stringResource(R.string.playlist_block_future_syncs_hint),
+                                text = stringResource(R.string.library_block_note),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -2237,10 +2245,8 @@ private fun TracksTab(
     // ── Context-menu bottom sheet (shared component) ────────────────────
     val musicPages = LocalMusicPages.current
     selectedTrack?.let { track ->
-        val sheetState = rememberModalBottomSheetState()
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = { selectedTrack = null },
-            sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
             com.stash.core.ui.components.TrackOptionsSheet(
@@ -2282,23 +2288,16 @@ private fun TracksTab(
     // ── Delete confirmation dialog ──────────────────────────────────────
     trackToDelete?.let { track ->
         var alsoBlacklist by remember(track.id) { mutableStateOf(false) }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { trackToDelete = null },
             title = { Text(stringResource(R.string.library_delete_track_title, track.title)) },
             text = {
                 Column {
-                    Text(
-                        stringResource(
-                            if (track.isDownloaded) R.string.library_delete_track_body_disk
-                            else R.string.library_delete_track_body,
-                            track.title,
-                            track.artist,
-                        ),
-                    )
+                    Text(deleteSongBody(track, alsoBlacklist, LocalResources.current))
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { alsoBlacklist = !alsoBlacklist },
+                        modifier = Modifier.tvFocusRingAround().clickable { alsoBlacklist = !alsoBlacklist },
                     ) {
                         androidx.compose.material3.Checkbox(
                             checked = alsoBlacklist,
@@ -2311,7 +2310,7 @@ private fun TracksTab(
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Text(
-                                text = stringResource(R.string.playlist_block_future_syncs_hint),
+                                text = stringResource(R.string.library_block_note),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -2421,7 +2420,7 @@ private fun ArtistsGrid(
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             state = gridState,
-            columns = GridCells.Fixed(2),
+            columns = if (isTv()) GridCells.Adaptive(160.dp) else GridCells.Fixed(2),
             contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = bottomChromePadding(8.dp)),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2434,6 +2433,7 @@ private fun ArtistsGrid(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 8.dp)
+                        .tvFocusRingAround()
                         .combinedClickable(
                             onClick = { onPlayArtist(artist.name) },
                             onLongClick = { selectedArtist = artist },
@@ -2468,6 +2468,7 @@ private fun ArtistsGrid(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 8.dp)
+                            .tvFocusRingAround()
                             .clickable { showSingleTrack = !showSingleTrack },
                         color = StashTheme.extendedColors.glassBackground,
                         shape = RoundedCornerShape(12.dp),
@@ -2511,10 +2512,8 @@ private fun ArtistsGrid(
 
     // ── Context-menu bottom sheet ───────────────────────────────────────
     selectedArtist?.let { artist ->
-        val sheetState = rememberModalBottomSheetState()
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = { selectedArtist = null },
-            sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
             // Header: artist name + track count
@@ -2576,7 +2575,7 @@ private fun ArtistsGrid(
 
     // Delete artist confirmation
     artistToDelete?.let { artist ->
-        androidx.compose.material3.AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { artistToDelete = null },
             title = { Text(stringResource(R.string.library_artist_delete_all_title, artist.name)) },
             // downloadedCount, not trackCount: the card counts every song its page lists, but
@@ -2587,7 +2586,7 @@ private fun ArtistsGrid(
                 )
             },
             confirmButton = {
-                androidx.compose.material3.TextButton(
+                TextButton(
                     onClick = {
                         onDeleteArtist(artist.name)
                         artistToDelete = null
@@ -2597,7 +2596,7 @@ private fun ArtistsGrid(
                 }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { artistToDelete = null }) {
+                TextButton(onClick = { artistToDelete = null }) {
                     Text(stringResource(R.string.library_cancel))
                 }
             },
@@ -2644,7 +2643,7 @@ private fun AlbumsGrid(
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             state = gridState,
-            columns = GridCells.Fixed(2),
+            columns = if (isTv()) GridCells.Adaptive(160.dp) else GridCells.Fixed(2),
             contentPadding = PaddingValues(start = 20.dp, top = 8.dp, end = 20.dp, bottom = bottomChromePadding(8.dp)),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2656,6 +2655,8 @@ private fun AlbumsGrid(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
+                        .tvInnerButtons()
+                        .tvFocusRingAround()
                         .combinedClickable(
                             onClick = { onOpenAlbum(album) },
                             onLongClick = { selectedAlbum = album },
@@ -2675,6 +2676,7 @@ private fun AlbumsGrid(
                                 .align(Alignment.BottomEnd)
                                 .padding(8.dp)
                                 .size(32.dp)
+                                .tvFocusRingAround(corner = 16.dp)
                                 .clip(CircleShape)
                                 .clickable { onPlayAlbum(album) },
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
@@ -2726,10 +2728,8 @@ private fun AlbumsGrid(
     // ── Context-menu bottom sheet ───────────────────────────────────────
     val musicPages = LocalMusicPages.current
     selectedAlbum?.let { album ->
-        val sheetState = rememberModalBottomSheetState()
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = { selectedAlbum = null },
-            sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
             // Header: album name + artist
@@ -2811,7 +2811,7 @@ private fun AlbumsGrid(
     }
 
     albumToRemove?.let { album ->
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { albumToRemove = null },
             title = { Text(stringResource(R.string.library_remove_playlist_title, album.name)) },
             text = { Text(stringResource(R.string.library_album_remove_body)) },
@@ -3222,26 +3222,39 @@ private fun EmptyTabMessage(noMatch: String?, fallback: String, onClear: () -> U
     if (noMatch != null) EmptyTabMessage(noMatch, onClear) else EmptyTabMessage(fallback)
 }
 
-/**
- * A playlist made for the listener, in the Playlists grid: its records in a pile, as on Home and on its own page,
- * and a small mark by its count, so it does not pass for a playlist they built or synced.
- */
+/** A playlist Stash Bot made, in the Playlists grid: its record half out of its sleeve, as on Home and on its own page, and the bot's mark by its count. */
+@Composable
+private fun MadePlaylistCard(playlist: Playlist, onClick: () -> Unit, onLongClick: () -> Unit) = RecordCard(playlist, bot = true, onClick, onLongClick) {
+    MadePlaylistCover(playlist.artTileUrls, Modifier.fillMaxSize(), record = 82.dp, lift = 20.dp)
+}
+
+/** A mix made in New mix, in the Playlists grid: its record, bent the way it feels. */
+@Composable
+private fun MixRecordCard(playlist: Playlist, feels: List<String>, onClick: () -> Unit, onLongClick: () -> Unit) = RecordCard(playlist, bot = false, onClick, onLongClick) {
+    BlurredCoverBackdrop(playlist.artUrl, Modifier.fillMaxSize())
+    // Bigger than the card, so it runs off the top and the name stands under it.
+    MixPicture(playlist.artTileUrls, feels, size = 150.dp, modifier = Modifier.align(Alignment.Center).offset(y = (-26).dp))
+}
+
+/** A playlist shown as a record, with its name over the dark at the bottom. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MadePlaylistCard(playlist: Playlist, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun RecordCard(playlist: Playlist, bot: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, picture: @Composable BoxScope.() -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(140.dp)
             .clip(RoundedCornerShape(16.dp))
+            .tvFocusRing(RoundedCornerShape(16.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        MadePlaylistCover(playlist.artTileUrls, Modifier.fillMaxSize(), record = 72.dp, lift = 20.dp)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f)), startY = 120f)))
+        picture()
+        // Dark enough under the name for bright grooves.
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 0.72f to Color.Black.copy(alpha = 0.7f), 1f to Color.Black.copy(alpha = 0.88f))))
         Column(modifier = Modifier.align(Alignment.BottomStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(text = playlist.name, style = MaterialTheme.typography.bodyMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(imageVector = StashBot.Glyph, contentDescription = stringResource(R.string.library_cd_stash_bot), tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(16.dp))
+                if (bot) Icon(imageVector = StashBot.Glyph, contentDescription = stringResource(R.string.library_cd_stash_bot), tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(16.dp))
                 Text(text = pluralStringResource(R.plurals.library_tracks_count, playlist.trackCount, playlist.trackCount), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
             }
         }

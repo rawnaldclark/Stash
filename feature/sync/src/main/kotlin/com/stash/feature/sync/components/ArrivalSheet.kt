@@ -6,19 +6,23 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -41,8 +45,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.components.buttons.Button
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.SpaceGrotesk
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.sync.R
@@ -78,41 +85,48 @@ internal fun ArrivalSheet(
                 .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (spotifyConnected) BrandDotLabel(StashTheme.extendedColors.spotifyGreen, stringResource(R.string.sync_source_spotify))
-                    if (youTubeConnected) BrandDotLabel(StashTheme.extendedColors.youtubeRed, stringResource(R.string.sync_source_youtube_music))
-                    if (soundCloudConnected) BrandDotLabel(androidx.compose.ui.graphics.Color(0xFFFF5500), stringResource(R.string.sync_source_soundcloud))
+            // Large text makes the two choices taller than the phone: they scroll, and Sync now stays whole under them. In one
+            // plain column the button got what was left, a strip of it.
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        if (spotifyConnected) BrandDotLabel(StashTheme.extendedColors.spotifyGreen, stringResource(R.string.sync_source_spotify))
+                        if (youTubeConnected) BrandDotLabel(StashTheme.extendedColors.youtubeRed, stringResource(R.string.sync_source_youtube_music))
+                        if (soundCloudConnected) BrandDotLabel(androidx.compose.ui.graphics.Color(0xFFFF5500), stringResource(R.string.sync_source_soundcloud))
+                    }
+                    Text(
+                        text = stringResource(R.string.sync_arrival_title),
+                        fontFamily = SpaceGrotesk,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
-                Text(
-                    text = stringResource(R.string.sync_arrival_title),
-                    fontFamily = SpaceGrotesk,
-                    fontWeight = FontWeight.SemiBold,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+
+                ArrivalOption(
+                    selected = streamEverything,
+                    title = stringResource(R.string.sync_arrival_stream_title),
+                    badge = stringResource(R.string.sync_arrival_recommended),
+                    body = stringResource(R.string.sync_arrival_stream_body),
+                    art = { SleeveFanArt() },
+                    onClick = { streamEverything = true },
+                )
+                ArrivalOption(
+                    selected = !streamEverything,
+                    title = stringResource(R.string.sync_arrival_save_title),
+                    badge = null,
+                    body = stringResource(R.string.sync_arrival_save_body),
+                    art = { PhoneArt() },
+                    onClick = { streamEverything = false },
                 )
             }
 
-            ArrivalOption(
-                selected = streamEverything,
-                title = stringResource(R.string.sync_arrival_stream_title),
-                badge = stringResource(R.string.sync_arrival_recommended),
-                body = stringResource(R.string.sync_arrival_stream_body),
-                art = { SleeveFanArt() },
-                onClick = { streamEverything = true },
-            )
-            ArrivalOption(
-                selected = !streamEverything,
-                title = stringResource(R.string.sync_arrival_save_title),
-                badge = null,
-                body = stringResource(R.string.sync_arrival_save_body),
-                art = { PhoneArt() },
-                onClick = { streamEverything = false },
-            )
-
             Button(
                 onClick = { onChoose(streamEverything) },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 shape = RoundedCornerShape(28.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.onSurface,
@@ -131,6 +145,7 @@ internal fun ArrivalSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ArrivalOption(
     selected: Boolean,
@@ -147,6 +162,7 @@ private fun ArrivalOption(
             .fillMaxWidth()
             .clip(shape)
             .background(if (selected) primary.copy(alpha = 0.16f) else StashTheme.extendedColors.glassBackground)
+            .tvFocusRing(shape)
             .then(if (selected) Modifier.border(2.dp, primary, shape) else Modifier)
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
             .padding(16.dp),
@@ -155,9 +171,12 @@ private fun ArrivalOption(
     ) {
         Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) { art() }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Beside the title, or under it where the two don't fit: a narrow phone or large text used to break the badge
+            // in the middle of its word.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = title,
+                    modifier = Modifier.align(Alignment.CenterVertically),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -168,7 +187,10 @@ private fun ArrivalOption(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
+                            .align(Alignment.CenterVertically)
                             .clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.secondary)
                             .padding(horizontal = 8.dp, vertical = 3.dp),

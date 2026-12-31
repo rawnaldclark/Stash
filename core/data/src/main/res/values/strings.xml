@@ -32,6 +32,8 @@
     <!-- The summary when the songs left wait for the user: "3 paused", "3 waiting for space". -->
     <string name="notif_summary_paused">%1$d paused</string>
     <string name="notif_summary_no_space">%1$d waiting for space</string>
+    <!-- Android 11 and older: shown under "Stash Bot" while it makes a playlist with its screen closed. -->
+    <string name="notif_bot_making">Making your playlist</string>
     <!-- An automatic backup (Settings › Library & Storage) that didn't save. -->
     <string name="auto_backup_channel">Automatic backups</string>
     <string name="auto_backup_problem_title">Your backup didn\'t save</string>

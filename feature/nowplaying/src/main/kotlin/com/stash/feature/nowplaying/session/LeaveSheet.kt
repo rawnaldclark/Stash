@@ -16,7 +16,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.model.community.Station
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
 
@@ -69,6 +69,7 @@ fun SessionLeaveHost(viewModel: SessionRoomViewModel = hiltViewModel()) {
 private fun LeaveSheet(station: Station, viewModel: SessionRoomViewModel) {
     val ground = StashTheme.extendedColors.elevatedSurface
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = viewModel::partingDone,
         containerColor = ground,
         properties = com.stash.core.ui.components.sheetBarsFollow(ground),

@@ -51,6 +51,7 @@ import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.StashModalBottomSheet
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
 import com.stash.feature.nowplaying.listen.copyInvite
@@ -73,6 +74,7 @@ internal fun InviteCard(code: String, onClick: () -> Unit, modifier: Modifier = 
     Row(
         modifier
             .fillMaxWidth()
+            .tvFocusRing(shape)
             .clip(shape)
             .background(ext.glassBackground)
             .border(1.dp, ext.glassBorder, shape)
@@ -180,7 +182,7 @@ private fun RowScope.InviteButton(icon: ImageVector, text: String, strong: Boole
     val ink = if (strong) chrome.onAccent else MaterialTheme.colorScheme.onSurface
     val ground = if (strong) Modifier.background(chrome.accent) else Modifier.border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), CircleShape)
     Box(
-        Modifier.weight(1f).heightIn(min = 52.dp).clip(CircleShape).then(ground).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        Modifier.weight(1f).heightIn(min = 52.dp).tvFocusRing(CircleShape).clip(CircleShape).then(ground).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

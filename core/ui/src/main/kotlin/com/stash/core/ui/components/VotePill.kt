@@ -262,7 +262,7 @@ private fun PillArrow(
         contentAlignment = inner,
     ) {
         Box(
-            Modifier.size(width = width, height = height).clip(RoundedCornerShape(50)).indication(interaction, ripple()),
+            Modifier.size(width = width, height = height).tvFocusRingOf(interaction, RoundedCornerShape(50)).clip(RoundedCornerShape(50)).indication(interaction, ripple()),
             contentAlignment = Alignment.Center,
         ) {
             Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(if (height < 34.dp) 20.dp else 22.dp))

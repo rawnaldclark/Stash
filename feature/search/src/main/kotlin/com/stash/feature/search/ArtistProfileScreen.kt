@@ -1,5 +1,8 @@
 package com.stash.feature.search
 
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import com.stash.core.ui.components.tvFocusRing
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -59,6 +62,8 @@ import com.stash.core.ui.components.DiscoveryErrorCard
 import com.stash.core.ui.components.PopularListSkeleton
 import com.stash.core.ui.components.SectionHeader
 import com.stash.core.model.TrackItem
+import com.stash.core.ui.components.tvOverPage
+import com.stash.core.ui.components.tvPage
 import com.stash.data.ytmusic.model.AlbumSummary
 import kotlinx.coroutines.flow.merge
 import com.stash.core.ui.components.bottomChromePadding
@@ -172,11 +177,13 @@ fun ArtistProfileScreen(
         snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = bottomChromePadding())) },
     ) { inner ->
       Box(modifier = Modifier.fillMaxSize()) {
+        val pageFocus = remember { FocusRequester() }
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(bottom = bottomChromePadding(96.dp)),
             modifier = Modifier
                 .fillMaxSize()
+                .tvPage(pageFocus)
                 .padding(inner),
         ) {
             item {
@@ -290,7 +297,9 @@ fun ArtistProfileScreen(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(start = 12.dp, top = statusBarTop + 8.dp)
-                .size(40.dp),
+                .size(40.dp)
+                .tvOverPage(pageFocus, FocusDirection.Down)
+                .tvFocusRing(CircleShape),
         ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                 Icon(

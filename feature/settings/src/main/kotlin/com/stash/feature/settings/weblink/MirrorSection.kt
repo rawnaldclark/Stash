@@ -1,5 +1,8 @@
 package com.stash.feature.settings.weblink
 
+import com.stash.core.ui.components.StashAlertDialog
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.clickable
@@ -22,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -299,7 +301,7 @@ private fun DirDialog(kind: Kind, current: Dir, onPick: (Dir) -> Unit, onDismiss
             Column {
                 for (d in Dir.entries) {
                     Row(
-                        Modifier.fillMaxWidth().clickable { onPick(d) }.padding(vertical = 4.dp),
+                        Modifier.fillMaxWidth().tvFocusRingAround(above = 0.dp).clickable { onPick(d) }.padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(selected = d == current, onClick = { onPick(d) })
@@ -385,7 +387,7 @@ private fun FirstMergeDialog(q: LikesQuestion, onAnswer: (FirstMergeChoice) -> U
     // the browser's extras there.
     val removesHere = (q.here - q.both - q.externalHere).coerceAtLeast(0)
     val removesThere = q.there - q.both
-    AlertDialog(
+    StashAlertDialog(
         onDismissRequest = {},
         containerColor = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.large,
@@ -401,7 +403,7 @@ private fun FirstMergeDialog(q: LikesQuestion, onAnswer: (FirstMergeChoice) -> U
                 }
                 @Composable
                 fun option(c: FirstMergeChoice, title: String, detail: String, red: Boolean = false) {
-                    Row(Modifier.fillMaxWidth().clickable { choice = c; confirming = false }.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
+                    Row(Modifier.fillMaxWidth().tvFocusRingAround(above = 0.dp).clickable { choice = c; confirming = false }.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
                         RadioButton(selected = choice == c, onClick = { choice = c; confirming = false })
                         Column(Modifier.padding(top = 10.dp)) {
                             Text(title, style = MaterialTheme.typography.bodyLarge)

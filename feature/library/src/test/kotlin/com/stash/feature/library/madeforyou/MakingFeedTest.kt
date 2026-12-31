@@ -89,7 +89,7 @@ class MakingFeedTest {
     }
 
     /** The header follows the notes as they show ("Looking up songs"), in any language, so each note says what it is about. */
-    @Test fun a_note_says_what_it_is_about_and_only_these_two_change_the_header() {
+    @Test fun `a note says what it is about, and only two kinds change the header`() {
         val m = Making(done = listOf(Feed.Note("Reading 2,318 likes and 14,906 plays.")))
             .after(Live.Looking(listOf("Bonobo")), resources).after(Live.Refill, resources)
         assertThat(m.feed.filterIsInstance<Feed.Note>().map { it.about })

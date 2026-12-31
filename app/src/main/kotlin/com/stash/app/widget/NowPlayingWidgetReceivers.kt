@@ -29,6 +29,8 @@ class NowPlayingSquareWidgetReceiver : GlanceAppWidgetReceiver() {
  * alive the key goes on to it, as the notification's does. With the service gone (a crash skipped
  * onDestroy, so the launcher still shows Pause, and a plain service start from an idle app would be
  * refused) the widget is redrawn as it really is: paused, with a Play that starts the service again.
+ * A Next that finds nothing playing (tapped before the widget showed a pause) plays the next song, as
+ * the paused widget's own Next does; the redraw is what's left when Android refuses that start.
  */
 class NowPlayingWidgetKeyReceiver : BroadcastReceiver() {
 
@@ -36,16 +38,19 @@ class NowPlayingWidgetKeyReceiver : BroadcastReceiver() {
         val app = context.applicationContext
         val entryPoint = EntryPointAccessors.fromApplication(app, NowPlayingWidgetEntryPoint::class.java)
         val alive = entryPoint.playbackSessionBus().sessionAlive.value
-        when (val route = WidgetKeyRelay.route(intent, serviceAlive = alive)) {
+        // The player is asked only while its service is up: gone, nothing plays whatever was shown last.
+        val playing = alive && entryPoint.playerRepository().playerState.value.playWhenReady
+        when (val route = WidgetKeyRelay.route(intent, serviceAlive = alive, playing = playing)) {
             WidgetKeyRelay.Route.Ignore -> Unit
             is WidgetKeyRelay.Route.Forward -> if (!forward(app, route.transport)) redraw(entryPoint)
             WidgetKeyRelay.Route.Redraw -> redraw(entryPoint)
         }
     }
 
-    /** Sends the key to the running service; false when Android refused the start (it wasn't in the foreground). */
+    /** Sends the key to the service; false when Android refused the start (it wasn't in the foreground). */
     private fun forward(context: Context, transport: WidgetTransport): Boolean = try {
-        context.startService(WidgetMediaIntents.mediaButton(context, transport)) != null
+        val key = WidgetMediaIntents.mediaButton(context, transport)
+        (if (transport.foreground) context.startForegroundService(key) else context.startService(key)) != null
     } catch (e: IllegalStateException) {
         Log.w(TAG, "widget key not forwarded: the service can't be started from the background")
         false

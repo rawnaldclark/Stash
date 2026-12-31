@@ -55,23 +55,23 @@ data class DiscogsVersion(val id: Long, val formats: List<String>, val accepted:
 class Pixels(val width: Int, val height: Int, val argb: IntArray)
 
 /**
- * Where Discogs is asked: Stash's own server, which holds the key. Since
- * 2026-12-01 Discogs refuses every call without one, and a key inside the app could be read by
- * anyone. Blank in a build without a server: Discogs isn't asked at all.
+ * Where a lookup is signed before Discogs is asked: Stash's own server (infra/discogs-proxy), which
+ * holds the key's secret. Since 2026-12-01 Discogs refuses every call without a key, and a secret
+ * inside the app could be read by anyone. Blank in a build without a server: Discogs isn't asked at
+ * all.
  */
 data class DiscogsServer(val url: String)
 
 /**
- * Discogs turned Stash away: no server to ask it through, or a key it doesn't take (a 401 or 403).
+ * Discogs turned Stash away: no server to sign with, or a key it doesn't take (a 401 or 403).
  * Not a bad moment, so asking again soon is no use.
  */
 class DiscogsRefused : Exception()
 
 /**
- * Discogs' database, through [DiscogsServer], which answers as Discogs does with only what is read
- * here. The image URLs on i.discogs.com need no key and are loaded straight from there. The lookup
- * reaches Discogs only through MusicBrainz's links: a release group's to its Discogs master, else a
- * release's to its Discogs release.
+ * Discogs' database (api.discogs.com), each call signed by [DiscogsServer]. The image URLs on
+ * i.discogs.com need no key. The lookup reaches Discogs only through MusicBrainz's links: a release
+ * group's to its Discogs master, else a release's to its Discogs release.
  *
  * [versions] and [release] throw [DiscogsRefused].
  */
@@ -95,11 +95,15 @@ class DiscogsClientImpl @Inject constructor(
         .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
 
+    /** A signature is good for its one address, so a redirect isn't followed with it. */
+    private val signedHttp: OkHttpClient = http.newBuilder().followRedirects(false).build()
+
     private val json = Json { ignoreUnknownKeys = true }
     private val rateGate = Mutex()
     @Volatile private var lastCallMs = 0L
 
-    /** Test seam: the gap between calls. */
+    /** Test seams: Discogs, and the gap between calls. */
+    internal var discogs: String = DISCOGS
     internal var minIntervalMs: Long = MIN_INTERVAL_MS
 
     override suspend fun versions(masterId: Long, format: String): List<DiscogsVersion>? =
@@ -111,21 +115,23 @@ class DiscogsClientImpl @Inject constructor(
         api("releases/$id") { body -> body?.let(::parseDiscogsRelease) }
 
     /**
-     * GET [path] and [read] its body (null on a 404). Null on any other failure: a 429 (over the
-     * limit all listeners share) or a 502 fails this lookup softly, to be tried again after the
-     * repository's backoff, rather than waiting out Discogs' minute here. A 401 or 403 is thrown as
-     * [DiscogsRefused]. The call cancels with its caller ([await]); a cancellation is rethrown.
+     * Has [path] signed, GETs it from Discogs and [read]s its body (null on a 404). Null on any other
+     * failure: a 429 (over the per-IP limit) or a 503 fails this lookup softly, to be tried again
+     * after the repository's backoff, rather than waiting out Discogs' minute here. A 401 or 403,
+     * from either, is thrown as [DiscogsRefused]. The call cancels with its caller ([await]); a
+     * cancellation is rethrown.
      */
     private suspend fun <T> api(path: String, read: (JsonObject?) -> T?): T? = try {
         if (server.url.isBlank()) throw DiscogsRefused()
         throttle()
-        val req = Request.Builder().url("${server.url.trimEnd('/')}/$path").header("User-Agent", USER_AGENT).build()
-        http.newCall(req).await { code, body ->
-            when {
-                code == 401 || code == 403 -> throw DiscogsRefused()
-                code == 404 -> read(null)
-                code !in 200..299 -> null
-                else -> read(json.parseToJsonElement(body).jsonObject)
+        signed(path)?.let { req ->
+            signedHttp.newCall(req).await { code, body ->
+                when {
+                    code == 401 || code == 403 -> throw DiscogsRefused()
+                    code == 404 -> read(null)
+                    code !in 200..299 -> null
+                    else -> read(json.parseToJsonElement(body).jsonObject)
+                }
             }
         }
     } catch (e: CancellationException) {
@@ -134,6 +140,21 @@ class DiscogsClientImpl @Inject constructor(
         throw e
     } catch (e: Exception) {
         null
+    }
+
+    /** The request for [path], as the server signed it; null when it couldn't, or for an address that isn't Discogs'. */
+    private suspend fun signed(path: String): Request? {
+        val ask = Request.Builder().url("${server.url.trimEnd('/')}/sign/$path").header("User-Agent", USER_AGENT).build()
+        val answer = http.newCall(ask).await { code, body ->
+            when {
+                code == 401 || code == 403 -> throw DiscogsRefused()
+                code !in 200..299 -> null
+                else -> json.parseToJsonElement(body).jsonObject
+            }
+        } ?: return null
+        val url = answer.string("url")?.takeIf { it.startsWith(discogs) } ?: return null
+        val authorization = answer.string("authorization") ?: return null
+        return Request.Builder().url(url).header("User-Agent", USER_AGENT).header("Authorization", authorization).build()
     }
 
     /** The image CDN isn't the API: its calls aren't counted against the rate limit, nor gated. */
@@ -174,7 +195,9 @@ class DiscogsClientImpl @Inject constructor(
         const val CALL_TIMEOUT_SECONDS = 10L
         const val USER_AGENT = "Stash/1.0 ( https://github.com/rawnaldclark/Stash )"
 
-        /** Discogs allows 60 calls a minute for a key, everyone's together (its docs, 2026-12-27): the server counts them. */
+        const val DISCOGS = "https://api.discogs.com/"
+
+        /** Discogs allows 60 calls a minute, counted by IP (2026-12-27): a home's phones share them. */
         const val MIN_INTERVAL_MS = 2_500L
     }
 }

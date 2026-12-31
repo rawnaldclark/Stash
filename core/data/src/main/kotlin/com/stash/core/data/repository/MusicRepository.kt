@@ -266,6 +266,12 @@ interface MusicRepository {
     suspend fun ensureTrackPersisted(track: Track): Long
 
     /**
+     * Saves [durationMs], the length the player read from the audio, on [trackId] if the row has none. A song a source
+     * listed without its length (a video search, an old import) had none for good if it was only ever streamed.
+     */
+    suspend fun saveLengthIfMissing(trackId: Long, durationMs: Long) = Unit
+
+    /**
      * Listen Together's exact persist (spec 2026-09-24 §4). Matches an existing row ONLY by YouTube
      * id, then Spotify URI, then exact ISRC — never by fuzzy title and artist, which could pick the
      * listener's own different edit and lose the host's ISRC. With no exact match, inserts a

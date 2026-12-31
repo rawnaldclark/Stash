@@ -490,6 +490,19 @@ class LibraryViewModelTest {
             cascadeSummaryMessage(summary(0, 4), resources),
         )
         assertEquals("Playlist deleted.", cascadeSummaryMessage(summary(0, 0), resources))
+        // "Kept 1 song that are in Liked Songs" (seen on the Pixel 5, Dec 30).
+        assertEquals(
+            "Deleted 2 songs. Kept 1 song that's in Liked Songs or another playlist.",
+            cascadeSummaryMessage(summary(2, 1), resources),
+        )
+        assertEquals(
+            "Deleted 1 song. Kept 3 songs that are in Liked Songs or other playlists.",
+            cascadeSummaryMessage(summary(1, 3), resources),
+        )
+        assertEquals(
+            "Playlist deleted. Its song stays: it's in Liked Songs or another playlist.",
+            cascadeSummaryMessage(summary(0, 1), resources),
+        )
     }
 
     // ------------------------------------------------------------------

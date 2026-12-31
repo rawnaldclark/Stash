@@ -12,9 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.data.download.files.SendCount
 import com.stash.data.download.files.SendToComputerCoordinator
 import com.stash.data.download.files.SendToComputerState
@@ -100,10 +100,11 @@ private const val USB_STATE = "android.hardware.usb.action.USB_STATE"
  * The Storage card's "Send to computer" row, one step at a time: what a send copies (leaving out the songs the computer
  * has, with a way to send those too; your likes, playlists and plays always go, alone when the computer has every song)
  * and whether the phone is plugged into a computer with File transfer on; the songs being copied out; waiting for Stash
- * on the computer; the computer taking them (counted as they leave the folder); and the end. Hidden with no downloads.
+ * on the computer; the computer taking them (counted as they leave the folder); and the end. Nothing at all with no
+ * downloads, or before they're counted: [modifier], the row's padding, is only used when there's something to show.
  */
 @Composable
-internal fun SendToComputerSection(viewModel: SendToComputerViewModel = hiltViewModel()) {
+internal fun SendToComputerSection(modifier: Modifier = Modifier, viewModel: SendToComputerViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsState()
     var count by remember { mutableStateOf<SendCount?>(null) }
     LaunchedEffect(state is SendToComputerState.Idle) {
@@ -173,11 +174,12 @@ internal fun SendToComputerSection(viewModel: SendToComputerViewModel = hiltView
         }
     }
 
-    Column {
+    val nothingToSend = count?.let { it.songs == 0 && it.onComputer == 0 && it.leftOut == 0 } ?: true
+    if (state is SendToComputerState.Idle && nothingToSend) return
+    Column(modifier = modifier) {
         when (val s = state) {
             SendToComputerState.Idle -> {
                 val c = count ?: return@Column
-                if (c.songs == 0 && c.onComputer == 0 && c.leftOut == 0) return@Column
                 Text(
                     text = stringResource(R.string.settings_send_computer_title),
                     style = MaterialTheme.typography.labelMedium,

@@ -6,6 +6,7 @@ import com.stash.data.ytmusic.model.AlbumSource
 import com.stash.data.ytmusic.model.AlbumSummary
 import com.stash.data.ytmusic.model.PlaylistSummary
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -26,6 +27,13 @@ class HomeDiscoveryRepositoryImpl @Inject constructor(
 ) : HomeDiscoveryRepository {
     private val _status = kotlinx.coroutines.flow.MutableStateFlow(QobuzDiscoveryStatus.OK)
     override val status: kotlinx.coroutines.flow.StateFlow<QobuzDiscoveryStatus> = _status.asStateFlow()
+
+    private val _reconnects = kotlinx.coroutines.flow.MutableStateFlow(0)
+    override val reconnects: kotlinx.coroutines.flow.StateFlow<Int> = _reconnects.asStateFlow()
+
+    override fun connectionBack() {
+        if (_status.compareAndSet(QobuzDiscoveryStatus.NO_INTERNET, QobuzDiscoveryStatus.OK)) _reconnects.update { it + 1 }
+    }
 
     private class Entry(val at: Long, val value: List<Any?>)
 

@@ -32,6 +32,26 @@ class StreamCacheFormatTest {
         assertThat(stopIndex(12345)).isEqualTo(1)
     }
 
+    /**
+     * As Material's slider works a stop out: the thumb's place in pixels on a track [width] px wide, and back to a value.
+     * At 888 px the stops 1, 2 and 4 come as 0.99999994, 1.9999999 and 3.9999998.
+     */
+    private fun sliderValue(stop: Int, width: Int, thumb: Float = 11f): Float {
+        val last = StreamCacheLimitPreference.STOPS_MB.lastIndex
+        val (from, to) = thumb / 2 to width - thumb / 2
+        fun lerp(a: Float, b: Float, t: Float) = (1 - t) * a + t * b
+        val pixels = lerp(from, to, stop.toFloat() / last)
+        return lerp(0f, last.toFloat(), (pixels - from) / (to - from))
+    }
+
+    @Test fun `every stop can be picked, however wide the slider is`() {
+        assertThat(sliderValue(stop = 2, width = 888)).isLessThan(2f) // the case that failed
+        for (width in 400..1_400) {
+            assertThat(StreamCacheLimitPreference.STOPS_MB.indices.map { stopAt(sliderValue(it, width)) })
+                .isEqualTo(StreamCacheLimitPreference.STOPS_MB)
+        }
+    }
+
     @Test fun `search finds the cache setting by cache, storage and data`() {
         val index = settingsSearchIndex { id -> if (id == R.string.settings_cache_limit_title) "Song cache limit" else "zz$id" }
         fun found(q: String) = searchSettings(q, index) { "Library & Storage" }.map { it.title }

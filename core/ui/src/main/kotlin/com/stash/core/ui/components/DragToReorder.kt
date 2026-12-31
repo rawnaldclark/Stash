@@ -204,6 +204,13 @@ class ReorderableColumnState<K : Any> internal constructor(
         rows.addAll(keys)
     }
 
+    /** A TV remote's move, one place up (-1) or down (1): sent at once, like TalkBack's Move up and Move down. */
+    internal fun step(key: K, direction: Int) {
+        if (isDragging) return
+        val to = keys.indexOf(key) + direction
+        if (key in keys && to in keys.indices) onMove(key, to)
+    }
+
     fun startDrag(key: K) {
         settle?.cancel()
         val i = rows.indexOf(key)
@@ -372,7 +379,8 @@ fun <K : Any> Modifier.reorderableRow(state: ReorderableColumnState<K>, key: K):
 
 /**
  * The drag handle of [key]'s row. Starts on touch, no long press, as the queue's does: during a long-press wait a sideways
- * twitch went elsewhere. A stolen pointer drops the row where it sits instead of snapping the drag back.
+ * twitch went elsewhere. A stolen pointer drops the row where it sits instead of snapping the drag back. On a TV the remote
+ * moves the row too ([tvReorderHandle]).
  */
 fun <K : Any> Modifier.reorderHandle(state: ReorderableColumnState<K>, key: K): Modifier =
     pointerInput(state, key) {
@@ -385,4 +393,4 @@ fun <K : Any> Modifier.reorderHandle(state: ReorderableColumnState<K>, key: K): 
             onDragEnd = state::endDrag,
             onDragCancel = state::endDrag,
         )
-    }
+    }.tvReorderHandle { state.step(key, it) }

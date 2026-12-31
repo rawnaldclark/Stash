@@ -55,7 +55,6 @@ import com.stash.core.model.DownloadStatus
 import com.stash.core.model.SyncState
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
-import java.io.File
 import kotlin.time.Duration
 
 /**
@@ -913,9 +912,7 @@ class TrackDownloadWorker @AssistedInject constructor(
                                     }
                                     if (cancelledMidFlight) return@launch
 
-                                    val fileSize = try {
-                                        File(outcome.filePath).length()
-                                    } catch (_: Exception) { 0L }
+                                    val fileSize = fileReplacement.sizeOf(outcome.filePath)
 
                                     // Extract metadata BEFORE markAsDownloaded so we can
                                     // persist bit-depth + sample-rate in the same row write.
@@ -1359,7 +1356,7 @@ class TrackDownloadWorker @AssistedInject constructor(
                 // tracks.is_downloaded / file_path stay unset, so the UI keeps
                 // showing the track as not-downloaded and it isn't playable from
                 // disk. (Pre-v0.9.63 single-track mode skipped this entirely.)
-                val fileSize = try { File(outcome.filePath).length() } catch (_: Exception) { 0L }
+                val fileSize = fileReplacement.sizeOf(outcome.filePath)
                 val meta = audioDurationExtractor.extract(outcome.filePath)
                 val recorded = trackDao.markAsDownloaded(
                     trackId = entry.trackId,

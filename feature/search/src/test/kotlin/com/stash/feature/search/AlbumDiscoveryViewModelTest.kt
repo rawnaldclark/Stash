@@ -386,6 +386,11 @@ class AlbumDiscoveryViewModelTest {
             vm.addAlbumToQueue()
             advanceUntilIdle()
             assertEquals("Couldn't add album to queue", awaitItem())
+            // A live station says itself why it takes no songs
+            whenever(player.stationPlays).thenReturn(true)
+            vm.addAlbumToQueue()
+            advanceUntilIdle()
+            expectNoEvents()
             cancelAndIgnoreRemainingEvents()
         }
     }
