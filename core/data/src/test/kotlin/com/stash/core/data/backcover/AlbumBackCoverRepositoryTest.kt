@@ -130,6 +130,15 @@ class AlbumBackCoverRepositoryTest {
         val asked = mutableListOf<String>()
         var failing = false
 
+        /** What a search finds: "Artist - Title" of a master. */
+        var listed: List<String> = emptyList()
+
+        override suspend fun search(artist: String, title: String): List<DiscogsHit>? {
+            asked += "search:$artist:$title"
+            if (refusing) throw DiscogsRefused()
+            return if (failing) null else listed.mapIndexed { i, name -> DiscogsHit(100L + i, isMaster = true, masterId = 100L + i, title = name) }
+        }
+
         /** Turning calls away, as Discogs does one without a key since 2026-12-01. */
         var refusing = false
 
@@ -566,6 +575,15 @@ class AlbumBackCoverRepositoryTest {
         assertThat(repo(caa = caa).resolve(NEVERMIND.copy(isrc = "UNKNOWN"))?.back).isEqualTo("https://caa/b.jpg")
     }
 
+    @Test fun `an ISRC that gets no answer leaves it to the title`() = runTest {
+        val noIsrc = object : MusicBrainzClient by FakeMusicBrainz() {
+            override suspend fun searchRecordingsByIsrc(isrc: String): JsonObject? = null
+        }
+        val caa = FakeCoverArt(listings = mapOf("vinyl-1" to listing(back("https://caa/b.jpg"))))
+        val repo = AlbumBackCoverRepository(FakeDao(), noIsrc, caa, FakeDiscogs()).also { it.now = { clock } }
+        assertThat(repo.resolve(NEVERMIND)?.back).isEqualTo("https://caa/b.jpg")
+    }
+
     @Test fun `an album MusicBrainz doesn't know is a miss`() = runTest {
         val dao = FakeDao()
         val album = BackCoverAlbum("Someone", "Bedroom Demos", isrc = null)
@@ -615,6 +633,51 @@ class AlbumBackCoverRepositoryTest {
         time += AlbumBackCoverRepository.FAILURE_BACKOFF_MS + 1
         assertThat(repo.resolve(NEVERMIND)?.back).isEqualTo("https://caa/b.jpg")
         assertThat(searches).isEqualTo(1)
+    }
+
+    @Test fun `an album MusicBrainz doesn't know is looked for on Discogs`() = runTest {
+        val dao = FakeDao()
+        val discogs = FakeDiscogs(vinyl()).apply { listed = listOf("Someone - Other Songs", "Someone - Bedroom Demos") }
+        val album = BackCoverAlbum("Someone", "Bedroom Demos (Deluxe Edition)", isrc = null)
+
+        val art = repo(dao, caa = FakeCoverArt(), discogs = discogs).resolve(album)!!
+
+        assertThat(art.back).isEqualTo("https://i.discogs.com/1.jpeg")
+        assertThat(art.backFromDiscogs).isTrue()
+        assertThat(discogs.asked.take(2)).containsExactly("search:Someone:Bedroom Demos", "versions:101:Vinyl").inOrder()
+    }
+
+    @Test fun `an album MusicBrainz doesn't link to Discogs is looked for there, a linked one isn't`() = runTest {
+        val caa = FakeCoverArt(listings = mapOf("cd-1" to listing(front(), page("https://caa/p1.jpg"))))
+        val unlinked = FakeDiscogs(vinyl()).apply { listed = listOf("Nirvana - Nevermind") }
+        val art = repo(mb = FakeMusicBrainz(), caa = caa, discogs = unlinked).resolve(NEVERMIND)!!
+        assertThat(art.back).isEqualTo("https://i.discogs.com/1.jpeg")
+        assertThat(unlinked.asked.first()).isEqualTo("search:Nirvana:Nevermind")
+
+        val linked = FakeDiscogs(vinyl()).apply { listed = listOf("Nirvana - Nevermind") }
+        repo(mb = FakeMusicBrainz(discogsMaster = 13814), caa = caa, discogs = linked).resolve(NEVERMIND)
+        assertThat(linked.asked.none { it.startsWith("search:") }).isTrue()
+    }
+
+    @Test fun `a search that fails is asked again, and with Discogs art off there is none`() = runTest {
+        val dao = FakeDao()
+        val discogs = FakeDiscogs(vinyl()).apply { failing = true; listed = listOf("Someone - Bedroom Demos") }
+        val album = BackCoverAlbum("Someone", "Bedroom Demos", isrc = null)
+        var time = clock
+        val repo = repo(dao, caa = FakeCoverArt(), discogs = discogs).also { it.now = { time } }
+
+        assertThat(repo.resolve(album)).isNull()
+        discogs.failing = false
+        time += AlbumBackCoverRepository.FAILURE_BACKOFF_MS + 1
+        assertThat(repo.resolve(album)?.back).isEqualTo("https://i.discogs.com/1.jpeg")
+
+        val off = FakeDiscogs(vinyl())
+        val none = object : BackCoverSources {
+            override val discogs = MutableStateFlow(false)
+            override suspend fun discogsOnSince() = 0L
+        }
+        assertThat(repo(caa = FakeCoverArt(), discogs = off, sources = none).resolve(album)!!.back).isNull()
+        assertThat(off.asked).isEmpty()
     }
 
     @Test fun `two callers for one album run one lookup`() = runTest {

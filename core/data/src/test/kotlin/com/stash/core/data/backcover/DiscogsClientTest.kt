@@ -73,6 +73,39 @@ class DiscogsClientTest {
         assertThat(server.takeRequest().path).isEqualTo("/masters/1524311/versions?format=Vinyl")
     }
 
+    @Test fun `an album is searched for by its artist and title`() = runTest {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"results":[{"id":5,"type":"artist","title":"Redshape"},
+                {"id":11,"type":"master","master_id":11,"title":"Redshape - Square"},
+                {"id":12,"type":"release","master_id":0,"title":"Redshape - Square (Remixes)"},
+                {"id":13,"type":"release","master_id":11,"title":"Redshape - Square"}]}""",
+            ),
+        )
+        assertThat(client.search("Earth, Wind & Fire", "I Am")).containsExactly(
+            DiscogsHit(11, isMaster = true, masterId = 11, title = "Redshape - Square"),
+            DiscogsHit(12, isMaster = false, masterId = null, title = "Redshape - Square (Remixes)"),
+            DiscogsHit(13, isMaster = false, masterId = 11, title = "Redshape - Square"),
+        ).inOrder()
+        val asked = signer.takeRequest().requestUrl!!
+        assertThat(asked.encodedPath).isEqualTo("/discogs/sign/search")
+        assertThat(asked.queryParameter("artist")).isEqualTo("Earth, Wind & Fire")
+        assertThat(asked.queryParameter("title")).isEqualTo("I Am")
+    }
+
+    @Test fun `a server that signs no searches finds nothing, which is no failure`() = runTest {
+        signerSays(MockResponse().setResponseCode(404).setBody("""{"error":"not_found"}"""))
+        assertThat(client.search("Redshape", "Square")).isEmpty()
+        // A release it won't sign is one: nothing was learned about it.
+        assertThat(client.release(1)).isNull()
+        assertThat(server.requestCount).isEqualTo(0)
+    }
+
+    @Test fun `a search Discogs is too busy for is a failure`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(429))
+        assertThat(client.search("Redshape", "Square")).isNull()
+    }
+
     @Test fun `Discogs is asked at the address that was signed, with its signature`() = runTest {
         // As the server does it: it adds the page's size.
         signerSays(MockResponse().setBody("""{"url":"${server.url("/")}masters/1/versions?format=CD&per_page=100","authorization":"OAuth oauth_signature=\"abc%3D\""}"""))

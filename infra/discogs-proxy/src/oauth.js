@@ -36,4 +36,4 @@ export async function signature(method, url, oauth, signingKey) {
 }
 
 /** 3.6: encodeURIComponent, and the five characters it leaves alone. */
-const encode = (text) => encodeURIComponent(text).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+export const encode = (text) => encodeURIComponent(text).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());

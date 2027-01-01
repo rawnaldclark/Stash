@@ -21,6 +21,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -51,6 +52,12 @@ data class DiscogsRelease(
 /** One version (release) of a Discogs master, from its versions list. */
 data class DiscogsVersion(val id: Long, val formats: List<String>, val accepted: Boolean, val inCollection: Int)
 
+/**
+ * One album a Discogs search found: a master, or a release on its own or of [masterId]. [title] is
+ * the artist's name and the album's in one, "Redshape - Square".
+ */
+data class DiscogsHit(val id: Long, val isMaster: Boolean, val masterId: Long?, val title: String)
+
 /** A decoded image as ARGB pixels, row by row. */
 class Pixels(val width: Int, val height: Int, val argb: IntArray)
 
@@ -70,12 +77,19 @@ class DiscogsRefused : Exception()
 
 /**
  * Discogs' database (api.discogs.com), each call signed by [DiscogsServer]. The image URLs on
- * i.discogs.com need no key. The lookup reaches Discogs only through MusicBrainz's links: a release
- * group's to its Discogs master, else a release's to its Discogs release.
+ * i.discogs.com need no key. The lookup reaches Discogs through MusicBrainz's links where there are
+ * any: a release group's to its Discogs master, else a release's to its Discogs release. Without
+ * one, by [search].
  *
- * [versions] and [release] throw [DiscogsRefused].
+ * [search], [versions] and [release] throw [DiscogsRefused].
  */
 interface DiscogsClient {
+    /**
+     * The albums by [artist] titled like [title], best first; empty when there are none, or while
+     * the server doesn't sign searches. Null on failure.
+     */
+    suspend fun search(artist: String, title: String): List<DiscogsHit>? = emptyList()
+
     /** The first 100 versions of a master in [format] ("Vinyl", "CD"); empty when it has none, null on failure. */
     suspend fun versions(masterId: Long, format: String): List<DiscogsVersion>?
 
@@ -106,6 +120,13 @@ class DiscogsClientImpl @Inject constructor(
     internal var discogs: String = DISCOGS
     internal var minIntervalMs: Long = MIN_INTERVAL_MS
 
+    override suspend fun search(artist: String, title: String): List<DiscogsHit>? =
+        api("search?artist=${encode(artist)}&title=${encode(title)}", unsigned = emptyList()) { body ->
+            if (body == null) emptyList() else parseDiscogsSearch(body)
+        }
+
+    private fun encode(text: String): String = URLEncoder.encode(text, "UTF-8")
+
     override suspend fun versions(masterId: Long, format: String): List<DiscogsVersion>? =
         api("masters/$masterId/versions?format=$format") { body ->
             if (body == null) emptyList() else parseDiscogsVersions(body)
@@ -119,9 +140,9 @@ class DiscogsClientImpl @Inject constructor(
      * failure: a 429 (over the per-IP limit) or a 503 fails this lookup softly, to be tried again
      * after the repository's backoff, rather than waiting out Discogs' minute here. A 401 or 403,
      * from either, is thrown as [DiscogsRefused]. The call cancels with its caller ([await]); a
-     * cancellation is rethrown.
+     * cancellation is rethrown. [unsigned] is the answer when the server knows no such lookup.
      */
-    private suspend fun <T> api(path: String, read: (JsonObject?) -> T?): T? = try {
+    private suspend fun <T> api(path: String, unsigned: T? = null, read: (JsonObject?) -> T?): T? = try {
         if (server.url.isBlank()) throw DiscogsRefused()
         throttle()
         signed(path)?.let { req ->
@@ -138,9 +159,14 @@ class DiscogsClientImpl @Inject constructor(
         throw e
     } catch (e: DiscogsRefused) {
         throw e
+    } catch (e: NoSuchLookup) {
+        unsigned
     } catch (e: Exception) {
         null
     }
+
+    /** The server doesn't sign this lookup (a 404). */
+    private class NoSuchLookup : Exception()
 
     /** The request for [path], as the server signed it; null when it couldn't, or for an address that isn't Discogs'. */
     private suspend fun signed(path: String): Request? {
@@ -148,6 +174,7 @@ class DiscogsClientImpl @Inject constructor(
         val answer = http.newCall(ask).await { code, body ->
             when {
                 code == 401 || code == 403 -> throw DiscogsRefused()
+                code == 404 -> throw NoSuchLookup()
                 code !in 200..299 -> null
                 else -> json.parseToJsonElement(body).jsonObject
             }
@@ -227,6 +254,19 @@ internal fun parseDiscogsRelease(body: JsonObject): DiscogsRelease? {
         masterId = (body["master_id"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 },
     )
 }
+
+/** A search's albums, in Discogs' order; what isn't a master or a release (an artist, a label) is left out. */
+internal fun parseDiscogsSearch(body: JsonObject): List<DiscogsHit> =
+    (body["results"] as? JsonArray).orEmpty().mapNotNull { el ->
+        val hit = el as? JsonObject ?: return@mapNotNull null
+        val type = hit.string("type")?.takeIf { it == "master" || it == "release" } ?: return@mapNotNull null
+        DiscogsHit(
+            id = (hit["id"] as? JsonPrimitive)?.longOrNull ?: return@mapNotNull null,
+            isMaster = type == "master",
+            masterId = (hit["master_id"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 },
+            title = hit.string("title") ?: return@mapNotNull null,
+        )
+    }
 
 /** A master's versions list. */
 internal fun parseDiscogsVersions(body: JsonObject): List<DiscogsVersion> =

@@ -74,8 +74,9 @@ interface AlbumBackCovers {
  * 3. Else its other releases, vinyl first ([rankReleasesForBack]), [PARALLEL_CHECKS] at a time, up
  *    to [MAX_RELEASES_CHECKED], read in rank order until it has both: the first back and the first
  *    inside pages ([insidePages]), which may come from different releases.
- * 4. When the archive has no back, or nothing inside: Discogs ([discogsArt]), reached through the
- *    release group's link to its Discogs master (30 of 30 sampled albums had one, 2026-10-24). Its
+ * 4. When the archive has no back, or nothing inside, or MusicBrainz doesn't know the album:
+ *    Discogs ([discogsArt]), reached through the release group's link to its Discogs master (30 of
+ *    30 popular albums had one, 2026-10-24), else by its own search ([searched]). Its
  *    most-collected vinyl (else CD) release gives what the archive lacked: the back by
  *    [discogsBackIndex] (right for 83% of releases measured), the inside by [discogsInside].
  *
@@ -257,19 +258,20 @@ class AlbumBackCoverRepository @Inject constructor(
     private class DiscogsLink(val master: Long?, val release: Long?)
 
     /**
-     * A lookup with the archive's part done: the release [group], the [back] and [inside] the archive
+     * A lookup of [album] with the archive's part done: the release [group] (null: MusicBrainz has none), the [back] and [inside] the archive
      * gave (null: none found), the Discogs releases MusicBrainz links the group's releases to
      * ([linkedReleases]; null: not listed yet), and the [link] once it is known. What Discogs adds is
      * all that is left to ask for.
      */
     private class Unfinished(
-        val group: String,
+        val album: BackCoverAlbum,
+        val group: String?,
         val back: Found?,
         val inside: List<String>?,
         val linkedReleases: List<Long>?,
         val link: DiscogsLink? = null,
     ) {
-        fun linkedTo(link: DiscogsLink) = Unfinished(group, back, inside, linkedReleases, link)
+        fun linkedTo(link: DiscogsLink) = Unfinished(album, group, back, inside, linkedReleases, link)
     }
 
     /** A call failed: nothing can be concluded about the album. */
@@ -290,11 +292,18 @@ class AlbumBackCoverRepository @Inject constructor(
      */
     private suspend fun lookUp(album: BackCoverAlbum, askDiscogs: Boolean, onBack: suspend (Found) -> Unit): Walk {
         // A walk a skip or a bad moment cut short goes on from its album the next time.
-        val group = groups[album.key] ?: releaseGroupOf(album)?.also { groups[album.key] = it } ?: return Walk(null, emptyList())
-        return coroutineScope { walkGroup(group, askDiscogs, onBack) }
+        val group = groups[album.key] ?: releaseGroupOf(album)?.also { groups[album.key] = it }
+        // Not on MusicBrainz: Discogs may have it all the same.
+            ?: return withDiscogs(Unfinished(album, group = null, back = null, inside = null, linkedReleases = null), askDiscogs)
+        return coroutineScope { walkGroup(album, group, askDiscogs, onBack) }
     }
 
-    private suspend fun CoroutineScope.walkGroup(group: String, askDiscogs: Boolean, onBack: suspend (Found) -> Unit): Walk {
+    private suspend fun CoroutineScope.walkGroup(
+        album: BackCoverAlbum,
+        group: String,
+        askDiscogs: Boolean,
+        onBack: suspend (Found) -> Unit,
+    ): Walk {
         // The group's releases are listed while the archive is asked for its main edition (the
         // archive is the slow one, seconds through archive.org).
         val browse = async { musicBrainz.browseReleases(group) }
@@ -305,7 +314,7 @@ class AlbumBackCoverRepository @Inject constructor(
         if (cover == null) android.util.Log.w(LOG_TAG, "archive release group $group failed: checking its releases")
         // No art at all on the archive: Discogs alone.
         if (cover != null && cover.images.isEmpty() && cover.releaseMbid == null) {
-            return withDiscogs(Unfinished(group, null, null, browse.await()?.let(::discogsReleaseIds)), askDiscogs)
+            return withDiscogs(Unfinished(album, group, null, null, browse.await()?.let(::discogsReleaseIds)), askDiscogs)
         }
 
         var back: Found? = null
@@ -375,7 +384,7 @@ class AlbumBackCoverRepository @Inject constructor(
         val archiveFailed = (!answered && (mainRead != null || candidates.isNotEmpty())) ||
             (back == null && failed.any { it !in noBack })
         val walk = try {
-            withDiscogs(Unfinished(group, back, inside, discogsReleaseIds(releases)), askDiscogs)
+            withDiscogs(Unfinished(album, group, back, inside, discogsReleaseIds(releases)), askDiscogs)
         } catch (e: DiscogsFailed) {
             // With listings missing too, the archive's part isn't done: the whole walk again.
             if (archiveFailed && back == null) throw lookupFailed("archive listings of $group, and Discogs")
@@ -424,16 +433,24 @@ class AlbumBackCoverRepository @Inject constructor(
     /**
      * Where MusicBrainz says the album is on Discogs: the master the release group links to, else
      * the first Discogs release one of the group's releases links to ([discogsReleaseIds]; the
-     * releases are listed here when the walk couldn't). Two MusicBrainz calls at most. Throws
-     * [LookupFailed].
+     * releases are listed here when the walk couldn't). Two MusicBrainz calls at most. Where it
+     * says nothing (23 of 34 albums that got this far, 2027-01-01), Discogs is searched. Throws
+     * [LookupFailed] and [DiscogsRefused].
      */
     private suspend fun discogsLink(start: Unfinished): DiscogsLink {
-        val group = start.group
+        val group = start.group ?: return searched(start.album)
         val rels = musicBrainz.releaseGroupUrlRels(group) ?: throw lookupFailed("MusicBrainz links of $group")
         discogsMasterId(rels)?.let { return DiscogsLink(master = it, release = null) }
         val linked = start.linkedReleases
             ?: discogsReleaseIds(musicBrainz.browseReleases(group) ?: throw lookupFailed("MusicBrainz releases of $group"))
-        return DiscogsLink(master = null, release = linked.firstOrNull())
+        return linked.firstOrNull()?.let { DiscogsLink(master = null, release = it) } ?: searched(start.album)
+    }
+
+    /** Where Discogs' own search finds [album] ([discogsHit]). */
+    private suspend fun searched(album: BackCoverAlbum): DiscogsLink {
+        val hit = discogsHit(answered(discogs.search(album.artist, plainAlbumTitle(album.title))), album.artist, album.title)
+        val master = hit?.let { if (it.isMaster) it.id else it.masterId }
+        return DiscogsLink(master = master, release = hit?.id?.takeIf { master == null })
     }
 
     /**
@@ -485,8 +502,8 @@ class AlbumBackCoverRepository @Inject constructor(
     /** The album's MusicBrainz release group: by the song's ISRC first, then by title. Throws [LookupFailed]. */
     private suspend fun releaseGroupOf(album: BackCoverAlbum): String? {
         if (album.isrc != null) {
-            val recordings = musicBrainz.searchRecordingsByIsrc(album.isrc) ?: throw lookupFailed("MusicBrainz ISRC search")
-            releaseGroupFromIsrcSearch(recordings, album.title)?.let { return it }
+            // No answer, and the title still finds most albums: the ISRC is only surer of the recording.
+            musicBrainz.searchRecordingsByIsrc(album.isrc)?.let { releaseGroupFromIsrcSearch(it, album.title) }?.let { return it }
         }
         // The plain title first, one search for most albums: a phrase search needs every word, so
         // "Abbey Road (Remastered)" finds nothing that "Abbey Road" doesn't. The full title only if

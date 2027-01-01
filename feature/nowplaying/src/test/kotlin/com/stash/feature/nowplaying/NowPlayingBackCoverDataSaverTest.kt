@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.stash.core.data.backcover.AlbumBackCovers
 import com.stash.core.data.backcover.AlbumCoverArt
 import com.stash.core.data.backcover.BackCoverAlbum
+import com.stash.core.data.backcover.SongAlbums
 import com.stash.core.data.prefs.DataSaver
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.data.social.LikeCoordinator
@@ -59,14 +60,33 @@ class NowPlayingBackCoverDataSaverTest {
     /** Counts look-ups; nothing is ever found (no image to fetch), and [observe] never completes, like Room. */
     private class CountingBackCovers : AlbumBackCovers {
         val resolves = AtomicInteger()
+        val albums = java.util.concurrent.CopyOnWriteArrayList<String>()
         override fun observe(album: BackCoverAlbum): Flow<AlbumCoverArt?> = MutableStateFlow(null)
         override suspend fun resolve(album: BackCoverAlbum): AlbumCoverArt? {
             resolves.incrementAndGet()
+            albums += album.title
             return null
         }
     }
 
-    private fun newViewModel(backCovers: AlbumBackCovers, dataSaver: DataSaver) = NowPlayingViewModel(
+    /** The catalog lists every song it is asked about on "Demon Days". */
+    private class Catalog : SongAlbums {
+        val asked = AtomicInteger()
+        override val found = MutableStateFlow<Map<String, BackCoverAlbum>>(emptyMap())
+        override fun of(track: Track): BackCoverAlbum? = BackCoverAlbum.of(track) ?: found.value[track.title]
+        override suspend fun lookUp(track: Track): BackCoverAlbum? {
+            asked.incrementAndGet()
+            val album = BackCoverAlbum.of(track, title = "Demon Days")!!
+            found.value = found.value + (track.title to album)
+            return album
+        }
+    }
+
+    private fun newViewModel(
+        backCovers: AlbumBackCovers,
+        dataSaver: DataSaver,
+        songAlbums: SongAlbums = SongAlbums.None,
+    ) = NowPlayingViewModel(
         playerRepository = mockk<PlayerRepository>(relaxed = true) {
             every { this@mockk.playerState } returns this@NowPlayingBackCoverDataSaverTest.playerState
             every { currentPosition } returns MutableStateFlow(0L)
@@ -85,6 +105,7 @@ class NowPlayingBackCoverDataSaverTest {
         ytMusicApiClient = mockk(relaxed = true),
         appForeground = object : AppForeground { override val foreground = flowOf(true) },
         backCovers = backCovers,
+        songAlbums = songAlbums,
         dataSaver = dataSaver,
     ).also { viewModels += it }
 
@@ -107,5 +128,39 @@ class NowPlayingBackCoverDataSaverTest {
         advanceTimeBy(pastDwell)
 
         assertTrue("looked up at least once", covers.resolves.get() >= 1)
+    }
+
+    /** A YouTube video names no album: nothing was ever looked up for one, in a library where most YouTube songs are. */
+    private fun playVideo() {
+        val video = track.copy(title = "Feel Good Inc. (Official Video)", artist = "Gorillaz", album = "", youtubeId = "vid")
+        every { musicRepository.observeTrackById(42L) } returns flowOf(video)
+        playerState.value = PlayerState(currentTrack = video)
+    }
+
+    @Test fun `a song without an album has it found, then its back cover looked up`() = runTest(dispatcher) {
+        playVideo()
+        val covers = CountingBackCovers()
+        val catalog = Catalog()
+        newViewModel(covers, DataSaver(switchOn = { true }, metered = { false }), catalog)
+
+        advanceTimeBy(1_000L)
+        assertEquals("a skip through the queue asks nothing", 0, catalog.asked.get())
+        advanceTimeBy(2 * pastDwell)
+
+        assertEquals(1, catalog.asked.get())
+        assertEquals("Demon Days", covers.albums.first())
+    }
+
+    @Test fun `a song that names its album isn't asked about, nor is any on mobile data under Data saver`() = runTest(dispatcher) {
+        val named = Catalog()
+        newViewModel(CountingBackCovers(), DataSaver(switchOn = { true }, metered = { false }), named)
+        advanceTimeBy(2 * pastDwell)
+        assertEquals(0, named.asked.get())
+
+        playVideo()
+        val saving = Catalog()
+        newViewModel(CountingBackCovers(), DataSaver(switchOn = { true }, metered = { true }), saving)
+        advanceTimeBy(2 * pastDwell)
+        assertEquals(0, saving.asked.get())
     }
 }

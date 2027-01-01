@@ -112,24 +112,26 @@ class MusicBrainzLookupCallsTest {
     }
 
     @Test fun `with the search servers down, the ISRC's own page answers`() = runTest {
-        repeat(3) { server.enqueue(MockResponse().setResponseCode(503)) }
+        repeat(20) { server.enqueue(MockResponse().setResponseCode(503)) }
+        // The page names the recording, the recording its releases: asked for both at once, the page answers 400.
+        server.enqueue(MockResponse().setBody("""{"isrc":"USGF19942501","recordings":[{"id":"r","title":"Smells Like Teen Spirit"}]}"""))
         server.enqueue(
             MockResponse().setBody(
-                """{"isrc":"USGF19942501","recordings":[{"id":"r","title":"Smells Like Teen Spirit","releases":[
-                {"id":"x","title":"Nevermind","release-group":{"id":"rg","title":"Nevermind","primary-type":"Album","secondary-types":[]}}]}]}""",
+                """{"id":"r","title":"Smells Like Teen Spirit","releases":[
+                {"id":"x","title":"Nevermind","release-group":{"id":"rg","title":"Nevermind","primary-type":"Album","secondary-types":[]}}]}""",
             ),
         )
 
         val found = client.searchRecordingsByIsrc("USGF19942501")!!
 
         assertThat(com.stash.core.data.backcover.releaseGroupFromIsrcSearch(found, "Nevermind")).isEqualTo("rg")
-        repeat(3) { assertThat(server.takeRequest().path).startsWith("/recording?query=") }
-        assertThat(server.takeRequest().path)
-            .isEqualTo("/isrc/USGF19942501?inc=releases+release-groups&type=album&status=official&fmt=json")
+        repeat(20) { assertThat(server.takeRequest().path).startsWith("/recording?query=") }
+        assertThat(server.takeRequest().path).isEqualTo("/isrc/USGF19942501?fmt=json")
+        assertThat(server.takeRequest().path).isEqualTo("/recording/r?inc=releases+release-groups&type=album&status=official&fmt=json")
     }
 
     @Test fun `an ISRC whose page isn't there is an answer, no recordings`() = runTest {
-        repeat(3) { server.enqueue(MockResponse().setResponseCode(503)) }
+        repeat(20) { server.enqueue(MockResponse().setResponseCode(503)) }
         server.enqueue(MockResponse().setResponseCode(404))
         assertThat(client.searchRecordingsByIsrc("XX0000000000").toString()).isEqualTo("""{"recordings":[]}""")
     }

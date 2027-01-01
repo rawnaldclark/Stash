@@ -41,6 +41,26 @@ class DiscogsMatchingTest {
 
     private fun DiscogsRelease.back(halvesJoin: Boolean = false) = discogsBackIndex(this, halvesJoin)
 
+    @Test fun `a search's album is the one titled like it, by the act`() {
+        fun master(id: Long, title: String) = DiscogsHit(id, isMaster = true, masterId = id, title = title)
+        fun release(id: Long, title: String) = DiscogsHit(id, isMaster = false, masterId = null, title = title)
+
+        val square = listOf(release(1, "Redshape - Square (Remixes)"), release(2, "Redshape - Square"), master(3, "Redshape - Square"), master(4, "Other - Square"))
+        assertThat(discogsHit(square, "Redshape", "Square")!!.id).isEqualTo(3)
+        assertThat(discogsHit(square, "Redshape", "Square (Deluxe Edition)")!!.id).isEqualTo(3)
+        assertThat(discogsHit(square, "Redshape", "Circle")).isNull()
+        assertThat(discogsHit(square, "Someone", "Square")).isNull()
+        // Discogs numbers acts of one name and stars a name spelled another way.
+        assertThat(discogsHit(listOf(master(5, "Lemmo (3) - Demo")), "Lemmo", "Demo")!!.id).isEqualTo(5)
+        assertThat(discogsHit(listOf(release(6, "K/DA* - More")), "K/DA", "MORE")!!.id).isEqualTo(6)
+        // The whole name before a part of one, whichever is a master.
+        assertThat(discogsHit(listOf(master(7, "Nirvana Tribute - Nevermind"), release(8, "Nirvana - Nevermind")), "Nirvana", "Nevermind")!!.id).isEqualTo(8)
+        // A dash of its own, in either.
+        assertThat(discogsHit(listOf(master(9, "A - B - C - D")), "A - B", "C - D")!!.id).isEqualTo(9)
+        // Another performance is another album.
+        assertThat(discogsHit(listOf(master(10, "Radiohead - Hail To The Thief")), "Radiohead", "Hail To The Thief (Live)")).isNull()
+    }
+
     @Test fun `the Discogs master comes from the release group's links`() {
         assertThat(discogsMasterId(json("mb_rg_urlrels_rumours.json"))).isEqualTo(38722)
         assertThat(discogsMasterId(Json.parseToJsonElement("""{"relations":[]}""").jsonObject)).isNull()
