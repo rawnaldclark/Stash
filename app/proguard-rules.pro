@@ -52,3 +52,14 @@
 # doesn't call getInfo() today, so R8 would drop them; keeping them (four small classes) means a future caller
 # doesn't get empty objects in release only. The rest of the library runs yt-dlp and ffmpeg as processes.
 -keep class com.yausername.youtubedl_android.mapper.** { *; }
+
+# Every page's route (app/navigation/TopLevelDestination.kt). NavHost looks each one's serializer up by its class when the
+# app starts, so one that is missing closes the app before it shows anything. kotlinx.serialization's own rule keeps the
+# serializer of an object only while some code still uses the object itself: 0.9.130 had a page (SessionsRoute) that
+# nothing opens any more, R8 dropped its INSTANCE and serializer(), and the app crashed at every start.
+# tools/check-routes-kept.py looks for them in the built APK.
+-keep @kotlinx.serialization.Serializable class com.stash.app.navigation.** {
+    public static ** INSTANCE;
+    static ** Companion;
+    kotlinx.serialization.KSerializer serializer(...);
+}

@@ -143,6 +143,10 @@ jobs:
           echo "apk_name=$(basename $APK)" >> "$GITHUB_OUTPUT"
           echo "Built: $APK ($(du -h $APK | cut -f1))"
 
+      # Before anything is published: a route R8 dropped closes the app at every start (0.9.130).
+      - name: Check that every page's route survived R8
+        run: python3 tools/check-routes-kept.py "${{ steps.find_apk.outputs.apk_path }}"
+
       - name: Rename APK for release
         id: rename_apk
         run: |
@@ -208,7 +212,9 @@ jobs:
           # Auto-append a "What's Changed" commit list under our custom body
           # so the raw commit history is still there if someone wants it.
           generate_release_notes: true
-          draft: false
+          # A draft, so this very file is opened on a phone before anyone gets it (0.9.130 wasn't, and closed at every
+          # start). Publish it by hand then: the release page's Edit > Publish release.
+          draft: true
           prerelease: ${{ contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') || contains(github.ref_name, '-alpha') }}
           files: |
             ${{ steps.rename_apk.outputs.release_apk }}

@@ -457,6 +457,11 @@ jobs:
           fi
           echo "Built: $APK ($(du -h "$APK" | cut -f1))" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # NavHost looks every page's serializer up when the app starts, and R8 can't see that: 0.9.130 lost one and closed
+      # at every start. Building the release APK doesn't show it, so this looks inside.
+      - name: Check that every page's route survived R8
+        run: python3 tools/check-routes-kept.py "$(find app/build/outputs/apk/release -name '*.apk' | head -n1)"
+
       # What the Mornye library adds: its size per ABI as built and as it sits in the APK (compressed). The plan's budget
       # is 6 MiB for the ABIs the release keeps (arm64-v8a and armeabi-v7a).
       - name: Report the size of the Mornye library
