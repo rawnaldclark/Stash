@@ -18,7 +18,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,10 +51,8 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -69,16 +66,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -104,6 +94,10 @@ import com.stash.core.data.weblink.account.AccountRules
 import com.stash.core.data.weblink.account.AccountState
 import com.stash.core.data.weblink.mirror.FirstMergeChoice
 import com.stash.core.data.weblink.mirror.LikesQuestion
+import com.stash.core.ui.components.EDGE_FADE
+import com.stash.core.ui.components.fadingEdges
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.feature.settings.R
 import java.text.NumberFormat
 
@@ -313,38 +307,6 @@ private fun ColumnScope.Middle(centered: Boolean = false, top: Int = 28, content
 
 /** The height of the [Middle] a field sits in: it shrinks as the keyboard rises, which is when [FieldGroup] acts. */
 private val LocalMiddleHeight = compositionLocalOf { 0 }
-
-/** How far a scrolling middle's content fades at an edge, and the room [FieldGroup] keeps under a hint for it. */
-private val EDGE_FADE = 24.dp
-
-/**
- * Fades a scrolling middle's content out over [EDGE_FADE] at each edge that has more to scroll to. The fade grows over the
- * first [EDGE_FADE] of scrolling, so a screen at rest shows everything at full strength. One offscreen layer, masked DstIn:
- * the covers' glow behind it is never touched.
- */
-private fun Modifier.fadingEdges(scroll: ScrollState): Modifier = this
-    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        val fade = EDGE_FADE.toPx()
-        val above = (scroll.value / fade).coerceIn(0f, 1f)
-        val below = ((scroll.maxValue - scroll.value) / fade).coerceIn(0f, 1f)
-        if (above > 0f) {
-            drawRect(
-                Brush.verticalGradient(0f to Color.Black.copy(alpha = 1f - above), 1f to Color.Black, startY = 0f, endY = fade),
-                size = Size(size.width, fade),
-                blendMode = BlendMode.DstIn,
-            )
-        }
-        if (below > 0f) {
-            drawRect(
-                Brush.verticalGradient(0f to Color.Black, 1f to Color.Black.copy(alpha = 1f - below), startY = size.height - fade, endY = size.height),
-                topLeft = Offset(0f, size.height - fade),
-                size = Size(size.width, fade),
-                blendMode = BlendMode.DstIn,
-            )
-        }
-    }
 
 /**
  * A field and what it says under itself (its rule, "Looks good", a password's length marks), kept in view together while

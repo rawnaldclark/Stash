@@ -3,7 +3,6 @@ package com.stash.feature.library.madeforyou
 import android.content.Context
 import android.content.ContextWrapper
 import android.net.Uri
-import androidx.lifecycle.SavedStateHandle
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.test.core.app.ApplicationProvider
@@ -47,6 +46,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
@@ -56,7 +56,7 @@ import org.robolectric.annotation.Config
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [33])
+@Config(sdk = [33])
 class MadeForYouAfterRestoreTest {
 
     @get:Rule val tmp = TemporaryFolder()
@@ -117,7 +117,7 @@ class MadeForYouAfterRestoreTest {
     }
 
     /** The page of playlist 1 as Home opens it in [app], for someone who is no supporter and with no network. */
-    private fun page(app: Context, library: StashDatabase): MadeForYouViewModel {
+    private fun page(app: Context, library: StashDatabase): BotSession {
         val music = MusicRepositoryImpl(
             context = app,
             trackDao = library.trackDao(),
@@ -139,7 +139,8 @@ class MadeForYouAfterRestoreTest {
             downloadJobs = DownloadJobRegistry(),
         )
         val client = mockk<MadeForYouClient> { coEvery { allowance() } returns Answer.Unreachable }
-        return MadeForYouViewModel(
+        return BotSession(
+            context = RuntimeEnvironment.getApplication(),
             made = MadeForYou(client, library.trackDao(), library.playlistDao(), mockk(relaxed = true), music),
             summary = ListeningSummary(library.listeningSummaryDao()),
             supporter = mockk<SupporterRepository> { coEvery { opusPass(any(), any()) } returns OpusPass.None },
@@ -148,16 +149,15 @@ class MadeForYouAfterRestoreTest {
             savedPlaylists = SavedPlaylists(app, library.playlistDao()),
             player = mockk(relaxed = true),
             bot = StashBotPreference.Fixed(on = true),
-            savedState = SavedStateHandle(mapOf("playlistId" to 1L)),
-            context = app,
+            scope = pageScope(), opening = 1L,
         )
     }
 
-    private suspend fun MadeForYouViewModel.shown(): Version =
+    private suspend fun BotSession.shown(): Version =
         withTimeout(60_000L) { state.first { it.stage == Stage.Result && it.version != null }.version!! }
 
     /** Takes [title] out on the page, and waits until that is saved. */
-    private suspend fun MadeForYouViewModel.dropAndSave(title: String) {
+    private suspend fun BotSession.dropAndSave(title: String) {
         drop(shown().picks.single { it.title == title })
         withTimeout(60_000L) { state.first { it.saved && !it.saving } }
     }

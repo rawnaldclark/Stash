@@ -48,8 +48,8 @@ enum class TopLevelDestination(val selectedIcon: ImageVector, val unselectedIcon
 /** One add-on's page (§2.9); [key]: its row in the play order, `tidal` or `addon:<id>`. Never a link. */
 @Serializable data class SettingsAddonRoute(val key: String)
 
-/** Settings › Add-ons › Mornye extensions; with a key, opened at that extension's settings. */
-@Serializable data class SettingsMornyeRoute(val key: String? = null)
+/** Settings › Add-ons › Mornye extensions; with a key, opened at that extension's settings, and with [verify] on its verification page. */
+@Serializable data class SettingsMornyeRoute(val key: String? = null, val verify: Boolean = false)
 /**
  * Add from a link (§2.2). [link]: a link shared to Stash or an official add-on's, read as the screen opens.
  * [replace]: the handle of the add-on whose link is being replaced, from its page.
@@ -65,9 +65,11 @@ enum class TopLevelDestination(val selectedIcon: ImageVector, val unselectedIcon
 @Serializable data object SettingsAppearanceRoute
 @Serializable data object SettingsHomeLayoutRoute
 @Serializable data object SettingsAboutRoute
+/** Settings › Audio & Quality › Output › Bluetooth codec. */
+@Serializable data object SettingsBluetoothCodecRoute
 @Serializable data class MixBuilderRoute(val recipeId: Long? = null)
-/** Playlists from Opus. With [playlistId], a saved one is opened to be changed; 0 starts a new one. */
-@Serializable data class MadeForYouRoute(val playlistId: Long = 0)
+/** Stash Bot. With [playlistId], a saved one is opened to be changed; 0 starts a new one, [ask] already typed in (never sent by itself). */
+@Serializable data class MadeForYouRoute(val playlistId: Long = 0, val ask: String = "")
 @Serializable data class SharedMixRoute(val shareId: String)
 @Serializable data class SharedTrackRoute(val link: String)
 /** A pasted or shared Spotify / YouTube link ([com.stash.core.data.link.MusicLinks]): its preview and Add to library. */
@@ -131,6 +133,9 @@ enum class TopLevelDestination(val selectedIcon: ImageVector, val unselectedIcon
  * one picked last (RecordViewModel reads it by this name).
  */
 @Serializable data class YourRecordRoute(val tab: String? = null)
+
+/** Live radio: internet stations, from Home's card, the mini player and the media notification while one plays. */
+@Serializable data object LiveRadioRoute
 
 /** One of Your record's history mixes ("era:1693526400000", "year:2018", "week"): a normal screen, the mini player stays. */
 @Serializable data class RecordMixRoute(val id: String)

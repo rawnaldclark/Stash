@@ -79,7 +79,14 @@ enum class HomeSection(val key: String) {
      * (Moods & moments, key "moods", was a Home section in unreleased builds; it moved to the Search tab before it
      * shipped. A saved order or hidden set still naming it drops it through [fromKey], and the next write leaves it out.)
      */
-    BECAUSE_YOU_LIKE("because_you_like");
+    BECAUSE_YOU_LIKE("because_you_like"),
+
+    /**
+     * "Live radio": one card that opens the Live radio page, real internet stations (#1075, owner 2026-12-19: "One Live
+     * radio card on Home. A single big card, not a scrolling shelf"). Needs the internet, so Home hides it in Offline mode.
+     * With the other radios: above Radios, the synced mixes, wherever the user has them ([ADDED_SECTION_ANCHORS]).
+     */
+    LIVE_RADIO("live_radio");
 
     companion object {
         fun fromKey(key: String): HomeSection? = entries.firstOrNull { it.key == key }
@@ -133,6 +140,8 @@ internal val ADDED_SECTION_ANCHORS: List<Pair<HomeSection, List<HomeSection>>> =
         HomeSection.NEW_FROM_ARTISTS,
         HomeSection.NEW_RELEASES, HomeSection.QOBUZ_PLAYLISTS, HomeSection.TOP_ALBUMS,
     ),
+    // Above the synced radio mixes, else above the mood ones that follow them
+    HomeSection.LIVE_RADIO to listOf(HomeSection.RADIOS, HomeSection.MOOD_DECADES),
 )
 
 /** [order] with each of [ADDED_SECTION_ANCHORS]' sections that the saved order was [missing] moved to its place. */

@@ -138,6 +138,8 @@ data class TrackSummary(
     val trackNumber: Int? = null,
     /** Its disc, from 1, where the source lists it, null otherwise. */
     val discNumber: Int? = null,
+    /** The browse id of [album]'s page where the row links it (the search's "Songs"), null otherwise. */
+    val albumId: String? = null,
 )
 
 /**

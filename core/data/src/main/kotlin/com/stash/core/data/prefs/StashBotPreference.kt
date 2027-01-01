@@ -28,6 +28,9 @@ import javax.inject.Singleton
 interface StashBotPreference {
     val enabled: Flow<Boolean>
 
+    /** Turned off by the listener, unlike never turned on: Home doesn't offer it to them again. */
+    val turnedOff: Flow<Boolean>
+
     suspend fun setEnabled(value: Boolean)
 
     suspend fun current(): Boolean = enabled.first()
@@ -35,9 +38,12 @@ interface StashBotPreference {
     /** In memory, for tests: off unless told otherwise, as the real one. */
     class Fixed(on: Boolean = false) : StashBotPreference {
         private val state = MutableStateFlow(on)
+        private val off = MutableStateFlow(false)
         override val enabled: Flow<Boolean> = state
+        override val turnedOff: Flow<Boolean> = off
         override suspend fun setEnabled(value: Boolean) {
             state.value = value
+            off.value = !value
         }
     }
 }
@@ -55,6 +61,8 @@ class StashBotPreferencesManager internal constructor(private val store: DataSto
     private val enabledKey = booleanPreferencesKey("stash_bot_enabled")
 
     override val enabled: Flow<Boolean> = store.data.map { it[enabledKey] ?: false }
+
+    override val turnedOff: Flow<Boolean> = store.data.map { it[enabledKey] == false }
 
     override suspend fun setEnabled(value: Boolean) {
         store.edit { it[enabledKey] = value }

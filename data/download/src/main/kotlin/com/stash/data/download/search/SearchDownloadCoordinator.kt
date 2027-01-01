@@ -205,7 +205,7 @@ class SearchDownloadCoordinator @Inject constructor(
         // another song; another upload of the same song is not (see libraryCopyOf).
         libraryCopyOf(track)?.let { copy ->
             Log.d(TAG, "already in the library as track ${copy.id}: ${track.videoId}")
-            emit(SearchDownloadStatus.AlreadyInLibrary)
+            emit(SearchDownloadStatus.AlreadyInLibrary(copy.id))
             return@flow
         }
 

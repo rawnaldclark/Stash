@@ -1,5 +1,8 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.stash.app.navigation
 
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -28,6 +31,16 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -38,6 +51,8 @@ import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import com.stash.core.ui.components.LocalChromeBlurEnabled
 import com.stash.core.ui.components.LocalChromeBlurHolds
+import com.stash.core.ui.components.tvOkKeys
+import com.stash.core.ui.components.tvOverPage
 import com.stash.feature.community.CommunityPostingHost
 import com.stash.feature.settings.cloud.CloudSaveHost
 import com.stash.feature.community.rememberCommunityPosting
@@ -60,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -74,9 +90,14 @@ import androidx.navigation.compose.rememberNavController
 import com.stash.app.RequestNotificationPermissionOnce
 import com.stash.data.download.lossless.quota.LosslessQuotaNotice
 import com.stash.data.download.lossless.quota.LosslessQuotaText
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import com.stash.feature.nowplaying.MiniPlayer
+import com.stash.feature.nowplaying.NowPlayingViewModel
 import com.stash.feature.nowplaying.PlayerQueueSheet
 import com.stash.app.ambient.AlbumColorsViewModel
 import com.stash.core.ui.ambient.LocalAlbumChrome
@@ -86,6 +107,7 @@ import com.stash.core.ui.components.LocalAppSnackbar
 import com.stash.core.ui.components.rememberAppSnackbar
 import com.stash.core.ui.components.LocalChromeHazeState
 import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.isTv
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -116,9 +138,15 @@ fun StashScaffold(
     onTidyNoticeShown: suspend () -> Unit = {},
     clipNotices: Flow<Int?> = emptyFlow(),
     onClipNoticeShown: suspend () -> Unit = {},
+    runOutNotices: Flow<com.stash.core.addons.MornyeRunOut.RanOut?> = emptyFlow(),
+    onRunOutNoticeShown: (key: String) -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val isTv = context.isTv()
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
+    // The app's one player state, the mini player's.
+    val nowPlaying: com.stash.feature.nowplaying.NowPlayingViewModel = hiltViewModel()
     val currentRoute = navBackStackEntry?.destination?.route
     // The Recap story and Your record are full screen: no mini player, no tab bar, drawn under the status bar.
     // So is the account flow (sign up, sign in): the listener's covers, edge to edge.
@@ -146,8 +174,8 @@ fun StashScaffold(
     // never while a screen with a WebView holds it off (HoldChromeBlurOff: the blur's second draw of the
     // page crashed WebView on Vulkan).
     val chromeBlurHolds = remember { mutableIntStateOf(0) }
-    val chromeBlurEnabled: () -> Boolean = remember(playerSheet) {
-        { chromeBlurHolds.intValue == 0 && PlayerSheetMath.blurEnabled(playerSheet.progress) }
+    val chromeBlurEnabled: () -> Boolean = remember(playerSheet, isTv) {
+        { !isTv && chromeBlurHolds.intValue == 0 && PlayerSheetMath.blurEnabled(playerSheet.progress) }
     }
 
     // Anywhere the app navigates while the player is open (an artist from Now Playing, a link,
@@ -209,7 +237,6 @@ fun StashScaffold(
     // while the app is visible: one raised in the background waits in its buffer.
     val snackbarHostState = remember { SnackbarHostState() }
     val lifecycleOwner = LocalLifecycleOwner.current
-    val context = LocalContext.current
 
     // Canonical bottom-nav tab switch (save/restore semantics + reselect-pop).
     // Local fun rather than inline in StashNavigationBar's onNavigate so screens
@@ -217,18 +244,16 @@ fun StashScaffold(
     // through the exact same logic via StashNavHost's onNavigateToTab.
     fun navigateToTab(dest: TopLevelDestination) {
         val destRoute = dest.route::class.qualifiedName
-        // The "current tab" is the top-most top-level route in
-        // the live back stack (the start tab, Home unless Open Stash
-        // on says otherwise, is always at the bottom; the active tab
-        // sits above it, with detail screens above that).
+        // In the live back stack the start tab (Home unless Open Stash
+        // on says otherwise) is always at the bottom; the active tab
+        // sits above it, with detail screens above that.
         val topLevelRoutes =
             TopLevelDestination.entries.map { it.route::class.qualifiedName }.toSet()
-        val currentTabRoute = navController.currentBackStack.value
-            .lastOrNull { it.destination.route in topLevelRoutes }
-            ?.destination?.route
+        val stack = navController.currentBackStack.value.map { it.destination.route }
 
-        if (currentTabRoute == destRoute && currentRoute != destRoute) {
-            // Reselecting the tab we're already deep inside. The
+        if (goesDownTo(destRoute, stack, topLevelRoutes, navController.graph.findStartDestination().route)) {
+            // Reselecting the tab we're already deep inside (or under
+            // another's page: Sync's Connect opens Accounts). The
             // save/restore path below would popUpTo(start) SAVE
             // this exact stack keyed by the tab, then restoreState
             // bring it right back — a byte-identical no-op that
@@ -261,7 +286,9 @@ fun StashScaffold(
         when (pendingDeepLink) {
             // The media notification (A2): open the player over whatever screen is showing.
             PlayerSheetDeepLink.TARGET -> {
-                PlayerSheetDeepLink.handle(pendingDeepLink, playerSheet)
+                // A live station has no player to open: its page.
+                if (nowPlaying.stationOn) navController.navigate(LiveRadioRoute) { launchSingleTop = true }
+                else PlayerSheetDeepLink.handle(pendingDeepLink, playerSheet)
                 onDeepLinkConsumed()
             }
             com.stash.app.MainActivity.DEEP_LINK_OPEN_UPDATE -> {
@@ -295,6 +322,10 @@ fun StashScaffold(
                     // An add-on's link shared to Stash: Add from a link, at its preview. Nothing is added by this.
                     val link = pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_ADDON_LINK_PREFIX)
                     navController.navigate(SettingsAddonAddRoute(link = link)) { launchSingleTop = true }
+                } else if (pendingDeepLink.startsWith(com.stash.app.MainActivity.DEEP_LINK_STASH_BOT_PREFIX)) {
+                    val id = pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_STASH_BOT_PREFIX).toLongOrNull() ?: 0
+                    // In place of Stash Bot's page if that is what is open: Back then leads where it led.
+                    navController.navigate(MadeForYouRoute(playlistId = id)) { popUpTo<MadeForYouRoute> { inclusive = true } }
                 } else if (pendingDeepLink.startsWith(com.stash.app.MainActivity.DEEP_LINK_WEB_LINK_PREFIX)) {
                     val link = pendingDeepLink.removePrefix(com.stash.app.MainActivity.DEEP_LINK_WEB_LINK_PREFIX)
                     navController.navigate(WebLinkRoute(link))
@@ -365,6 +396,23 @@ fun StashScaffold(
         }
     }
 
+    // A Mornye extension's verification ran out (Tidal's and Amazon Music's do): once each time, as above. "Verify" opens its page.
+    LaunchedEffect(lifecycleOwner, runOutNotices) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            runOutNotices.collect { n ->
+                if (n == null) return@collect
+                val result = snackbarHostState.showSnackbar(
+                    message = context.getString(com.stash.app.R.string.extension_ran_out, n.name),
+                    actionLabel = context.getString(com.stash.app.R.string.extension_ran_out_verify),
+                    withDismissAction = true,
+                    duration = SnackbarDuration.Long,
+                )
+                onRunOutNoticeShown(n.key)
+                if (result == SnackbarResult.ActionPerformed) navController.navigate(SettingsMornyeRoute(n.key, verify = true))
+            }
+        }
+    }
+
     // Community (and any screen without its own host) shows its lines on this snackbar, above the bottom chrome.
     val appSnackbar = rememberAppSnackbar(snackbarHostState)
     CompositionLocalProvider(LocalAppSnackbar provides appSnackbar) {
@@ -401,10 +449,73 @@ fun StashScaffold(
     ) {
     // The bottom chrome's height (Scaffold's bottom padding), for the snackbar's place.
     var bottomChromeHeight by remember { mutableStateOf(0.dp) }
-    Box(Modifier.fillMaxSize()) {
+    var anyFocus by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().tvOkKeys().then(if (isTv) Modifier.onFocusChanged { anyFocus = it.hasFocus } else Modifier)) {
+    val pageFocus = remember { FocusRequester() }
+    val tvContentFocus = remember { FocusRequester() }
+    var pageHasFocus by remember { mutableStateOf(false) }
+    // A detail route can replace the content while the mini player or rail still owns focus.
+    // Enter the new page once it's alone, without resetting focus on ordinary recomposition: until the change of page
+    // ends, the page being left is still there, and a highlight put on it went away with it (and landed on Home's tab).
+    // A page come back to puts the highlight where it was by itself (tvReturnsHere), which this leaves be.
+    var lastTvEntry by remember { mutableStateOf<String?>(null) }
+    val tvEntry = navBackStackEntry?.id
+    LaunchedEffect(isTv, tvEntry, playerClosed) {
+        if (!isTv || !playerClosed || tvEntry == null || lastTvEntry == tvEntry) return@LaunchedEffect
+        // Resumed is how the NavHost says the change of page has ended.
+        navBackStackEntry?.lifecycle?.currentStateFlow?.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+        repeat(2) { androidx.compose.runtime.withFrameNanos { } }
+        // A page can take a moment to have anything to stand on (an album still loading).
+        repeat(TV_ENTER_TRIES) {
+            if (pageHasFocus || runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) {
+                lastTvEntry = tvEntry
+                return@LaunchedEffect
+            }
+            delay(TV_ENTER_EVERY_MS)
+        }
+        lastTvEntry = tvEntry
+    }
+    // What had the highlight is gone (its row removed, an overlay closed): back into the page, or the next arrow would
+    // start from the top of the side list. A sign-in page's own web view holds it as a view, and keeps it.
+    val pageView = LocalView.current
+    val entered = tvEntry != null && lastTvEntry == tvEntry
+    LaunchedEffect(isTv, anyFocus, playerClosed, entered) {
+        if (!isTv || anyFocus || !playerClosed || !entered) return@LaunchedEffect
+        delay(TV_LOST_MS)
+        if (pageView.findFocus().let { it == null || it === pageView }) {
+            runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }
+        }
+    }
+    val pageBoundary = if (isTv) {
+        var returning by remember { mutableStateOf(false) }
+        LaunchedEffect(playerClosed) {
+            if (!playerClosed) {
+                returning = true
+            } else if (returning) {
+                returning = false
+                androidx.compose.runtime.withFrameNanos { }
+                if (playerSheet.targetAnchor == PlayerSheetAnchor.MINI) {
+                    if (!pageFocus.restoreFocusedChild()) pageFocus.requestFocus()
+                }
+            }
+        }
+        Modifier.focusRequester(pageFocus)
+            .focusProperties {
+                onExit = { if (!playerClosed) pageFocus.saveFocusedChild() }
+                onEnter = { if (!playerClosed) cancelFocusChange() }
+            }
+            .onPreviewKeyEvent { event ->
+                // Block keys still aimed at the page during the opening animation.
+                !playerClosed && when (event.key) {
+                    Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight,
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> true
+                    else -> false
+                }
+            }.focusGroup()
+    } else Modifier
     Scaffold(
         // Under an open player the app is covered: hidden from TalkBack too.
-        modifier = if (playerCovering) Modifier.clearAndSetSemantics { } else Modifier,
+        modifier = if (playerCovering) pageBoundary.clearAndSetSemantics { } else pageBoundary,
         containerColor = MaterialTheme.colorScheme.background,
         // Use Scaffold's default safe-drawing insets so screens automatically
         // avoid the status bar (top) and gesture / 3-button nav (bottom).
@@ -429,7 +540,7 @@ fun StashScaffold(
                 // removing it, so the page's inset never changes as the player opens and closes.
                 val cardInsets = Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
                 // Under the player's full card none of it is drawn.
-                Column(Modifier.graphicsLayer { alpha = if (playerSheet.progress >= 1f) 0f else 1f }) {
+                Column(Modifier.padding(start = if (isTv && !immersive) TvRailWidth else 0.dp).tvOverPage(tvContentFocus, FocusDirection.Up, pageFirst = false).graphicsLayer { alpha = if (playerSheet.progress >= 1f) 0f else 1f }) {
                     Box(cardInsets) {
                         com.stash.core.ui.components.QobuzDiscoveryBanner(status = qobuzStatus)
                     }
@@ -466,6 +577,7 @@ fun StashScaffold(
                             onOpenQueue = { showQueue = true },
                             onExpand = playerSheet::expand,
                             sheet = playerSheet,
+                            onOpenRadio = { navController.navigate(LiveRadioRoute) { launchSingleTop = true } },
                         )
                     }
 
@@ -476,7 +588,7 @@ fun StashScaffold(
                     if (miniOverRecord) {
                         // No tab bar on the record: the mini player sits on the system bar's inset
                         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
-                    } else {
+                    } else if (!isTv) {
                         StashNavigationBar(
                             currentRoute = currentRoute,
                             onNavigate = ::navigateToTab,
@@ -503,7 +615,7 @@ fun StashScaffold(
         val bottomChrome = innerPadding.calculateBottomPadding()
         SideEffect { bottomChromeHeight = bottomChrome }
         val contentPadding = PaddingValues(
-            start = innerPadding.calculateStartPadding(layoutDirection),
+            start = innerPadding.calculateStartPadding(layoutDirection) + if (isTv && !immersive && !selectionActive) TvRailWidth else 0.dp,
             top = if (bleedTop) 0.dp else innerPadding.calculateTopPadding(),
             end = innerPadding.calculateEndPadding(layoutDirection),
             bottom = if (selectionActive) bottomChrome else 0.dp,
@@ -521,6 +633,13 @@ fun StashScaffold(
             Modifier
                 .fillMaxSize()
                 .padding(contentPadding)
+                .then(
+                    if (isTv) {
+                        Modifier.focusRequester(tvContentFocus).onFocusChanged { pageHasFocus = it.hasFocus }.focusGroup()
+                    } else {
+                        Modifier
+                    },
+                )
                 // The bottom chrome owns the system bar inset, so screens' own Scaffolds don't
                 // pad it again.
                 // (Not on the full-screen Recap story: it pads the system bars itself.)
@@ -552,6 +671,32 @@ fun StashScaffold(
         )
         }
         }
+    }
+
+    if (isTv && !immersive && !selectionActive && playerClosed) {
+        // The mini player's own view model (the activity's), read for whether a song is loaded.
+        val player: NowPlayingViewModel = hiltViewModel()
+        val hasSong by remember(player) { player.uiState.map { it.hasTrack }.distinctUntilChanged() }
+            .collectAsStateWithLifecycle(initialValue = false)
+        // The tab this page belongs to: an album opened from Search stands on Search.
+        var tab by rememberSaveable { mutableStateOf<TopLevelDestination?>(null) }
+        LaunchedEffect(currentRoute) {
+            TopLevelDestination.entries.firstOrNull { it.route::class.qualifiedName == currentRoute }?.let { tab = it }
+        }
+        val intoPage = { runCatching { tvContentFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false) }
+        val onTab: (TopLevelDestination) -> Unit = { dest ->
+            // The tab already open: into its page, as right does.
+            if (currentRoute == dest.route::class.qualifiedName) {
+                intoPage()
+            } else {
+                navigateToTab(dest)
+            }
+        }
+        StashTvRail(currentRoute = currentRoute, tab = tab, onNavigate = onTab, onPlayer = if (hasSong) ({ playerSheet.expand() }) else null, pageHasIt = { pageHasFocus }, intoPage = intoPage, modifier = Modifier.align(Alignment.CenterStart).onPreviewKeyEvent { event ->
+            if (event.key == Key.DirectionRight && event.type == KeyEventType.KeyDown) {
+                intoPage()
+            } else false
+        })
     }
 
     // The player sheet over everything: scrim, the card growing into Now Playing, the travelling cover.
@@ -624,3 +769,9 @@ fun StashScaffold(
     }
 }
 
+/** A TV: how often, and for how long (2 s), the highlight tries to enter a page that has nothing to stand on yet. */
+private const val TV_ENTER_TRIES = 20
+private const val TV_ENTER_EVERY_MS = 100L
+
+/** How long the highlight may be nowhere before the page takes it back. */
+private const val TV_LOST_MS = 300L

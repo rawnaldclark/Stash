@@ -137,9 +137,11 @@ class SearchDownloadCoordinatorReuseTest {
         coVerify(exactly = 1) { trackDao.markAsDownloaded(id, any(), any(), any(), any(), any()) }
 
     /** The library already has the song's audio: nothing is fetched, no row is made or changed. */
-    private suspend fun alreadyInLibrary(item: TrackItem) {
+    private suspend fun alreadyInLibrary(item: TrackItem, copyId: Long) {
         val statuses = newSubject().download(item).toList()
-        assertEquals(listOf(SearchDownloadStatus.Resolving, SearchDownloadStatus.AlreadyInLibrary), statuses)
+        assertEquals(2, statuses.size)
+        assertEquals(SearchDownloadStatus.Resolving, statuses[0])
+        assertEquals(SearchDownloadStatus.AlreadyInLibrary(copyId), statuses[1])
         coVerify(exactly = 0) { downloadExecutor.download(any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { trackFinalizer.finalizeFile(any(), any(), any(), any()) }
         coVerify(exactly = 0) { trackDao.insert(any()) }
@@ -151,7 +153,7 @@ class SearchDownloadCoordinatorReuseTest {
     fun `the same video with a file is already in the library`() = runTest {
         coEvery { trackDao.findByYoutubeId(VIDEO) } returns row(5L, "Song", youtubeId = VIDEO, file = "/old.opus")
 
-        alreadyInLibrary(item("Song"))
+        alreadyInLibrary(item("Song"), copyId = 5L)
     }
 
     @Test
@@ -170,7 +172,7 @@ class SearchDownloadCoordinatorReuseTest {
         // A Spotify sync's lossless download: a file, no video id, so nothing conflicts.
         rowsByWords(row(4L, "Song (feat. X) [2011 Remaster]", spotifyUri = "spotify:track:abc", file = "/library/Artist/Song.flac"))
 
-        alreadyInLibrary(item("Song [Official Video]"))
+        alreadyInLibrary(item("Song [Official Video]"), copyId = 4L)
     }
 
     @Test
@@ -216,7 +218,7 @@ class SearchDownloadCoordinatorReuseTest {
         // title and artist, so downloading it again only made a second copy of one recording.
         rowsByWords(row(6L, "Song", youtubeId = "otherVideo1", file = "/library/Artist/Song.flac", durationMs = 201_000))
 
-        alreadyInLibrary(item("Song"))
+        alreadyInLibrary(item("Song"), copyId = 6L)
     }
 
     @Test

@@ -86,6 +86,36 @@ class MixGeneratorShortfallFillTest {
         assertEquals(6, result.size)
     }
 
+    /** A mix from New mix keeps its length: after the library's places come more of theirs, for the ones nothing is found for. */
+    @Test fun `a mix that keeps its length gets as many songs as it is long, at any balance`() = runTest {
+        trackDao.stubLibrary((1L..50L).map { stubTrack(it) })
+
+        val half = generator.generate(stubRecipe(discoveryRatio = 0.5f, targetLength = 15).copy(algo = 2))
+        val mostlyNew = generator.generate(stubRecipe(discoveryRatio = 0.85f, targetLength = 40).copy(algo = 2))
+
+        assertEquals(15, half.size)
+        assertEquals("no song twice", 15, half.distinctBy { it.id }.size)
+        assertEquals(40, mostlyNew.size)
+    }
+
+    @Test fun `their own songs come once, in whatever versions the library has them, and a remix is its own`() = runTest {
+        val song = "Music Sounds Better With You"
+        fun house(id: Long, title: String) = stubTrack(id).copy(title = title, artist = "Stardust")
+        trackDao.stubLibrary((1L..10L).map { stubTrack(it) } + house(11, song) + house(12, "$song - Radio Edit") + house(13, "$song (2018 Remaster)") + house(14, "$song - Bob Sinclar Remix"))
+
+        for (ratio in listOf(0f, 0.4f, 0.85f)) {
+            val result = generator.generate(stubRecipe(discoveryRatio = ratio, targetLength = 14).copy(algo = 2))
+            assertEquals("ten others, the song and its remix, at $ratio", 12, result.size)
+            assertEquals(1, result.count { it.id in 11L..13L })
+            assertTrue(result.any { it.id == 14L })
+        }
+    }
+
+    @Test fun `only new songs stays only new, also in a mix that keeps its length`() = runTest {
+        trackDao.stubLibrary((1L..50L).map { stubTrack(it) })
+        assertTrue(generator.generate(stubRecipe(discoveryRatio = 1.0f, targetLength = 15).copy(algo = 2)).isEmpty())
+    }
+
     @Test fun `the shipped Daily Discover never reads the downloads`() = runTest {
         trackDao.stubLibrary((1L..50L).map { stubTrack(it) })
         val daily = StashMixDefaults.ALL.single { it.name == "Daily Discover" }.copy(id = 1L)

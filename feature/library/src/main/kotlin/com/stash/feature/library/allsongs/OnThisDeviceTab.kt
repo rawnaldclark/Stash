@@ -19,12 +19,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +39,8 @@ import com.stash.core.ui.components.TrackListItem
 import com.stash.core.ui.components.TrackRowFitScope
 import com.stash.core.ui.components.VerticalScrollbar
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.selection.SelectionState
 import com.stash.feature.library.R
 

@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
 import com.stash.core.ui.components.motion.pressScale
 
 /**
@@ -61,6 +62,8 @@ fun LikeButton(
                 onClick = onTap,
                 role = Role.Button,
             )
+            // Round the button and not the glyph, in the glyph's own light or dark: the accent is what a liked one is filled with.
+            .tvFocusRingOf(source, CircleShape, (unlikedTint ?: MaterialTheme.colorScheme.onSurface).copy(alpha = 1f))
             .semantics { contentDescription = spoken },
         contentAlignment = Alignment.Center,
     ) {
@@ -71,7 +74,7 @@ fun LikeButton(
             likedInk = likedInk ?: MaterialTheme.colorScheme.onPrimary,
             size = size,
             identity = identity,
-            modifier = Modifier.pressScale(source),
+            modifier = Modifier.pressScale(source, ring = false),
         )
     }
 }

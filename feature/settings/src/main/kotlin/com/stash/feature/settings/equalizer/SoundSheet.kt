@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -122,7 +123,13 @@ import com.stash.core.ui.components.LocalOpenSound
 import com.stash.core.ui.components.LocalOpenVolumeBoost
 import com.stash.core.ui.components.SheetNavigationBarUnscrimmed
 import com.stash.core.ui.components.StashSwitch
+import com.stash.core.ui.components.isTv
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvHoldOk
+import com.stash.core.ui.components.tvHoldToStep
+import com.stash.core.ui.components.tvOkKeys
+import com.stash.core.ui.components.tvSliderNavigation
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.settings.R
 import kotlin.math.abs
@@ -429,6 +436,7 @@ private fun CloseButton(onClose: () -> Unit) {
     Box(
         modifier = Modifier
             .size(44.dp)
+            .tvFocusRing(CircleShape)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
             .clickable(role = Role.Button, onClick = onClose),
@@ -556,7 +564,7 @@ private fun LookChips(state: SoundUiState, onPick: (String) -> Unit, onRename: (
                     onLongClick = { menu = true },
                     tag = "look_" + look.id,
                 )
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.tvOkKeys()) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.sound_rename)) }, onClick = { menu = false; onRename(look) })
                     DropdownMenuItem(text = { Text(stringResource(R.string.sound_delete)) }, onClick = { menu = false; onDelete(look) })
                 }
@@ -585,6 +593,7 @@ private fun LookChip(name: String, selected: Boolean, onClick: () -> Unit, onLon
     Box(
         modifier = Modifier
             .height(44.dp)
+            .tvFocusRing(shape)
             .clip(shape)
             .background(if (selected) primary.copy(alpha = 0.2f) else onSurface.copy(alpha = 0.04f))
             .border(1.dp, if (selected) primary.copy(alpha = 0.75f) else onSurface.copy(alpha = 0.1f), shape)
@@ -608,9 +617,15 @@ private object Plot {
     val ZERO = 116.dp
     val PER_12_DB = 104.dp
 
+    /** From a band's middle to the bubble beside it on a TV: half the band, its ring and a little air. */
+    val CLEAR_OF_RING = 22.dp
+
     /** How many points the curve is drawn through, 20 Hz to 20 kHz. */
     const val POINTS = 140
 }
+
+/** A band's step, in dB: a TV remote's press, and TalkBack's. */
+private const val BAND_STEP = 0.5
 
 /**
  * The card's labels, and the room the plot leaves them. At the ordinary text size they are the mockup's: one line above
@@ -904,18 +919,26 @@ private fun CurveCard(state: SoundUiState, enabled: Boolean, onBand: (Int, Doubl
                         progressBarRangeInfo = ProgressBarRangeInfo(v.toFloat(), -12f..12f, steps = 47)
                         if (enabled) setProgress { target -> latestOnBand(i, target.toDouble()); true } else disabled()
                     }
+                    // A TV's remote: OK takes hold of the band, up and down move it, OK lets go. The bubble shows which one.
+                    .then(
+                        if (!enabled || !isTv()) Modifier else Modifier
+                            .onFocusChanged { if (it.isFocused) active = i else if (active == i) active = null }
+                            .tvHoldToStep { latestOnBand(i, EqMath.toStep(latest.bands[i] - it * BAND_STEP).coerceIn(-12.0, 12.0)) },
+                    )
                     .testTag("sound_band_$i"),
             )
         }
 
-        // The bubble over the finger: the value and the band.
+        // The bubble over the finger: the value and the band. A TV has a ring round the band instead: beside that.
+        val tv = isTv()
         active?.let { i ->
             Bubble(
                 value = stringResource(R.string.sound_db, formatDb(atBands[i].toDouble())),
                 band = bandNames[i],
-                centerX = bandX[i].coerceIn(40.dp, width - 40.dp),
+                centerX = if (tv) bandX[i] else bandX[i].coerceIn(40.dp, width - 40.dp),
                 handleY = yOf(atBands[i]),
                 plotTop = top,
+                beside = if (tv) Plot.CLEAR_OF_RING else null,
             )
         }
 
@@ -971,13 +994,17 @@ private fun AxisRow(top: Dp, unit: String, xs: List<Dp>, labels: PlotLabels, sty
     }
 }
 
-/** The value and the band over the finger, whole on the card: above the handle at [handleY], or below it near the top. */
+/**
+ * The value and the band over the finger, whole on the card: above the handle at [handleY], or below it near the top. With
+ * [beside], that far right of [centerX], or left of it where the card ends.
+ */
 @Composable
-private fun Bubble(value: String, band: String, centerX: Dp, handleY: Dp, plotTop: Dp) {
+private fun Bubble(value: String, band: String, centerX: Dp, handleY: Dp, plotTop: Dp, beside: Dp?) {
     Layout(
         content = {
             Column(
                 modifier = Modifier
+                    .testTag("sound_bubble")
                     .clip(RoundedCornerShape(10.dp))
                     .background(StashTheme.extendedColors.elevatedSurface)
                     .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
@@ -993,9 +1020,15 @@ private fun Bubble(value: String, band: String, centerX: Dp, handleY: Dp, plotTo
         val handle = handleY.roundToPx()
         val above = handle - plotTop.roundToPx() > p.height + 20.dp.roundToPx()
         val edge = 4.dp.roundToPx()
+        val x = centerX.roundToPx()
+        val gap = beside?.roundToPx()
         layout(constraints.maxWidth, p.height) {
             p.place(
-                x = (centerX.roundToPx() - p.width / 2).coerceIn(edge, maxOf(edge, constraints.maxWidth - p.width - edge)),
+                x = when {
+                    gap == null -> (x - p.width / 2).coerceIn(edge, maxOf(edge, constraints.maxWidth - p.width - edge))
+                    x + gap + p.width <= constraints.maxWidth -> x + gap
+                    else -> x - gap - p.width
+                },
                 y = if (above) handle - p.height - 16.dp.roundToPx() else handle + 20.dp.roundToPx(),
             )
         }
@@ -1056,6 +1089,7 @@ private fun CompareButton(style: TextStyle, comparing: Boolean, enabled: Boolean
                     }
                 })
             }
+            .then(if (enabled) Modifier.tvHoldOk(CircleShape) { latest(it) } else Modifier)
             .semantics {
                 role = Role.Button
                 if (comparing) stateDescription = comparingState
@@ -1132,6 +1166,7 @@ private fun ToneSlider(name: String, db: Double, enabled: Boolean, onChange: (Do
         steps = 23,
         enabled = enabled,
         modifier = modifier
+            .tvSliderNavigation()
             .semantics {
                 contentDescription = name
                 stateDescription = valueText
@@ -1208,6 +1243,7 @@ private fun BoostPart(db: Float, out: BoostOut?, onChange: (Float) -> Unit) {
                 .alpha(reach)
                 .fillMaxWidth()
                 .height(44.dp)
+                .tvSliderNavigation()
                 .semantics {
                     contentDescription = name
                     stateDescription = valueText
@@ -1260,6 +1296,7 @@ private fun SongPart(song: SoundSong, reached: Boolean, onChange: (Float) -> Uni
                 .alpha(reach)
                 .fillMaxWidth()
                 .height(44.dp)
+                .tvSliderNavigation()
                 .semantics {
                     contentDescription = spoken
                     stateDescription = valueText
@@ -1313,6 +1350,7 @@ private fun ButtonsRow(state: SoundUiState, enabled: Boolean, onReset: () -> Uni
         Row(
             modifier = modifier
                 .heightIn(min = 44.dp)
+                .tvFocusRing(shape)
                 .clip(shape)
                 .background(onSurface.copy(alpha = 0.04f))
                 .border(1.dp, onSurface.copy(alpha = 0.12f), shape)
@@ -1329,6 +1367,7 @@ private fun ButtonsRow(state: SoundUiState, enabled: Boolean, onReset: () -> Uni
         Box(
             modifier = modifier
                 .heightIn(min = 44.dp)
+                .tvFocusRing(shape)
                 .clip(shape)
                 .background(if (saved != null) primary.copy(alpha = 0.35f) else primary)
                 .border(1.dp, primary, shape)

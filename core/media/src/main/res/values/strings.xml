@@ -23,6 +23,10 @@
     <string name="radio_failed_player_not_ready">Player is still starting. Try again.</string>
     <string name="radio_failed_no_station">Couldn\'t find similar songs for this.</string>
     <string name="radio_failed_download_mode">Radio streams. Switch to Online to start one.</string>
+    <!-- Live radio (internet stations): messages shown while a station plays, or as it is stopped for the listener. -->
+    <string name="live_radio_no_queue">Stop the station first. Live radio has no queue to add to.</string>
+    <string name="live_radio_stopped_offline">Live radio stopped. It needs Online mode.</string>
+    <string name="live_radio_stopped_mobile_data">Live radio stopped. Streaming on mobile data is off in Settings.</string>
 
     <!-- A private session (spec 2026-11-04, guests add songs): toasts after a Play next or Add to queue in a session. -->
     <string name="lt_added_next">Playing next in the session</string>

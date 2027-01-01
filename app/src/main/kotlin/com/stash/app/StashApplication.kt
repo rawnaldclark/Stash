@@ -10,6 +10,7 @@ import androidx.work.Constraints
 import androidx.work.WorkManager
 import coil3.SingletonImageLoader
 import android.util.Log
+import com.stash.core.common.DeviceWords
 import com.stash.core.common.startup.StartupSettled
 import com.stash.core.data.db.MixPinCleanup
 import com.stash.core.data.db.dao.ArtistProfileCacheDao
@@ -41,6 +42,7 @@ import com.stash.core.data.sync.workers.TagEnrichmentWorker
 import com.stash.core.data.sync.workers.ArtistGenreWorker
 import com.stash.core.data.sync.workers.TrackInfoEnrichmentWorker
 import com.stash.core.data.sync.workers.UpdateCheckWorker
+import com.stash.core.ui.components.isTv
 import com.stash.data.download.lossless.LosslessRetryScheduler
 import com.stash.data.download.lossless.relay.LosslessConfigFetcher
 import com.stash.data.download.ytdlp.YtDlpUpdateWorker
@@ -380,6 +382,10 @@ class StashApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var mornyeAddons: dagger.Lazy<com.stash.core.addons.MornyeAddons>
 
+    /** Which of them has to be verified again; started with them. */
+    @Inject
+    lateinit var mornyeRunOut: dagger.Lazy<com.stash.core.addons.MornyeRunOut>
+
     /** Forgets other Spotify accounts' sign-ins whose account is gone (a restore, a removal cut short). */
     @Inject
     lateinit var spotifyExtraSignInCleanup: com.stash.core.data.sync.SpotifyExtraSignInCleanup
@@ -455,6 +461,7 @@ class StashApplication : Application(), Configuration.Provider {
         // Begin capturing the logcat tail as early as possible so the most
         // recent logs are available to attach when the user shares a report.
         logcatCapture.start()
+        DeviceWords.onTv = { this.isTv() }
         // When this start counts as settled (first screen drawn and its content in): the head-start work below waits for it.
         com.stash.app.startup.StartupWatcher.watch(this)
         // Mornye PR 1 spike: prove the Rust engine runs on this phone (debug builds only, logcat tag MornyeSelfTest).
@@ -533,7 +540,12 @@ class StashApplication : Application(), Configuration.Provider {
         addonRegistry.start(applicationScope, losslessConfigFetcher.refreshedAt)
         // Mornye extensions: sources only in a build that has them on (debug until the feature is released). Off the
         // main thread: the first look at the engine loads its native library (~5 ms on a Pixel 5, 2026-12-12).
-        if (BuildConfig.MORNYE_ENABLED) applicationScope.launch { mornyeAddons.get().start(applicationScope) }
+        if (BuildConfig.MORNYE_ENABLED) {
+            applicationScope.launch {
+                mornyeAddons.get().start(applicationScope)
+                mornyeRunOut.get().start(applicationScope)
+            }
+        }
         // This install's own pass for Stash's Tidal add-on, once the add-on offers its check (anti-leech step 3).
         tidalInstallPass.start(applicationScope, signedDefaultAddons.unpassed, losslessConfigFetcher.refreshedAt)
         losslessQuotaRefresher.start(applicationScope)
@@ -825,6 +837,8 @@ class StashApplication : Application(), Configuration.Provider {
         if (!saverAtStart) ArtistImageBackfillWorker.enqueueOneTime(this)
         // Followed shared mixes: check on start, at most every 6 h (the worker gates per mix).
         if (!saverAtStart) com.stash.core.data.share.SharedMixFollowWorker.enqueue(this, force = false)
+        // What this phone shares goes out too if it changed without a sync (a new like, say). Unchanged, nothing is sent.
+        if (!saverAtStart) com.stash.core.data.share.SharedMixPublishWorker.enqueue(this)
         // v0.9.11: kick a background sweep that fills in bit-depth +
         // sample-rate for tracks downloaded before the columns existed.
         // The flag is set immediately on enqueue (not after success) so

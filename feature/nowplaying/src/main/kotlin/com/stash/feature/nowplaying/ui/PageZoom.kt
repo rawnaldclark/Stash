@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -292,6 +293,7 @@ internal fun PageZoomLayer(zoom: PageZoom, modifier: Modifier = Modifier) {
         page.discogsPage?.let {
             DiscogsCredit(
                 page = it,
+                maxSize = Dp.Infinity, // the whole screen has room for any text size
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()

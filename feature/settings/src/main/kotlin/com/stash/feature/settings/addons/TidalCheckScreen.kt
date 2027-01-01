@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -36,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.stash.core.ui.components.HoldChromeBlurOff
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.data.download.lossless.tidal.CheckFailure
 import com.stash.data.download.lossless.tidal.TidalInstallPass
 import com.stash.feature.settings.R

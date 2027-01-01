@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.zIndex
+import com.stash.core.ui.components.StashAlertDialog
 import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
@@ -58,24 +59,19 @@ import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import com.stash.core.ui.components.StashModalBottomSheet
-import androidx.compose.material3.OutlinedButton
+import com.stash.core.ui.components.StashMenuSheet
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -115,9 +111,16 @@ import com.stash.core.ui.components.NowPlayingJumpChip
 import com.stash.core.ui.components.DetailTrackRow
 import com.stash.core.ui.components.SearchFilterBar
 import com.stash.core.ui.components.SourceIndicator
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.playlistSourceMarks
 import com.stash.core.ui.components.TrackOptionsSheet
 import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.core.ui.components.tvReorderHandle
 import com.stash.core.ui.components.viewAlbumOf
 import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.selection.RemoveDownloadsConfirmDialog
@@ -128,6 +131,7 @@ import com.stash.core.ui.selection.rememberSelectionState
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.ui.util.formatTotalDuration
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.isTv
 import com.stash.core.ui.components.sheetBarsFollow
 
 /**
@@ -176,7 +180,6 @@ fun PlaylistDetailScreen(
     var trackToSave by remember { mutableStateOf<Track?>(null) }
     var trackToDelete by remember { mutableStateOf<Track?>(null) }
     var showShareSheet by rememberSaveable { mutableStateOf(viewModel.openShare) }
-    val sheetState = rememberModalBottomSheetState()
 
     // Multi-select state. `isActive` (non-empty selection) drives the contextual
     // chrome and is signalled out so the host can hide the mini-player (Task 7).
@@ -619,7 +622,8 @@ fun PlaylistDetailScreen(
                                                 onDragEnd = { commitOrderDrag() },
                                                 onDragCancel = { commitOrderDrag() },
                                             )
-                                        },
+                                        }
+                                        .tvReorderHandle { moveByAction(liveIdx, liveIdx + it) },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
@@ -757,9 +761,8 @@ fun PlaylistDetailScreen(
     // ── Track options bottom sheet ───────────────────────────────────────
     val musicPages = LocalMusicPages.current
     if (selectedTrack != null) {
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = { selectedTrack = null },
-            sheetState = sheetState,
             containerColor = extendedColors.elevatedSurface,
             properties = sheetBarsFollow(extendedColors.elevatedSurface),
         ) {
@@ -864,7 +867,7 @@ fun PlaylistDetailScreen(
     trackToDelete?.let { track ->
         val isDownloadsMix = state.playlist?.type == PlaylistType.DOWNLOADS_MIX
         var alsoBlacklist by remember(track.id) { mutableStateOf(false) }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { trackToDelete = null },
             title = {
                 Text(
@@ -885,7 +888,7 @@ fun PlaylistDetailScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clickable { alsoBlacklist = !alsoBlacklist },
+                            modifier = Modifier.tvFocusRingAround().clickable { alsoBlacklist = !alsoBlacklist },
                         ) {
                             Checkbox(
                                 checked = alsoBlacklist,
@@ -898,7 +901,7 @@ fun PlaylistDetailScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Text(
-                                    text = stringResource(R.string.playlist_block_future_syncs_hint),
+                                    text = stringResource(R.string.library_block_note),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -937,7 +940,7 @@ fun PlaylistDetailScreen(
         val batchTracks = state.tracks.filter { it.id in selection.selectedIds }
         val n = batchTracks.size
         var alsoBlacklist by remember(showBatchDelete) { mutableStateOf(false) }
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { showBatchDelete = false },
             title = {
                 Text(
@@ -962,7 +965,7 @@ fun PlaylistDetailScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clickable { alsoBlacklist = !alsoBlacklist },
+                            modifier = Modifier.tvFocusRingAround().clickable { alsoBlacklist = !alsoBlacklist },
                         ) {
                             Checkbox(
                                 checked = alsoBlacklist,
@@ -975,7 +978,7 @@ fun PlaylistDetailScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Text(
-                                    text = stringResource(R.string.playlist_block_future_syncs_hint),
+                                    text = stringResource(R.string.library_block_note),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1269,6 +1272,7 @@ private fun PlaylistHeader(
                 IconButton(
                     onClick = onToggleSearch,
                     modifier = Modifier
+                        .tvFocusRing(RoundedCornerShape(12.dp))
                         .size(48.dp)
                         .background(
                             color = extendedColors.glassBackground,
@@ -1285,6 +1289,7 @@ private fun PlaylistHeader(
                 IconButton(
                     onClick = onShare,
                     modifier = Modifier
+                        .tvFocusRing(RoundedCornerShape(12.dp))
                         .size(48.dp)
                         .background(
                             color = extendedColors.glassBackground,
@@ -1302,6 +1307,7 @@ private fun PlaylistHeader(
                     IconButton(
                         onClick = onSetImage,
                         modifier = Modifier
+                            .tvFocusRing(RoundedCornerShape(12.dp))
                             .size(48.dp)
                             .background(
                                 color = extendedColors.glassBackground,
@@ -1369,7 +1375,8 @@ private fun DownloadButton(
         // It gives way first on a narrow screen (its label ellipsizes), so "Turn off" always fits.
         modifier = Modifier
             .weight(1f, fill = false)
-            .animateContentSize()
+            // It cuts what's outside it: on a TV, the ends of the highlight's ring.
+            .then(if (isTv()) Modifier else Modifier.animateContentSize())
             .semantics { stateDescription = stateDesc },
         shape = RoundedCornerShape(12.dp),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),

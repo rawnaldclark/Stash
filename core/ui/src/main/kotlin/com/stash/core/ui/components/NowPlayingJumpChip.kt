@@ -155,6 +155,7 @@ fun BoxScope.NowPlayingJumpChip(
         // Small see-through capsule in the playing cover's colour: the playing row's own glyph + which way it is.
         Row(
             modifier = Modifier
+                .tvFocusRing(shape)
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
                 .background(chrome.accent.copy(alpha = 0.16f))

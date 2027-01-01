@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.stash.core.ui.components.ArtistAvatarCard
+import com.stash.core.ui.components.isTv
 import com.stash.data.ytmusic.model.ArtistSummary
 
 /**
@@ -33,7 +34,8 @@ fun RelatedArtistsRow(
         state = rowState,
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // Wider on a TV: the highlight's ring needs its room between two cards.
+        horizontalArrangement = Arrangement.spacedBy(if (isTv()) 16.dp else 8.dp),
     ) {
         items(artists, key = { it.id }) { artist ->
             ArtistAvatarCard(

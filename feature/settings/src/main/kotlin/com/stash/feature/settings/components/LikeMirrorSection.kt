@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.stash.core.data.social.LikeMirrorError
 import com.stash.core.data.social.LikeMirrorStatus
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.settings.R
 
 /**
@@ -60,7 +61,7 @@ private fun LikeMirrorStatusLine(status: LikeMirrorStatus, onRetry: () -> Unit) 
         style = MaterialTheme.typography.bodySmall,
         color = if (needsYou) MaterialTheme.colorScheme.error else statusColor(status.state),
         modifier = Modifier
-            .then(if (needsYou) Modifier.clickable(role = Role.Button, onClick = onRetry) else Modifier)
+            .then(if (needsYou) Modifier.tvFocusRingAround().clickable(role = Role.Button, onClick = onRetry) else Modifier)
             .padding(top = 2.dp),
     )
 }

@@ -26,7 +26,8 @@ internal fun testSongActions(
     inListenTogether: () -> Boolean = { false },
     toast: (SongLine) -> Unit = {},
     scope: CoroutineScope = CoroutineScope(SupervisorJob()),
+    stationPlays: () -> Boolean = { false },
 ) = RecordSongActions(
     rows, like, unlike, addNext, addToQueue, startRadio, addToPlaylist, createPlaylist, deletePlaylist, playlists, isBlocked,
-    inListenTogether, toast, scope,
+    inListenTogether, toast, scope, stationPlays,
 )

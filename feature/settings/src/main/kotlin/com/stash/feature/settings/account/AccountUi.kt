@@ -1,5 +1,7 @@
 package com.stash.feature.settings.account
 
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.tvFocusRing
 import android.app.Activity
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -40,7 +42,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -107,6 +108,7 @@ import com.stash.core.ui.ambient.roles
 import com.stash.core.ui.theme.StashShapes
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.ui.theme.StashTypography
+import com.stash.core.ui.theme.TvHighlight
 import com.stash.core.ui.util.ArtSizeInterceptor
 import com.stash.feature.settings.R
 import kotlin.math.PI
@@ -151,7 +153,7 @@ internal fun AccountGround(content: @Composable () -> Unit) {
     }
     CompositionLocalProvider(LocalStashColors provides StashExtendedColorsDark, LocalIsDarkTheme provides true) {
         MaterialTheme(colorScheme = StashDarkColorScheme, typography = StashTypography, shapes = StashShapes) {
-            Box(Modifier.fillMaxSize().background(StashBackground)) { content() }
+            Box(Modifier.fillMaxSize().background(StashBackground)) { TvHighlight(content) }
         }
     }
 }
@@ -161,7 +163,7 @@ internal fun AccountGround(content: @Composable () -> Unit) {
 internal fun AccountGroundInline(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalStashColors provides StashExtendedColorsDark, LocalIsDarkTheme provides true) {
         MaterialTheme(colorScheme = StashDarkColorScheme, typography = StashTypography, shapes = StashShapes) {
-            Box(Modifier.background(StashBackground)) { content() }
+            Box(Modifier.background(StashBackground)) { TvHighlight(content) }
         }
     }
 }
@@ -532,6 +534,7 @@ internal fun WhitePill(text: String, onClick: () -> Unit, modifier: Modifier = M
         modifier
             .fillMaxWidth()
             .height(56.dp)
+            .tvFocusRing(shape)
             .clip(shape)
             .background(if (enabled) Color.White else Color.White.copy(alpha = 0.14f))
             .clickable(enabled = live, role = Role.Button, onClick = onClick),
@@ -558,6 +561,7 @@ internal fun GlassPill(text: String, onClick: () -> Unit, modifier: Modifier = M
         modifier
             .fillMaxWidth()
             .height(height)
+            .tvFocusRing(shape)
             .clip(shape)
             .background(if (danger) Color.Transparent else StashTheme.extendedColors.glassBackgroundHover)
             .border(1.dp, if (danger) ink.copy(alpha = 0.55f) else StashTheme.extendedColors.glassBorderBright, shape)
@@ -579,6 +583,7 @@ internal fun QuietLink(text: String, onClick: () -> Unit, modifier: Modifier = M
         modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(24.dp))
+            .tvFocusRing(RoundedCornerShape(24.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
@@ -599,6 +604,7 @@ internal fun RowScope.GlassChip(text: String, icon: ImageVector, onClick: () -> 
         Modifier
             .weight(1f)
             .height(48.dp)
+            .tvFocusRing(shape)
             .clip(shape)
             .background(StashTheme.extendedColors.glassBackgroundHover)
             .border(1.dp, StashTheme.extendedColors.glassBorderBright, shape)
@@ -766,6 +772,7 @@ internal fun ChoiceTile(
             .then(if (selected == true) Modifier.border(2.dp, Color.White, RoundedCornerShape(if (small) 23.dp else 27.dp)).padding(5.dp) else Modifier.padding(5.dp))
             .clip(shape)
             .background(TileGround)
+            .tvFocusRing(shape)
             .clickable(role = Role.RadioButton, onClick = onClick)
             .semantics(mergeDescendants = true) {
                 this.selected = selected == true

@@ -1,6 +1,12 @@
 package com.stash.core.data.sync.workers
 
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.net.Uri
+import android.provider.DocumentsContract.Document
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.WorkerFactory
@@ -30,6 +36,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
@@ -154,6 +161,34 @@ class DiscoveryDownloadWorkerReplacedFileTest {
         assertEquals(oldFile.absolutePath, row.filePath)
         assertTrue(row.isDownloaded)
         assertTrue(oldFile.exists())
+    }
+
+    /** The one file of a folder the user picked, as its provider answers for it. */
+    class PickedFolder : ContentProvider() {
+        override fun onCreate() = true
+        override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor =
+            MatrixCursor(projection ?: arrayOf(Document.COLUMN_SIZE)).apply {
+                newRow().add(Document.COLUMN_SIZE, 5_000_000L)
+            }
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+    }
+
+    /** Test build 27, Pixel 5: saved as 0, so "Storage used" lost the song once another place was picked. */
+    @Test fun `a download into a folder the user picked is saved with its size`() = runBlocking {
+        Robolectric.setupContentProvider(PickedFolder::class.java, "com.example.folder")
+        val trackId = db.trackDao().insert(song())
+        db.downloadQueueDao().insert(DownloadQueueEntity(trackId = trackId, userRequested = true))
+        coEvery { trackDownloader.downloadTrack(any(), any()) } returns
+            TrackDownloadOutcome.Success("content://com.example.folder/tree/Music/document/lacrymosa.flac")
+
+        buildWorker().doWork()
+
+        val row = db.trackDao().getById(trackId)!!
+        assertTrue(row.isDownloaded)
+        assertEquals(5_000_000L, row.fileSizeBytes)
     }
 
     @Test fun `a failed first download restores nothing`() = runBlocking {

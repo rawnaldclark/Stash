@@ -36,6 +36,13 @@ class TrackFileReplacement @Inject constructor(
 ) {
 
     /**
+     * The size of [newPath], the file a download just committed, for its row. In a folder the user picked that is a
+     * `content://` address, whose size a plain File answers with 0: "Storage used" then left those songs out once
+     * another place was picked.
+     */
+    fun sizeOf(newPath: String): Long = localFileOps.sizeBytes(newPath)
+
+    /**
      * Deletes [oldPath], the file track [trackId] had before a download whose
      * file at [newPath] the row now records. Call only after that row write
      * succeeded. Kept: the new file itself (a same-name re-download), and a

@@ -4,6 +4,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Tracks
+import com.stash.core.common.onThisDevice
 import com.stash.core.media.output.toSourceFormat
 
 /**
@@ -69,7 +70,7 @@ internal object UnplayableMessages {
             codec != null -> "Stash can't play $codec files on this phone yet, so it skipped ${song ?: "a song"}."
             song != null -> "Stash couldn't play $song on this phone, so it skipped it."
             else -> "Stash couldn't play a song on this phone, so it skipped it."
-        }
+        }.onThisDevice()
     }
 
     /**
@@ -98,7 +99,7 @@ internal object UnplayableMessages {
      * one's format when the phone can't decode that format at all.
      */
     fun stopped(run: Int, queueSize: Int, codec: String?): String {
-        val why = codec?.let { "Stash can't play $it files on this phone yet." }
+        val why = codec?.let { "Stash can't play $it files on this phone yet.".onThisDevice() }
         return when {
             run >= queueSize && queueSize <= 1 && why != null -> why
             run >= queueSize -> listOfNotNull(why, "None of the songs in this queue can play right now.").joinToString(" ")

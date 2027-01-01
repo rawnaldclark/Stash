@@ -1,5 +1,8 @@
 package com.stash.feature.settings
 
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvChipRing
+import com.stash.core.ui.components.tvSliderNavigation
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +24,6 @@ import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -135,6 +137,7 @@ private fun TuningSheet(current: Float, onSet: (Float) -> Unit, onDismiss: () ->
     }
 
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = StashTheme.extendedColors.elevatedSurface,
@@ -168,6 +171,7 @@ private fun TuningSheet(current: Float, onSet: (Float) -> Unit, onDismiss: () ->
                         selected = draft == preset,
                         onClick = { commit(preset) },
                         label = { Text(presetLabel(preset), style = MaterialTheme.typography.labelMedium) },
+                        modifier = Modifier.tvChipRing(),
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -186,7 +190,7 @@ private fun TuningSheet(current: Float, onSet: (Float) -> Unit, onDismiss: () ->
                 },
                 onValueChangeFinished = { commit(draft) },
                 valueRange = TuningMath.MIN_HZ..TuningMath.MAX_HZ,
-                modifier = Modifier.semantics {
+                modifier = Modifier.tvSliderNavigation().semantics {
                     contentDescription = sliderName
                     stateDescription = sliderValue
                 },

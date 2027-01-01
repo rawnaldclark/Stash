@@ -51,6 +51,8 @@ data class LikeDrainReport(val sent: Int, val retryable: Int)
  *  5. Never removes a like Stash didn't make ([LikeDestinationDispatcher]: a song already liked on the service stays theirs).
  *  6. Never sends a heart for another song: a restore that replaces the library drops what was waiting, and stops what is on
  *     its way ([LikeOutbox.swapped]).
+ *  7. Never sends a heart to another account than the one it was given for: it goes when someone else has signed in by the time
+ *     it would be sent ([LikeAccounts]).
  *
  * Forward-only by design (no backfill of pre-existing likes: bulk writes are the most bot-shaped action).
  *
@@ -66,6 +68,7 @@ class LikeCoordinator internal constructor(
     private val crossPlatformResolver: CrossPlatformLikeResolver,
     private val outbox: LikeOutbox,
     private val scheduler: LikeMirrorScheduler,
+    private val accounts: LikeAccounts,
     scope: CoroutineScope,
     private val minGapMs: Long,
     private val now: () -> Long = System::currentTimeMillis,
@@ -78,6 +81,7 @@ class LikeCoordinator internal constructor(
         crossPlatformResolver: CrossPlatformLikeResolver,
         outbox: LikeOutbox,
         scheduler: WorkManagerLikeMirrorScheduler,
+        accounts: ServiceLikeAccounts,
     ) : this(
         stashLikedRepository,
         likePreferences,
@@ -86,6 +90,7 @@ class LikeCoordinator internal constructor(
         crossPlatformResolver,
         outbox,
         scheduler,
+        accounts,
         CoroutineScope(SupervisorJob() + Dispatchers.IO),
         MIN_GAP_MS_DEFAULT,
     )
@@ -151,7 +156,8 @@ class LikeCoordinator internal constructor(
             val destinations = enabledDestinations()
             // Fast path: a mirroring-off install never touches the outbox
             if (destinations.isEmpty()) return
-            outbox.put(trackId, liked, destinations, now())
+            val meantFor = destinations.mapNotNull { d -> accounts.meantFor(d)?.let { d to it } }.toMap()
+            outbox.put(trackId, liked, destinations, now(), meantFor)
             // The safety net if this process dies before the in-process send below gets there
             scheduler.schedule(SAFETY_NET_DELAY_MS)
             wake.trySend(Unit)
@@ -185,6 +191,9 @@ class LikeCoordinator internal constructor(
         var groups = 0
         var sent = 0
         var pace = false
+        // Also for a switch that is off, and with nothing waiting: a change of account is only seen by someone who knew the one before
+        val asked = if (scheduler.online()) enabledDestinations() else emptySet()
+        for (destination in MIRRORED) accounts.current(destination, ask = destination in asked)
         while (groups < maxGroups) {
             val enabled = enabledDestinations()
             outbox.dropAllBut(enabled)
@@ -198,9 +207,11 @@ class LikeCoordinator internal constructor(
                 outbox.markWaitingForNetwork(eligible, now())
                 break
             }
+            val (others, group) = eligible.filter { it.trackId == head.trackId && it.liked == head.liked }.partition { meantForAnother(it) }
+            others.forEach { outbox.settle(it) }
+            tried += (others + group).map { it.seq }
+            if (group.isEmpty()) continue
             if (pace) delay(minGapMs)
-            val group = eligible.filter { it.trackId == head.trackId && it.liked == head.liked }
-            tried += group.map { it.seq }
             // Null: a restore has begun. The hearts stay on file under the library they were given in, which an undone restore keeps.
             val fired = fire(head.trackId, head.liked, group.mapTo(LinkedHashSet()) { it.destination }) ?: break
             var offline = false
@@ -244,6 +255,10 @@ class LikeCoordinator internal constructor(
         }
         LikeDrainReport(sent = sent, retryable = outbox.current().count { !it.parked })
     }
+
+    /** Someone else has signed in since [op] was given. */
+    private suspend fun meantForAnother(op: LikeOutboxOp): Boolean =
+        op.account != null && accounts.current(op.destination).let { it != null && it != op.account }
 
     /** What sending one song's op came to, by service; a service missing from it had nothing to send. */
     private class Fired(val results: Map<Destination, Result<Unit>>, val called: Boolean)
@@ -321,6 +336,8 @@ class LikeCoordinator internal constructor(
 
     companion object {
         private const val TAG = "LikeCoordinator"
+
+        private val MIRRORED = listOf(Destination.SPOTIFY, Destination.YT_MUSIC, Destination.LAST_FM)
         private const val MIN_GAP_MS_DEFAULT = 1_500L
 
         /**

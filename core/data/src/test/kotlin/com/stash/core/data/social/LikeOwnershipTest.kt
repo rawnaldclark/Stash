@@ -95,4 +95,35 @@ class LikeOwnershipTest {
         assertThat(after.completeAt()).isEqualTo(7_000L)
         scope.coroutineContext[Job]!!.cancelAndJoin()
     }
+
+    @Test fun `what is remembered goes with the account`() = runBlocking<Unit> {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val store = PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "like_mirror.preferences_pb") }
+        val ownership = LikeOwnership(store)
+        val fetch = SpotifyLikedSongsFetch(store)
+        ownership.stampEpoch(1L)
+        for (service in listOf(Destination.SPOTIFY, Destination.YT_MUSIC)) ownership.markLikedByService(service, 7L)
+        fetch.fetched(complete = true, at = 2L)
+
+        // The first account Stash learns of is the one there was all along, and the same one again changes nothing
+        ownership.noteAccount(Destination.SPOTIFY, "first", 10L)
+        ownership.noteAccount(Destination.SPOTIFY, "first", 20L)
+        assertThat(ownership.accountSince(Destination.SPOTIFY)).isNull()
+        assertThat(ownership.isLikedByService(Destination.SPOTIFY, 7L)).isTrue()
+        assertThat(fetch.completeAt()).isEqualTo(2L)
+
+        ownership.noteAccount(Destination.SPOTIFY, "second", 30L)
+        assertThat(ownership.account(Destination.SPOTIFY)).isEqualTo("second")
+        assertThat(ownership.accountSince(Destination.SPOTIFY)).isEqualTo(30L)
+        assertThat(ownership.isLikedByService(Destination.SPOTIFY, 7L)).isFalse()
+        assertThat(fetch.completeAt()).isNull()
+        // YouTube Music is another matter
+        assertThat(ownership.accountSince(Destination.YT_MUSIC)).isNull()
+        assertThat(ownership.isLikedByService(Destination.YT_MUSIC, 7L)).isTrue()
+
+        // Back to the first: what was given there before is not told apart from the second's any more, so it stays there
+        ownership.noteAccount(Destination.SPOTIFY, "first", 40L)
+        assertThat(ownership.accountSince(Destination.SPOTIFY)).isEqualTo(40L)
+        scope.coroutineContext[Job]!!.cancelAndJoin()
+    }
 }

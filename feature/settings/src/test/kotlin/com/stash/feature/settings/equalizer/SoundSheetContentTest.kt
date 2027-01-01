@@ -1,5 +1,6 @@
 package com.stash.feature.settings.equalizer
 
+import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -43,6 +45,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.roundToInt
@@ -94,6 +98,21 @@ class SoundSheetContentTest {
         assertThat(range.steps).isEqualTo(47)
         rule.onNodeWithTag("sound_band_2").performSemanticsAction(SemanticsActions.SetProgress) { it(3.5f) }
         assertThat(bands).containsExactly(2 to 3.5)
+    }
+
+    @Test fun `on a TV the bubble stands beside the band, clear of its ring, and on the card`() {
+        shadowOf(RuntimeEnvironment.getApplication().packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
+        show(bass)
+        val card = rule.onNodeWithTag("sound_curve").getBoundsInRoot()
+        for (i in listOf(0, 4, 7, 9)) {
+            rule.onNodeWithTag("sound_band_$i").performSemanticsAction(SemanticsActions.RequestFocus)
+            rule.waitForIdle()
+            val band = rule.onNodeWithTag("sound_band_$i").getUnclippedBoundsInRoot()
+            val bubble = rule.onNodeWithTag("sound_bubble", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            // The ring reaches 1 dp past the band.
+            assertWithMessage("$i: $bubble by $band").that(bubble.left > band.right + 1.dp || bubble.right < band.left - 1.dp).isTrue()
+            assertWithMessage("$i: $bubble on $card").that(bubble.left >= card.left && bubble.right <= card.right).isTrue()
+        }
     }
 
     @Test fun `the looks are chips, the chosen one selected, a tap picks one`() {

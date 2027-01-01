@@ -36,20 +36,16 @@ import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import com.stash.core.ui.components.StashModalBottomSheet
-import androidx.compose.material3.OutlinedButton
+import com.stash.core.ui.components.StashMenuSheet
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -77,6 +73,10 @@ import com.stash.core.ui.components.SearchFilterBar
 import com.stash.core.ui.components.TrackOptionsSheet
 import com.stash.core.ui.components.LocalMusicPages
 import com.stash.core.ui.components.MusicPageLinks
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.viewAlbumOf
 import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.model.toPageQuery
@@ -116,7 +116,6 @@ fun ArtistDetailScreen(
     var selectedTrack by remember { mutableStateOf<Track?>(null) }
     var trackToShare by remember { mutableStateOf<Track?>(null) }
     var trackToSave by remember { mutableStateOf<Track?>(null) }
-    val sheetState = rememberModalBottomSheetState()
     val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle(initialValue = emptyList())
 
     // Multi-select state. `isActive` (non-empty selection) drives the contextual
@@ -316,9 +315,8 @@ fun ArtistDetailScreen(
     // View Artist only for a song whose first credited act is someone else: for this artist it would open this page.
     val musicPages = LocalMusicPages.current
     if (selectedTrack != null) {
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = { selectedTrack = null },
-            sheetState = sheetState,
             containerColor = extendedColors.elevatedSurface,
             properties = sheetBarsFollow(extendedColors.elevatedSurface),
         ) {
@@ -605,6 +603,7 @@ private fun ArtistDetailHeader(
                     onClick = onStartRadio,
                     enabled = !radioTuning,
                     modifier = Modifier
+                        .tvFocusRing(RoundedCornerShape(12.dp))
                         .size(48.dp)
                         .background(
                             color = extendedColors.glassBackground,
@@ -626,6 +625,7 @@ private fun ArtistDetailHeader(
             IconButton(
                 onClick = onToggleSearch,
                 modifier = Modifier
+                    .tvFocusRing(RoundedCornerShape(12.dp))
                     .size(48.dp)
                     .background(
                         color = extendedColors.glassBackground,

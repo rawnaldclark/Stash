@@ -139,7 +139,23 @@ data class StashMixRecipeEntity(
     @ColumnInfo(name = "seed_tracks_json", defaultValue = "")
     val seedTracksJson: String = "",
 
-    /** v2: which sense each word was read as (word to sense), as JSON, so an edit keeps the reading; empty = none. */
+    /**
+     * The artists the listener wants left out of this mix, a JSON list of names; empty when none. Its column was added in DB 82
+     * for something that was never built, so nothing else was ever in it: with no new column, the database stays the one older
+     * builds can open, and those only ignore it.
+     */
     @ColumnInfo(name = "senses_json", defaultValue = "")
-    val sensesJson: String = "",
-)
+    val leaveOutJson: String = "",
+) {
+    /**
+     * A mix made in New mix is as long as it was asked to be: a place none of the listener's own songs fits goes to a find, and one
+     * nothing new was found for to another of theirs. The built-in mixes and the ones from the classic builder keep their split.
+     */
+    val keepsItsLength: Boolean get() = !isBuiltin && algo >= 2
+
+    /** Whether [other] asks for the same songs, whatever its name, length, balance and left-out artists: what was found for it still fits. */
+    fun asksTheSameAs(other: StashMixRecipeEntity): Boolean =
+        includeTagsCsv == other.includeTagsCsv && excludeTagsCsv == other.excludeTagsCsv && moodKeysCsv == other.moodKeysCsv &&
+            eraStartYear == other.eraStartYear && eraEndYear == other.eraEndYear && algo == other.algo && blend == other.blend &&
+            seedTracksJson == other.seedTracksJson
+}

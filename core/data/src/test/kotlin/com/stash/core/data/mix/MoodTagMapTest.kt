@@ -19,4 +19,9 @@ class MoodTagMapTest {
         assertEquals(emptyList<String>(), MoodTagMap.expand(""))
         assertEquals(emptyList<String>(), MoodTagMap.expand("  "))
     }
+
+    @Test fun `every feel has tags, the new ones too`() {
+        assertTrue(MoodTagMap.ALL_MOODS.containsAll(listOf("drive", "workout", "sleep")))
+        for (mood in MoodTagMap.ALL_MOODS) assertTrue(mood, MoodTagMap.expand(mood).isNotEmpty())
+    }
 }

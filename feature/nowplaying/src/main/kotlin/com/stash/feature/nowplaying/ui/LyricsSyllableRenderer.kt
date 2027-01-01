@@ -70,6 +70,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.data.lyrics.parser.TtmlGroup
 import com.stash.data.lyrics.parser.TtmlLine
 import com.stash.data.lyrics.parser.TtmlLyrics
@@ -107,6 +108,8 @@ internal fun LyricsSyllableRenderer(
     playbackSpeed: Float = 1f,
     /** Selecting lines to copy; null where copying isn't offered. */
     selection: LyricsSelection? = null,
+    /** A TV's remote in the lyrics; null on a phone. */
+    remote: LyricsRemote? = null,
     /** The lines' translations, by the line; drawn under each that has one. */
     translated: Map<String, String> = emptyMap(),
 ) {
@@ -114,7 +117,7 @@ internal fun LyricsSyllableRenderer(
     val clock = rememberSmoothPositionMs(currentPositionMs, isPlaying, playbackSpeed)
     val activeIndex = remember(items) { derivedStateOf { activeItemIndex(items, clock.value) } }
     val listState = rememberLazyListState()
-    FollowLiveLine(listState, activeIndex, items.size, paused = selection?.active == true, grown = translated.size)
+    FollowLiveLine(listState, activeIndex, items.size, paused = selection?.active == true, remote = remote, grown = translated.size)
 
     val measurer = rememberTextMeasurer(cacheSize = 256)
     val ctx = remember(measurer, clock, look) {
@@ -148,6 +151,7 @@ internal fun LyricsSyllableRenderer(
                     ctx = ctx,
                     onTap = { onLineTap(item.startMs) },
                     selection = selection,
+                    remote = remote,
                     translation = translated.translationOf(item.line.copyText()),
                 )
                 is LyricsItem.Interlude -> InterludeItem(item, ctx)
@@ -245,6 +249,7 @@ private fun LineItem(
     ctx: LyricsCtx,
     onTap: () -> Unit,
     selection: LyricsSelection? = null,
+    remote: LyricsRemote? = null,
     translation: String? = null,
 ) {
     val clock = ctx.clock
@@ -269,8 +274,8 @@ private fun LineItem(
             if (state == PHASE_ACTIVE) 0f else lyricBlurDp(abs(index - activeIndex.value), fontSp)
         }
     }
-    // While selecting nothing blurs: every line has to be readable to be picked.
-    val blur by animateFloatAsState(if (selecting) 0f else blurTarget, tween(BLUR_FADE_MS), label = "line-blur")
+    // While selecting nothing blurs: every line has to be readable to be picked. Nor while a TV's remote is on one.
+    val blur by animateFloatAsState(if (selecting || remote?.inside == true) 0f else blurTarget, tween(BLUR_FADE_MS), label = "line-blur")
 
     val line = item.line
     val description = remember(line, translation) { if (translation == null) line.lead.text else "${line.lead.text}\n$translation" }
@@ -285,6 +290,8 @@ private fun LineItem(
             horizontalAlignment = if (line.oppositeAligned) Alignment.End else Alignment.Start,
             modifier = Modifier
                 .fillMaxWidth()
+                // Before the line's own dimming and blur, which would take the ring with them.
+                .tvFocusRing(color = npInk())
                 .graphicsLayer { alpha = alphaAnim.value }
                 .then(if (blur > 0.25f) Modifier.blur(blur.dp, BlurredEdgeTreatment.Rectangle) else Modifier)
                 .lyricRowTouch(selection, index, description, onTap)
