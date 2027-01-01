@@ -52,6 +52,8 @@ class TrackFinalizer @Inject constructor(
     private val artRecorder: DownloadedArtRecorder? = null,
     /** Holds a FLAC to the picked download quality. */
     private val rateLimit: FlacRateLimit? = null,
+    /** Makes a FLAC smaller a little later, when the listener chose light FLAC or Opus for new downloads. */
+    private val shrinkNew: com.stash.data.download.shrink.ShrinkNewSongs? = null,
 ) {
     /**
      * Embed metadata, commit to library, probe. Caller passes a [Track]
@@ -119,6 +121,10 @@ class TrackFinalizer @Inject constructor(
             trackId = track.id.takeIf { it > 0 },
         )
         val meta: AudioMetadata? = audioExtractor.extract(committed.filePath)
+        runCatching { shrinkNew?.onSaved(committed.filePath.substringAfterLast('.').lowercase()) }.onFailure {
+            if (it is CancellationException) throw it
+            Log.w(TAG, "new song not queued to be made smaller: ${it.message}")
+        }
         // A song with a row was marked by the embedder (by id). One without (search, single downloads) is marked
         // now, by the path it was committed to: the row is written right after, well before the pass looks.
         if (lookupBusy && track.id <= 0 && owed != null) {

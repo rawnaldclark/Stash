@@ -16,6 +16,9 @@
     <string name="notif_downloads_progress_waiting">%1$d of %2$d · %3$d waiting for lossless</string>
     <string name="notif_action_pause">Pause</string>
     <string name="notif_action_resume">Resume</string>
+    <!-- Shrink my library (Settings): the songs downloaded so far are being converted to smaller files. -->
+    <string name="shrink_notification_title">Shrinking your library</string>
+    <string name="shrink_notification_text">%1$d of %2$d songs</string>
     <!-- The phone ran out of space: downloads stop until Resume. -->
     <string name="notif_storage_full_title">Downloads paused</string>
     <string name="notif_storage_full_text">Your phone is out of space. Free up space, then tap Resume.</string>

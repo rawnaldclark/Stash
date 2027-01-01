@@ -601,13 +601,17 @@
     <string name="settings_lossless_tier_hires_48_hint">~40 MB / 4 min</string>
     <string name="settings_lossless_tier_cd">CD (16-bit/44.1 kHz)</string>
     <string name="settings_lossless_tier_cd_hint">~28 MB / 4 min</string>
+    <!-- Under "Light FLAC" and "Opus 192", the two smallest choices for new downloads. -->
+    <string name="settings_lossless_light_hint">~20 MB / 4 min, minus what is too quiet to hear</string>
+    <string name="settings_lossless_opus">Opus 192</string>
+    <string name="settings_lossless_opus_hint">~6 MB / 4 min, close to the original</string>
     <!-- Settings > Audio & Quality > Downloads > FLAC quality, above the choices while a USB DAC is plugged in.
          %1$s = the DAC's name, %2$s = a sample rate such as "96 kHz", %3$s = one of the choices below it, such as "Hi-Res (24-bit/96 kHz)". -->
     <string name="settings_flac_quality_dac">Android says %1$s takes up to %2$s. The match for it: %3$s.</string>
     <!-- The same sheet, under the choices, until the listener has picked one: Stash's own default is marked, but limits nothing. -->
     <string name="settings_flac_quality_not_picked">You haven\'t picked one yet, so songs can still come in higher than the marked choice. Tap a choice to make it the limit, the marked one too.</string>
     <!-- The same sheet, under the choices. -->
-    <string name="settings_flac_quality_note">Pick the most your DAC plays. A song above it is converted on your phone after it downloads. Songs you already have stay as they are.</string>
+    <string name="settings_flac_quality_note">Pick the most your DAC plays. A song above it is converted on your phone after it downloads. Songs you already have stay as they are: Shrink my library, in Library &amp; Storage, converts those.</string>
 
     <!-- Settings > Audio & Quality > HiResOutputSection -->
     <string name="settings_hires_verdict_idle">Play a song to see what it goes through on the way to your ears.</string>
@@ -929,6 +933,105 @@
         <item quantity="other">%d tracks</item>
     </plurals>
     <string name="settings_storage_used_label">Storage used</string>
+
+    <!-- Settings > Library & Storage > Shrink my library: the songs Stash downloaded are converted to smaller files. -->
+    <string name="shrink_title">Shrink my library</string>
+    <!-- Its row, under the title. Then while it runs: "8 of 30 songs done". Then when it is over: "1.6 GB back". -->
+    <string name="shrink_row_desc">Get storage back from the songs you downloaded</string>
+    <string name="shrink_row_running">%1$d of %2$d songs done</string>
+    <string name="shrink_row_done">%1$s back</string>
+    <!-- Beside a large number, such as "1.6": how much storage comes back. %1$s = "GB" or "MB". -->
+    <string name="shrink_back">%1$s back</string>
+    <!-- The library's size, such as "12.1 GB". -->
+    <string name="shrink_now_after">%1$s now, %2$s after</string>
+    <string name="shrink_now">%1$s now</string>
+    <!-- The five levels, biggest files first. -->
+    <string name="shrink_level_96">96 kHz</string>
+    <string name="shrink_level_48">48 kHz</string>
+    <string name="shrink_level_cd">CD quality</string>
+    <string name="shrink_level_light">Light FLAC</string>
+    <string name="shrink_level_opus">Smallest</string>
+    <!-- A mark on the level that matches the USB DAC plugged into the phone. -->
+    <string name="shrink_your_dac">Your DAC</string>
+    <plurals name="shrink_note_khz">
+        <item quantity="one">%1$d song comes down to it. Nothing else changes.</item>
+        <item quantity="other">%1$d songs come down to it. Nothing else changes.</item>
+    </plurals>
+    <plurals name="shrink_note_cd">
+        <item quantity="one">%1$d song comes down to 16-bit / 44.1 kHz.</item>
+        <item quantity="other">%1$d songs come down to 16-bit / 44.1 kHz.</item>
+    </plurals>
+    <plurals name="shrink_note_light">
+        <item quantity="one">%1$d song, still FLAC, minus what is too quiet to hear.</item>
+        <item quantity="other">%1$d songs, still FLAC, minus what is too quiet to hear.</item>
+    </plurals>
+    <plurals name="shrink_note_light_all">
+        <item quantity="one">Your %1$d song, still FLAC, minus what is too quiet to hear.</item>
+        <item quantity="other">All %1$d songs, still FLAC, minus what is too quiet to hear.</item>
+    </plurals>
+    <plurals name="shrink_note_opus">
+        <item quantity="one">%1$d song becomes Opus 192, close to the original.</item>
+        <item quantity="other">%1$d songs become Opus 192, close to the original.</item>
+    </plurals>
+    <plurals name="shrink_note_opus_all">
+        <item quantity="one">Your %1$d song becomes Opus 192, close to the original.</item>
+        <item quantity="other">All %1$d songs become Opus 192, close to the original.</item>
+    </plurals>
+    <string name="shrink_note_none_above">None of your songs are above it.</string>
+    <string name="shrink_note_none_left">Your songs are this small already.</string>
+    <!-- The button. %2$s = a size such as "1.6 GB". -->
+    <plurals name="shrink_cta">
+        <item quantity="one">Shrink %1$d song, get %2$s back</item>
+        <item quantity="other">Shrink %1$d songs, get %2$s back</item>
+    </plurals>
+    <string name="shrink_nothing">Nothing to shrink</string>
+    <!-- The sheet that asks before it starts. In the line, %1$s = one of the "shrink_becomes" texts below, %2$s and %3$s = sizes. -->
+    <plurals name="shrink_ask_title">
+        <item quantity="one">Shrink %1$d song?</item>
+        <item quantity="other">Shrink %1$d songs?</item>
+    </plurals>
+    <plurals name="shrink_ask_line">
+        <item quantity="one">It becomes %1$s, and goes from %2$s to %3$s.</item>
+        <item quantity="other">They become %1$s, and go from %2$s to %3$s.</item>
+    </plurals>
+    <string name="shrink_becomes_96">24-bit / 96 kHz</string>
+    <string name="shrink_becomes_48">24-bit / 48 kHz</string>
+    <string name="shrink_becomes_cd">CD quality</string>
+    <string name="shrink_becomes_light">light FLAC</string>
+    <string name="shrink_becomes_opus">Opus 192</string>
+    <string name="shrink_ask_checked">Each new file is checked before the old one goes.</string>
+    <string name="shrink_ask_yours">Music you added yourself is never touched.</string>
+    <string name="shrink_ask_no_undo">There is no undo. To get a song back in full, download it again.</string>
+    <!-- A switch in the same sheet. %1$s = a FLAC quality such as "Hi-Res 48". -->
+    <string name="shrink_new_title">New downloads too</string>
+    <string name="shrink_new_tier">Sets FLAC quality to %1$s</string>
+    <string name="shrink_new_light">New songs come in as light FLAC</string>
+    <string name="shrink_new_opus">New songs come in as Opus 192</string>
+    <plurals name="shrink_go">
+        <item quantity="one">Shrink %1$d song</item>
+        <item quantity="other">Shrink %1$d songs</item>
+    </plurals>
+    <string name="shrink_not_now">Not now</string>
+    <!-- While it runs: "8 of 30. Now: Song title. Stash keeps going ...". -->
+    <string name="shrink_progress_song">%1$d of %2$d. Now: %3$s. Stash keeps going when you leave this screen.</string>
+    <string name="shrink_progress">%1$d of %2$d. Stash keeps going when you leave this screen.</string>
+    <string name="shrink_progress_paused">%1$d of %2$d. Paused.</string>
+    <string name="shrink_pause">Pause</string>
+    <string name="shrink_carry_on">Carry on</string>
+    <string name="shrink_stop">Stop</string>
+    <!-- When it is over. %2$s = one of the "shrink_becomes" texts, %3$s and %4$s = the library's size before and after. -->
+    <plurals name="shrink_done_line">
+        <item quantity="one">%1$d song is now %2$s. Your library went from %3$s to %4$s.</item>
+        <item quantity="other">%1$d songs are now %2$s. Your library went from %3$s to %4$s.</item>
+    </plurals>
+    <string name="shrink_done_none">No song was changed.</string>
+    <plurals name="shrink_done_left">
+        <item quantity="one">%1$d song stays as it was.</item>
+        <item quantity="other">%1$d songs stay as they were.</item>
+    </plurals>
+    <string name="shrink_done_no_room">Your phone ran out of free space on the way, so it stopped there.</string>
+    <string name="shrink_done">Done</string>
+
     <string name="settings_storage_download_location_label">Download location</string>
     <string name="settings_storage_location_internal">Internal</string>
     <string name="settings_storage_location_external_unknown">External folder (SD card / USB)</string>

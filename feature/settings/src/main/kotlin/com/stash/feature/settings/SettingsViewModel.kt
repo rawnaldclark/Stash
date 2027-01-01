@@ -38,6 +38,7 @@ import com.stash.core.data.db.BackupImportScope
 import com.stash.core.data.db.DatabaseBackupManager
 import com.stash.core.data.db.RestoreUndoneException
 import com.stash.core.data.db.dao.ListeningEventDao
+import com.stash.data.download.shrink.ShrinkLevel
 import com.stash.data.download.YtCookieFiles
 import com.stash.data.download.files.LibrarySizeBreakdown
 import com.stash.data.download.files.LibrarySizeHolder
@@ -2265,6 +2266,18 @@ class SettingsViewModel @Inject constructor(
     fun onLosslessQualityTierChanged(tier: LosslessQualityTier) {
         viewModelScope.launch {
             losslessPrefs.setQualityTier(tier)
+        }
+    }
+
+    /** What new FLAC downloads are made into once they are here: light FLAC or Opus 192; null to keep them as they come. */
+    val smallerDownloads: StateFlow<ShrinkLevel?> =
+        losslessPrefs.smallerDownloads
+            .map { ShrinkLevel.of(it?.level) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun onSmallerDownloadsChanged(level: ShrinkLevel) {
+        viewModelScope.launch {
+            losslessPrefs.setSmallerDownloads(level.name)
         }
     }
 

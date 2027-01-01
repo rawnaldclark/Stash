@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.stash.data.download.files.LibraryRewriteGate
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.mapper.toDomain
@@ -80,6 +81,7 @@ class MetadataBackfillWorker @AssistedInject constructor(
     private val metadataEmbedder: MetadataEmbedder,
     private val albumArtCache: AlbumArtCache,
     private val backfillState: MetadataBackfillState,
+    private val gate: LibraryRewriteGate,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -94,6 +96,8 @@ class MetadataBackfillWorker @AssistedInject constructor(
             val batch = trackDao.getTracksNeedingEmbed(BATCH_SIZE, offset = 0)
             if (batch.isEmpty()) break
             for (entity in batch) {
+                // A pass that moves or shrinks the files has the library: the rest follows when it is done.
+                if (gate.heldBy != null) return Result.retry()
                 processEntity(entity)
                 processed++
                 backfillState.publishProgress(processed, total)

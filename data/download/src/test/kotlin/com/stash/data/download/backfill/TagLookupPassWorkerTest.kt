@@ -41,9 +41,11 @@ class TagLookupPassWorkerTest {
         files.forEach { it.delete() }
     }
 
+    private val gate = com.stash.data.download.files.LibraryRewriteGate()
+
     private fun worker() = TagLookupPassWorker(
         context, params, owed, trackDao, embedder, art, preference, slots,
-        TagPassGuard { id -> id in inUse },
+        TagPassGuard { id -> id in inUse }, gate,
     )
 
     private fun song(id: Long, exists: Boolean = true): TrackEntity {

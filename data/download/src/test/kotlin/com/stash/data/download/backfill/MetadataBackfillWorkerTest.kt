@@ -57,6 +57,8 @@ class MetadataBackfillWorkerTest {
         tempFiles.clear()
     }
 
+    private val gate = com.stash.data.download.files.LibraryRewriteGate()
+
     private fun buildSubject(): MetadataBackfillWorker = MetadataBackfillWorker(
         appContext = context,
         params = workerParams,
@@ -64,6 +66,7 @@ class MetadataBackfillWorkerTest {
         metadataEmbedder = metadataEmbedder,
         albumArtCache = albumArtCache,
         backfillState = backfillState,
+        gate = gate,
     )
 
     private fun newTempAudio(): File =

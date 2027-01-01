@@ -97,12 +97,12 @@ class FlacRateLimit @Inject constructor(
          * 96 to 48, 192 to 48, 88.2 to 44.1 and 96 to 44.1). Dithered, as bits are dropped. Tags and a
          * cover in the file are copied.
          */
+        internal fun resampler(rateHz: Int): String = "aresample=$rateHz:filter_size=128:phase_shift=10:cutoff=0.97"
+
+        /** Brings [input] to [to] in [output]. */
         internal fun buildArgs(input: File, output: File, to: Format): List<String> = buildList {
             addAll(listOf("-v", "error", "-y", "-i", input.absolutePath, "-map", "0", "-c", "copy", "-c:a", "flac", "-af"))
-            add(
-                "aresample=${to.rateHz}:filter_size=128:phase_shift=10:cutoff=0.97:" +
-                    "output_sample_bits=${to.bits}:dither_method=triangular",
-            )
+            add("${resampler(to.rateHz)}:output_sample_bits=${to.bits}:dither_method=triangular")
             // FLAC of more than 16 bits is written from 32-bit samples, of which it keeps the stated number.
             if (to.bits <= CD_BITS) addAll(listOf("-sample_fmt", "s16"))
             else addAll(listOf("-sample_fmt", "s32", "-bits_per_raw_sample", to.bits.toString()))

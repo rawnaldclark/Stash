@@ -58,6 +58,9 @@ class LosslessSourcePreferences @Inject constructor(
     private val bannerDismissedKey = booleanPreferencesKey("home_banner_dismissed")
     private val losslessOfflineDismissedKey = booleanPreferencesKey("lossless_offline_dismissed")
     private val qualityTierKey = stringPreferencesKey("lossless_quality_tier")
+    // Shrink my library's "New downloads too" for the two levels that are no quality tier, and since when.
+    private val smallerDownloadsKey = stringPreferencesKey("smaller_downloads")
+    private val smallerSinceKey = longPreferencesKey("smaller_downloads_since")
     private val youtubeFallbackKey = booleanPreferencesKey("youtube_fallback_enabled")
     private val tidalAacFallbackKey = booleanPreferencesKey("tidal_aac_fallback")
     private val downloadModeKey = stringPreferencesKey("download_mode")
@@ -322,8 +325,37 @@ class LosslessSourcePreferences @Inject constructor(
     private fun pickedTier(prefs: Preferences): LosslessQualityTier? =
         prefs[qualityTierKey]?.let { runCatching { LosslessQualityTier.valueOf(it) }.getOrNull() }
 
+    /** Picking a tier also ends [smallerDownloads]: FLAC quality is one choice. */
     suspend fun setQualityTier(tier: LosslessQualityTier) {
-        context.losslessDataStore.edit { prefs -> prefs[qualityTierKey] = tier.name }
+        context.losslessDataStore.edit { prefs ->
+            prefs[qualityTierKey] = tier.name
+            prefs.remove(smallerDownloadsKey)
+            prefs.remove(smallerSinceKey)
+        }
+    }
+
+    /**
+     * What new FLAC downloads are made into once they are in the library: a light FLAC or an Opus file (Shrink my
+     * library's `ShrinkLevel` by name), or null to keep them at the [rateCeiling].
+     */
+    val smallerDownloads: Flow<SmallerDownloads?> = context.losslessDataStore.data.map { prefs ->
+        prefs[smallerDownloadsKey]?.let { SmallerDownloads(it, prefs[smallerSinceKey] ?: Long.MAX_VALUE) }
+    }.distinctUntilChanged().catch { emit(null) }
+
+    /** @property since when it was asked for, in epoch ms: songs that were there before stay as they are. */
+    data class SmallerDownloads(val level: String, val since: Long)
+
+    suspend fun setSmallerDownloads(level: String?, now: Long = System.currentTimeMillis()) {
+        context.losslessDataStore.edit { prefs ->
+            if (level == null) {
+                prefs.remove(smallerDownloadsKey)
+                prefs.remove(smallerSinceKey)
+            } else {
+                // Asked for again, it goes on from where it was.
+                if (prefs[smallerDownloadsKey] == null) prefs[smallerSinceKey] = now
+                prefs[smallerDownloadsKey] = level
+            }
+        }
     }
 
     private fun defaultQualityTier(prefs: Preferences): LosslessQualityTier {

@@ -426,4 +426,21 @@ data class TrackEntity(
      */
     @ColumnInfo(name = "cloud_uri")
     val cloudUri: String? = null,
-)
+
+    /**
+     * v85: what Shrink my library made of this song's file: a `ShrinkLevel`'s name ("LIGHT", "OPUS", ...), or
+     * [SHRUNK_KEEP_FULL] for a song whose full FLAC the listener asked for by hand since. NULL = the file is as it was
+     * downloaded.
+     *
+     * A song shrunk to Opus is no longer FLAC, and would be what the FLAC upgrade looks for: without this, "Upgrade to
+     * FLAC after sync" downloaded the big file again. And nothing else tells a light FLAC from a CD-quality one.
+     * Cleared when the song is downloaded again; kept when its file only moves.
+     */
+    @ColumnInfo(name = "shrunk_to")
+    val shrunkTo: String? = null,
+) {
+    companion object {
+        /** In [shrunkTo]: the listener asked for this song's full FLAC, so shrinking new downloads leaves it alone. */
+        const val SHRUNK_KEEP_FULL = "FULL"
+    }
+}

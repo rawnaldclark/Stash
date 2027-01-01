@@ -11,6 +11,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.stash.core.data.db.dao.FlacUpgradeQueueDao
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.lossless.LosslessUpgrader
 import com.stash.core.data.mapper.toDomain
 import com.stash.core.data.sync.SyncNotificationManager
@@ -75,7 +76,8 @@ class FlacUpgradeWorker @AssistedInject constructor(
         var skipped = 0
         try {
             pending.forEachIndexed { index, trackId ->
-                val track = trackDao.getById(trackId)?.toDomain()
+                val row = trackDao.getById(trackId)
+                val track = row?.toDomain()
                 if (track == null) {
                     // Track deleted since the snapshot — CASCADE already
                     // dropped the row; the status write is a harmless no-op.
@@ -89,9 +91,19 @@ class FlacUpgradeWorker @AssistedInject constructor(
                     Log.i(TAG, "skipping track $trackId: the user picked its audio")
                     queueDao.setStatus(trackId, FlacUpgradeStatus.NO_MATCH)
                     skipped++
+                } else if (autoSweep && row.shrunkTo != null) {
+                    // The listener shrank this song after the sweep was queued: the small file is what they want.
+                    Log.i(TAG, "skipping track $trackId: it was made smaller on purpose")
+                    queueDao.setStatus(trackId, FlacUpgradeStatus.NO_MATCH)
+                    skipped++
                 } else {
                     val status = when (losslessUpgrader.upgradeToLossless(track, sweep = true)) {
-                        UpgradeResult.Upgraded -> { upgraded++; FlacUpgradeStatus.DONE }
+                        UpgradeResult.Upgraded -> {
+                            upgraded++
+                            // Asked for by hand: it stays full when new downloads are made smaller.
+                            if (!autoSweep) trackDao.setShrunkTo(trackId, TrackEntity.SHRUNK_KEEP_FULL)
+                            FlacUpgradeStatus.DONE
+                        }
                         UpgradeResult.NoMatch -> {
                             noMatch++
                             trackDao.setFlacNoMatchAt(trackId, System.currentTimeMillis())

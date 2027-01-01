@@ -279,7 +279,7 @@ class MoveLibraryCoordinator @Inject constructor(
 
         // DB write first so a crash before delete leaves a duplicate (harmless)
         // rather than a dangling DB pointer.
-        trackDao.markAsDownloaded(track.id, target.uri.toString(), localFile.length())
+        trackDao.markAsDownloaded(track.id, target.uri.toString(), localFile.length(), keepShrunk = true)
         // A legacy library can have two rows on one internal file (an import
         // that took a downloaded song's name). The file stays while another row
         // records it: that row moves later in this pass to its own copy, and
