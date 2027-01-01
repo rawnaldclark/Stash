@@ -40,9 +40,11 @@ import org.robolectric.annotation.Config
 
 /** [CarLyrics] on a real ExoPlayer, with the events the playback service gets from it. The sources are fakes, a minute each. */
 @OptIn(UnstableApi::class)
-@RunWith(RobolectricTestRunner::class)
+@RunWith(org.robolectric.ParameterizedRobolectricTestRunner::class)
 @Config(sdk = [33])
-class CarLyricsPlayerTest {
+class CarLyricsPlayerTest(private val run: Int) {
+    companion object { @JvmStatic @org.robolectric.ParameterizedRobolectricTestRunner.Parameters(name = "{0}") fun runs() = (1..20).map { arrayOf<Any>(it) } }
+
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val scope = CoroutineScope(Dispatchers.Main)
 

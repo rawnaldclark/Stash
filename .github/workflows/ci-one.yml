@@ -1,0 +1,38 @@
+name: One test run
+
+on:
+  push:
+    branches: ['ci/**']
+
+permissions:
+  contents: read
+
+jobs:
+  one:
+    name: The tests asked for
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+      - run: chmod +x gradlew
+      - uses: ./.github/actions/setup-ndk
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-4.13-i6-sdk-26-27-33-34
+      - run: bash .github/ci-run.sh
+      - if: always()
+        run: python3 .github/ci-summary.py > summary.txt; cat summary.txt
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: summary
+          path: summary.txt
+          retention-days: 3
