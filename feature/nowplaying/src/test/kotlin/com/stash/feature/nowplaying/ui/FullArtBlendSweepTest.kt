@@ -53,7 +53,7 @@ class FullArtBlendSweepTest {
         // so the blend keeps exactly g there, and nothing above the melt line at any grow.
         assertEquals(0.5f, blendKeepAlpha(artAlpha = 1f, grow = 0.5f, at = 1f), 1e-6f)
         assertEquals(0f, blendKeepAlpha(artAlpha = 1f, grow = 0.5f, at = 0f), 0f)
-        assertEquals(0.1f, blendKeepAlpha(artAlpha = 1f, grow = 0.9f, at = 1f), 1e-6f)
+        assertEquals(0.9f, blendKeepAlpha(artAlpha = 1f, grow = 0.9f, at = 1f), 1e-6f)
     }
 
     @Test
