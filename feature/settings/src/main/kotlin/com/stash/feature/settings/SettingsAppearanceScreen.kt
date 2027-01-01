@@ -1,5 +1,6 @@
 package com.stash.feature.settings
 
+import com.stash.core.ui.components.isTv
 import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.settings.components.settingsTarget
@@ -336,34 +337,37 @@ fun SettingsAppearanceScreen(
             )
         }
 
-        SettingsSectionLabel(stringResource(R.string.settings_nav_order_section))
-        Text(
-            text = stringResource(R.string.settings_nav_order_subtitle),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-        SettingsGroupCard(
-            rows = listOf(
-                {
-                    NavOrderRows(
-                        order = navOrder,
-                        scrollState = scrollState,
-                        onMove = viewModel::onNavTabMoved,
-                        modifier = Modifier.settingsTarget(SettingsKey.NAV_ORDER),
-                    )
-                },
-                {
-                    TextButton(
-                        onClick = viewModel::onNavOrderReset,
-                        enabled = navOrder != NavTab.entries,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    ) {
-                        Text(stringResource(R.string.settings_nav_order_reset))
-                    }
-                },
-            ),
-        )
+        // A TV has its tabs down the side and no finger to drag them with.
+        if (!isTv()) {
+            SettingsSectionLabel(stringResource(R.string.settings_nav_order_section))
+            Text(
+                text = stringResource(R.string.settings_nav_order_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+            SettingsGroupCard(
+                rows = listOf(
+                    {
+                        NavOrderRows(
+                            order = navOrder,
+                            scrollState = scrollState,
+                            onMove = viewModel::onNavTabMoved,
+                            modifier = Modifier.settingsTarget(SettingsKey.NAV_ORDER),
+                        )
+                    },
+                    {
+                        TextButton(
+                            onClick = viewModel::onNavOrderReset,
+                            enabled = navOrder != NavTab.entries,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        ) {
+                            Text(stringResource(R.string.settings_nav_order_reset))
+                        }
+                    },
+                ),
+            )
+        }
 
         SettingsSectionLabel(stringResource(R.string.settings_open_stash_on_section))
         SettingsGroupCard(
