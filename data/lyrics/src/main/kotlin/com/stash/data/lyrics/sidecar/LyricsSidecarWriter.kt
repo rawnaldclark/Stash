@@ -185,7 +185,7 @@ class LyricsSidecarWriter @Inject constructor(
         if (existing != null && track.source == MusicSource.DEVICE) {
             val text = context.contentResolver.openInputStream(existing.uri)
                 ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-            if (text == null || STASH_LRC_MARK !in text) return
+            if (text == null || SongLyricsFiles.STASH_LRC_MARK !in text) return
         }
         val target = existing ?: cursor.createFile(mime, filename) ?: run {
             Log.w(TAG, "Could not create SAF sidecar '$filename' under ${cursor.uri}")
