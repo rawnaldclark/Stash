@@ -57,7 +57,7 @@ Go to **Settings › Audio & Quality › Download quality**. The smallest choice
 
 ## Can I download as MP3?
 
-No. Stash keeps the file as the source sends it, because turning one compressed format into another only loses quality. Nearly every phone, computer and car plays these files.
+No. Turning one compressed format into another only loses quality, so Stash doesn't do that. Nearly every phone, computer and car plays the files it saves.
 
 ## What's in a downloaded file?
 
