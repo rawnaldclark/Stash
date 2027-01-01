@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -359,6 +360,29 @@ class HomeSectionsPreference @Inject constructor(
     /** The same, read synchronously: the tab this launch's NavHost starts on. */
     val startTabNow: StartTab get() = startTabState.value
 
+    // Bottom bar order: in the launch prefs like Open Stash on, so the first frame has it and
+    // the tabs don't jump into place after the app opens.
+    private val navOrderState = MutableStateFlow(
+        effectiveNavOrder(launchPrefs.getString(NAV_ORDER_KEY, null).toKeys()),
+    )
+
+    /** Settings > Appearance > Navigation bar: every tab, in the order shown. */
+    val navOrder: StateFlow<List<NavTab>> = navOrderState.asStateFlow()
+
+    /** Moves [tab] to index [to] and saves the whole order. */
+    fun moveNavTab(tab: NavTab, to: Int) {
+        val order = navOrderState.value.toMutableList()
+        order.remove(tab)
+        order.add(to.coerceIn(0, order.size), tab)
+        launchPrefs.edit().putString(NAV_ORDER_KEY, order.joinToString(",") { it.name }).apply()
+        navOrderState.value = order
+    }
+
+    fun resetNavOrder() {
+        launchPrefs.edit().remove(NAV_ORDER_KEY).apply()
+        navOrderState.value = NavTab.entries.toList()
+    }
+
     /**
      * What Home actually renders: [order] minus [hidden], and minus Community while its switch is off.
      *
@@ -458,5 +482,6 @@ class HomeSectionsPreference @Inject constructor(
     internal companion object {
         const val START_TAB_PREFS = "start_tab"
         const val START_TAB_KEY = "start_tab"
+        const val NAV_ORDER_KEY = "nav_order"
     }
 }

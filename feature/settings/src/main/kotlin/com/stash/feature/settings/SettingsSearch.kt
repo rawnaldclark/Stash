@@ -1,6 +1,7 @@
 package com.stash.feature.settings
 
 import android.content.Context
+import com.stash.core.ui.components.isTv
 import com.stash.feature.settings.components.SettingsKey
 
 /** Where a search result lives; the hub opens that page. */
@@ -88,6 +89,8 @@ private fun words(s: String): List<String> {
  * strings the screens use where there is one, so a renamed row stays findable.
  */
 internal fun settingsSearchIndex(context: Context): List<SettingsSearchEntry> = settingsSearchIndex(context::getString)
+    // Not on a TV, which has no bottom bar to put in order.
+    .filterNot { it.key == SettingsKey.NAV_ORDER && context.isTv() }
 
 /** [settingsSearchIndex] with the string lookup handed in ([s]: a string resource id to its text), for the unit test. */
 internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> {
@@ -191,6 +194,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_search_browse_title), SettingsPage.APPEARANCE, listOf("moods", "moments", "genres", "browse", "tiles", "search tab"), key = SettingsKey.SEARCH_BROWSE),
         SettingsSearchEntry(s(R.string.settings_ui_scale_title), SettingsPage.APPEARANCE, listOf("display size", "text size", "font", "zoom", "bigger", "smaller"), key = SettingsKey.UI_SCALE),
         SettingsSearchEntry(s(R.string.settings_ambient_motion_title), SettingsPage.APPEARANCE, listOf("now playing", "animation", "background", "battery", "ambient style"), key = SettingsKey.AMBIENT_MOTION),
+        SettingsSearchEntry(s(R.string.settings_nav_order_section), SettingsPage.APPEARANCE, listOf("bottom bar", "tabs", "reorder", "order", "buttons"), key = SettingsKey.NAV_ORDER),
         SettingsSearchEntry(s(R.string.settings_open_stash_on_section), SettingsPage.APPEARANCE, listOf("start tab", "launch", "startup"), key = SettingsKey.OPEN_STASH_ON),
         SettingsSearchEntry(s(R.string.settings_language_title), SettingsPage.APPEARANCE, listOf("locale", "translation", "translate"), key = SettingsKey.LANGUAGE),
         // About & Help

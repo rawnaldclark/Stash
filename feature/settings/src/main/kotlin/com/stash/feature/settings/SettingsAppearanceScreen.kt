@@ -1,5 +1,6 @@
 package com.stash.feature.settings
 
+import com.stash.core.ui.components.isTv
 import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.settings.components.settingsTarget
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.data.prefs.AmbientStyle
 import com.stash.core.data.prefs.FullArtBlend
 import com.stash.core.data.prefs.FullArtPan
+import com.stash.core.data.prefs.NavTab
 import com.stash.core.data.prefs.NpTitleAlign
 import com.stash.core.data.prefs.TitleButton
 import com.stash.core.data.prefs.NowPlayingPreference
@@ -96,11 +99,19 @@ fun SettingsAppearanceScreen(
     val fullArtBlend by viewModel.fullArtBlend.collectAsStateWithLifecycle()
     val albumColours by viewModel.albumColours.collectAsStateWithLifecycle()
     val searchBrowseOn by viewModel.searchBrowseOn.collectAsStateWithLifecycle()
+    val navOrder by viewModel.navOrder.collectAsStateWithLifecycle()
+    // The page's own scroll, so holding a dragged tab near the top or bottom can scroll it.
+    val scrollState = rememberScrollState()
     var titleButtonSheet by rememberSaveable { mutableStateOf(false) }
     // As the display size: the slider moves a draft, stored once on release.
     var draftZoom by remember(fullArtZoom) { mutableFloatStateOf(fullArtZoom) }
 
-    SettingsScaffold(title = stringResource(R.string.settings_appearance_title), onBack = onBack, modifier = modifier) {
+    SettingsScaffold(
+        title = stringResource(R.string.settings_appearance_title),
+        onBack = onBack,
+        modifier = modifier,
+        scrollState = scrollState,
+    ) {
         SettingsSectionLabel(stringResource(R.string.settings_theme_section))
         val theme = mutableListOf<@Composable () -> Unit>()
         theme += {
@@ -323,6 +334,38 @@ fun SettingsAppearanceScreen(
                 selected = titleButton,
                 onSelect = viewModel::onTitleButtonChanged,
                 onDismiss = { titleButtonSheet = false },
+            )
+        }
+
+        // A TV has its tabs down the side and no finger to drag them with.
+        if (!isTv()) {
+            SettingsSectionLabel(stringResource(R.string.settings_nav_order_section))
+            Text(
+                text = stringResource(R.string.settings_nav_order_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+            SettingsGroupCard(
+                rows = listOf(
+                    {
+                        NavOrderRows(
+                            order = navOrder,
+                            scrollState = scrollState,
+                            onMove = viewModel::onNavTabMoved,
+                            modifier = Modifier.settingsTarget(SettingsKey.NAV_ORDER),
+                        )
+                    },
+                    {
+                        TextButton(
+                            onClick = viewModel::onNavOrderReset,
+                            enabled = navOrder != NavTab.entries,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        ) {
+                            Text(stringResource(R.string.settings_nav_order_reset))
+                        }
+                    },
+                ),
             )
         }
 
