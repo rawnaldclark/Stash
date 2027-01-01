@@ -20,6 +20,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
@@ -321,6 +322,7 @@ class MainActivity : AppCompatActivity() {
             // Open Stash on (#428): the tab the NavHost starts on. Saved across recreation so a
             // restored back stack always sits on the graph it was saved with.
             val startTab = rememberSaveable { homeSectionsPreference.startTabNow }
+            val navOrder by homeSectionsPreference.navOrder.collectAsStateWithLifecycle()
             val batterySaverOn by batterySaver.isOn.collectAsState()
             StashTheme(darkTheme = darkTheme, amoled = amoledDark) {
                 CompositionLocalProvider(
@@ -334,6 +336,7 @@ class MainActivity : AppCompatActivity() {
                         pendingDeepLink = pendingDeepLink.value,
                         onDeepLinkConsumed = { pendingDeepLink.value = null },
                         startTab = startTab,
+                        navOrder = navOrder,
                         losslessNotices = losslessQuota.noticeEvents,
                         tidyNotices = duplicateCleanupState.pendingNotice,
                         onTidyNoticeShown = duplicateCleanupState::noticeShown,

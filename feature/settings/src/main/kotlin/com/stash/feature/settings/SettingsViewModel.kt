@@ -2190,6 +2190,17 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { homeSectionsPreference.setStartTab(tab) }
     }
 
+    /** Settings > Appearance > Navigation bar: the bottom bar's tabs in order. */
+    val navOrder: StateFlow<List<com.stash.core.data.prefs.NavTab>> = homeSectionsPreference.navOrder
+
+    fun onNavTabMoved(tab: com.stash.core.data.prefs.NavTab, to: Int) {
+        homeSectionsPreference.moveNavTab(tab, to)
+    }
+
+    fun onNavOrderReset() {
+        homeSectionsPreference.resetNavOrder()
+    }
+
     /** Settings > Appearance > Moods & genres in Search: on unless turned off. Its own StateFlow, as [startTab]. */
     val searchBrowseOn: StateFlow<Boolean> = homeSectionsPreference.searchBrowseOn.stateIn(
         viewModelScope,
