@@ -1,6 +1,7 @@
 package com.stash.feature.settings
 
 import android.content.Context
+import com.stash.core.ui.components.isTv
 import com.stash.feature.settings.components.SettingsKey
 
 /** Where a search result lives; the hub opens that page. */
@@ -88,6 +89,8 @@ private fun words(s: String): List<String> {
  * strings the screens use where there is one, so a renamed row stays findable.
  */
 internal fun settingsSearchIndex(context: Context): List<SettingsSearchEntry> = settingsSearchIndex(context::getString)
+    // Not on a TV, which has no bottom bar to put in order.
+    .filterNot { it.key == SettingsKey.NAV_ORDER && context.isTv() }
 
 /** [settingsSearchIndex] with the string lookup handed in ([s]: a string resource id to its text), for the unit test. */
 internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> {
