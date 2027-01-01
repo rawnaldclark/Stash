@@ -3,6 +3,7 @@ package com.stash.feature.settings
 import android.content.res.Resources
 import com.stash.core.auth.model.AuthState
 import com.stash.core.model.ThemeMode
+import com.stash.data.download.shrink.ShrinkLevel
 
 /**
  * The current-state subtitles shown under each row of the Settings hub.
@@ -32,6 +33,8 @@ fun settingsHubSummaries(
     /** Connected accounts that live outside [SettingsUiState] (ListenBrainz, cloud storage). */
     otherAccounts: List<String> = emptyList(),
     res: Resources,
+    /** What new FLAC downloads are turned into, when that is smaller than any FLAC quality. */
+    smallerDownloads: ShrinkLevel? = null,
 ): HubSummaries {
     val mode = if (streamingEnabled) res.getString(R.string.settings_mode_online) else res.getString(R.string.settings_mode_offline)
     val cellular = if (streamOnCellular) res.getString(R.string.settings_summary_cellular_on) else res.getString(R.string.settings_summary_cellular_off)
@@ -41,7 +44,7 @@ fun settingsHubSummaries(
     val audioQuality = when (state.downloadMode) {
         com.stash.core.model.DownloadMode.LOSSLESS -> {
             val shortLossless = state.losslessQualityTier.displayLabel.substringBefore(" (")
-            res.getString(R.string.settings_summary_lossless, shortLossless)
+            smallerDownloads?.let { res.getString(it.downloadsLabelRes) } ?: res.getString(R.string.settings_summary_lossless, shortLossless)
         }
         com.stash.core.model.DownloadMode.AAC -> "AAC 320"
         com.stash.core.model.DownloadMode.OPUS -> res.getString(R.string.settings_summary_opus, state.audioQuality.label)

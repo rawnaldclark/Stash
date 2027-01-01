@@ -123,8 +123,9 @@ class SongShrinker @Inject constructor(
                 val stamp = stampOf(song.filePath)
                 val head = stamp?.let { openOf(song.filePath) }?.buffered()?.use(FlacHead::read)
                 if (stamp == null || head == null) return@withContext song
-                record(song.filePath, song.filePath, stamp.bytes, "flac", head.format, song.durationMs, song.shrunkTo)
-                song.copy(fileSizeBytes = stamp.bytes, sampleRateHz = head.format.rateHz, bitsPerSample = head.format.bits)
+                val mark = markOf(head, song.shrunkTo)
+                record(song.filePath, song.filePath, stamp.bytes, "flac", head.format, song.durationMs, mark)
+                song.copy(fileSizeBytes = stamp.bytes, sampleRateHz = head.format.rateHz, bitsPerSample = head.format.bits, shrunkTo = mark)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -146,7 +147,7 @@ class SongShrinker @Inject constructor(
         val goal = level.goalFor(head, row.shrunkTo)
         if (goal == null) {
             // The row said there was something to do: put right what it says of its file.
-            record(path, path, stamp.bytes, "flac", head.format, row.durationMs, row.shrunkTo ?: level.name.takeIf { head.channels > 2 })
+            record(path, path, stamp.bytes, "flac", head.format, row.durationMs, markOf(head, row.shrunkTo))
             return Outcome.Kept
         }
 
@@ -320,6 +321,8 @@ class SongShrinker @Inject constructor(
         }
         return stamp?.takeIf { it.bytes > 0 }
     }
+
+    private fun markOf(head: FlacHead, mark: String?) = if (head.channels > 2) ShrinkLevel.SURROUND else mark
 
     private fun openOf(path: String): InputStream? =
         if (path.startsWith("content://")) context.contentResolver.openInputStream(Uri.parse(path)) else File(path.removePrefix("file://")).inputStream()

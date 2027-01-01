@@ -33,6 +33,7 @@ enum class ShrinkLevel(
         if (shrunkTo == name) return null
         // A light file's saving is in how its samples are rounded, and any other FLAC pass would undo it.
         if (shrunkTo == LIGHT.name && this != OPUS) return null
+        if (shrunkTo == SURROUND && (this == LIGHT || this == OPUS)) return null
         return when (this) {
             KHZ_96, KHZ_48, CD -> FlacRateLimit.targetFor(has.format, tier!!)?.let(ShrinkGoal::Limit)
             // More than two channels would need a mapping of their own in both; such songs stay as they are.
@@ -42,6 +43,12 @@ enum class ShrinkLevel(
     }
 
     companion object {
+        /**
+         * In a song's `shrunk_to`: its file has more than two channels, which [LIGHT] and [OPUS] leave alone. Only the file
+         * says so, so a song is offered for them once, and then no more.
+         */
+        const val SURROUND = "SURROUND"
+
         fun of(name: String?): ShrinkLevel? = entries.firstOrNull { it.name == name }
 
         /** The level that suits a DAC that stops at [maxRateHz]; null when it plays everything there is. */

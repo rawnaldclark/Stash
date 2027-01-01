@@ -271,6 +271,14 @@ class SongShrinkerTest {
         coVerify { dao.recordShrunkFile(old.absolutePath, old.absolutePath, old.length(), "flac", any(), 44_100, 16, null) }
     }
 
+    @Test fun `a song with more than two channels is left, and remembered as one`() {
+        old.writeBytes(flacBytes(Format(48_000, 24), channels = 6, sound = 1_000_000))
+        song(shrunkTo = ShrinkLevel.LIGHT.name)
+        assertThat(shrink(ShrinkLevel.OPUS)).isEqualTo(Outcome.Kept)
+        assertThat(ffmpeg.runs).isEmpty()
+        coVerify { dao.recordShrunkFile(old.absolutePath, old.absolutePath, old.length(), "flac", any(), 48_000, 24, ShrinkLevel.SURROUND) }
+    }
+
     @Test fun `what a row doesn't say is read from the file, once`() = runBlocking {
         val bare = ShrinkableTrack(1, "Song", "Artist", "Album", null, null, old.absolutePath, 0, 2_000, null, null, null)
         val known = shrinker().known(bare)

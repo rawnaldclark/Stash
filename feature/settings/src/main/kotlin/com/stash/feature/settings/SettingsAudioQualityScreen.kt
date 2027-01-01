@@ -411,8 +411,11 @@ private fun TidalAacFallbackRow(checked: Boolean, onCheckedChange: (Boolean) -> 
 
 /** The two levels that are no tier, as a choice for new downloads. */
 @Composable
-private fun ShrinkLevel.downloadsLabel(): String =
-    stringResource(if (this == ShrinkLevel.OPUS) R.string.settings_lossless_opus else R.string.shrink_level_light)
+private fun ShrinkLevel.downloadsLabel(): String = stringResource(downloadsLabelRes)
+
+/** The name of this level as a choice for new downloads. */
+internal val ShrinkLevel.downloadsLabelRes: Int
+    get() = if (this == ShrinkLevel.OPUS) R.string.settings_lossless_opus else R.string.shrink_level_light
 
 @Composable
 internal fun LosslessQualityTier.displayLabel(): String = when (this) {

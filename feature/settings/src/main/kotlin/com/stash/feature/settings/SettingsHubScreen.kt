@@ -96,7 +96,8 @@ fun SettingsHubScreen(
         if (listenBrainz is com.stash.feature.settings.components.ListenBrainzState.Connected) add("ListenBrainz")
         cloudAccounts.map { it.account.provider.displayName }.distinct().forEach(::add)
     }
-    val summaries = settingsHubSummaries(uiState, versionName, streamingEnabled, streamOnCellular, otherAccounts, context.resources)
+    val smallerDownloads by viewModel.smallerDownloads.collectAsStateWithLifecycle()
+    val summaries = settingsHubSummaries(uiState, versionName, streamingEnabled, streamOnCellular, otherAccounts, context.resources, smallerDownloads)
     val addonsHub: com.stash.feature.settings.addons.AddonsHubViewModel = hiltViewModel()
     val addonRows by addonsHub.rows.collectAsStateWithLifecycle()
 

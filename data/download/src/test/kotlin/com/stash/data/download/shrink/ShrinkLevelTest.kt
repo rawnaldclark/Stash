@@ -41,6 +41,10 @@ class ShrinkLevelTest {
         assertThat(goal(ShrinkLevel.LIGHT, 96_000, 24, channels = 6)).isNull()
         assertThat(goal(ShrinkLevel.OPUS, 96_000, 24, channels = 6)).isNull()
         assertThat(goal(ShrinkLevel.KHZ_48, 96_000, 24, channels = 6)).isEqualTo(ShrinkGoal.Limit(Format(48_000, 24)))
+        // Found out once, by either level: then neither offers it again (a plan doesn't know the channels), and the limits still do.
+        assertThat(goal(ShrinkLevel.LIGHT, 96_000, 24, shrunkTo = ShrinkLevel.SURROUND)).isNull()
+        assertThat(goal(ShrinkLevel.OPUS, 96_000, 24, shrunkTo = ShrinkLevel.SURROUND)).isNull()
+        assertThat(goal(ShrinkLevel.KHZ_48, 96_000, 24, shrunkTo = ShrinkLevel.SURROUND)).isEqualTo(ShrinkGoal.Limit(Format(48_000, 24)))
     }
 
     @Test fun `a DAC is offered what it can play, and nothing when it plays everything`() {
