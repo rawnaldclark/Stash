@@ -36,8 +36,9 @@ data class ShrinkPlan(
 /**
  * @property libraryBytes all the music in the library, whatever its format, as its rows say.
  * @property songs how many songs that is.
+ * @property covers some of its covers, to draw it with.
  */
-data class ShrinkPlans(val libraryBytes: Long, val songs: Int, val levels: List<ShrinkPlan>) {
+data class ShrinkPlans(val libraryBytes: Long, val songs: Int, val levels: List<ShrinkPlan>, val covers: List<String> = emptyList()) {
     operator fun get(level: ShrinkLevel): ShrinkPlan = levels.first { it.level == level }
 }
 
@@ -98,6 +99,7 @@ class LibraryShrinker internal constructor(
             libraryBytes = trackDao.downloadedBytesTotal(),
             songs = trackDao.downloadedCount(),
             levels = ShrinkLevel.entries.map { planOf(it, songs) },
+            covers = trackDao.biggestCovers(COVERS),
         )
     }
 
@@ -185,6 +187,7 @@ class LibraryShrinker internal constructor(
         private const val TAG = "LibraryShrinker"
         internal const val OWNER = "Shrink my library"
         private const val GATE_POLL_MS = 1_000L
+        private const val COVERS = 24
         private const val STOP_SETTLES_MS = 700L
 
         internal fun planOf(level: ShrinkLevel, songs: List<ShrinkableTrack>): ShrinkPlan {

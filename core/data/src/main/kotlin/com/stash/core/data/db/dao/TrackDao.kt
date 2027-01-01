@@ -577,6 +577,18 @@ interface TrackDao {
     )
     suspend fun getShrinkable(): List<ShrinkableTrack>
 
+    /** The covers of the library's [limit] biggest songs, whatever their format, one to a cover. */
+    @Query(
+        """
+        SELECT COALESCE(NULLIF(album_art_path, ''), album_art_url) AS cover FROM tracks
+        WHERE is_downloaded = 1 AND COALESCE(NULLIF(album_art_path, ''), album_art_url, '') != ''
+        GROUP BY cover
+        ORDER BY MAX(file_size_bytes) DESC, cover
+        LIMIT :limit
+        """
+    )
+    suspend fun biggestCovers(limit: Int): List<String>
+
     /** [getShrinkable]'s songs that came in at or after [since] and that nothing has shrunk, or been told to leave, yet. */
     @Query(
         """

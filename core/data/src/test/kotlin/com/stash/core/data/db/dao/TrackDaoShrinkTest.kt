@@ -41,11 +41,15 @@ class TrackDaoShrinkTest {
         downloaded: Boolean = true,
         shrunkTo: String? = null,
         added: Long = 1_000,
+        cover: String? = null,
+        art: String? = null,
+        bytes: Long = 30_000_000,
     ) = dao.insert(
         TrackEntity(
             id = id, title = "Track $id", artist = "Artist", canonicalTitle = "track $id", canonicalArtist = "artist",
-            source = source, filePath = path, fileFormat = format, isDownloaded = downloaded, fileSizeBytes = 30_000_000,
+            source = source, filePath = path, fileFormat = format, isDownloaded = downloaded, fileSizeBytes = bytes,
             sampleRateHz = 96_000, bitsPerSample = 24, shrunkTo = shrunkTo, dateAdded = Instant.ofEpochMilli(added),
+            albumArtUrl = cover, albumArtPath = art,
         ),
     )
 
@@ -61,6 +65,17 @@ class TrackDaoShrinkTest {
         insert(9, shrunkTo = "CD")
 
         assertEquals(listOf(1L, 2L, 9L), dao.getShrinkable().map { it.id })
+    }
+
+    @Test fun `the covers are those of the biggest songs of any format, each once`() = runTest {
+        insert(1, format = "opus", cover = "https://a", bytes = 5)
+        insert(2, cover = "https://b", art = "/kept/b.jpg", bytes = 9)
+        insert(3, cover = "https://a", bytes = 20)
+        insert(4, cover = "https://c", art = "", bytes = 7)
+        insert(5, bytes = 90)
+        insert(6, cover = "https://d", bytes = 99, downloaded = false)
+        assertEquals(listOf("https://a", "/kept/b.jpg", "https://c"), dao.biggestCovers(24))
+        assertEquals(listOf("https://a"), dao.biggestCovers(1))
     }
 
     @Test fun `new songs are those since the choice that nothing was decided for`() = runTest {

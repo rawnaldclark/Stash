@@ -179,10 +179,6 @@ private fun PickPart(state: ShrinkUiState, onPick: (ShrinkLevel) -> Unit, onAsk:
     val plans = state.plans ?: return
     val plan = plans[state.level]
     val total = plans.libraryBytes
-    // The strips are of the library's biggest songs, one cover to an album.
-    val covers = remember(plans) {
-        plans.levels.flatMap { it.songs }.distinctBy { it.id }.sortedByDescending { it.fileSizeBytes }.mapNotNull { it.cover }.distinct().take(STRIP_COVERS)
-    }
     WithPinnedButton(
         button = {
             val n = plan.songs.size
@@ -194,7 +190,7 @@ private fun PickPart(state: ShrinkUiState, onPick: (ShrinkLevel) -> Unit, onAsk:
         },
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 BigSize(plan.freedBytes, 72)
                 Text(
                     if (plan.songs.isEmpty()) stringResource(R.string.shrink_now, sizeText(total))
@@ -212,7 +208,7 @@ private fun PickPart(state: ShrinkUiState, onPick: (ShrinkLevel) -> Unit, onAsk:
                     plan = plans[level],
                     libraryBytes = total,
                     librarySongs = plans.songs,
-                    covers = covers,
+                    covers = plans.covers,
                     selected = level == state.level,
                     yourDac = level == state.dacLevel,
                     onPick = { onPick(level) },
@@ -659,6 +655,5 @@ internal fun sizeParts(bytes: Long): Pair<String, String> {
 internal fun sizeText(bytes: Long): String = sizeParts(bytes).let { (number, unit) -> "$number $unit" }
 
 private const val MOVE_MS = 300
-private const val STRIP_COVERS = 24
 private val FAN_TOP = listOf(26.dp, 12.dp, 0.dp)
 private val FAN_DIM = listOf(1f, 0.8f, 0.55f)
