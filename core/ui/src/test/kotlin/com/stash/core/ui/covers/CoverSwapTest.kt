@@ -173,6 +173,30 @@ class CoverSwapTest {
         assertThat(state.settled).isEqualTo("b, bigger")
     }
 
+    @Test fun `a picture still loading stops nothing and leaves nothing empty`() {
+        start()
+        to("b", 1)
+        after(500)
+        val picture = CompletableDeferred<Unit>()
+        ready = { picture.await() }
+        val at = state.done.value
+        to("b, bigger", 1)
+        after(200)
+        assertThat(state.swap).isEqualTo(Swap("a", "b", on = true))
+        assertThat(state.done.value).isGreaterThan(at + 0.1f)
+        after(400)
+        // Settled, with the picture it has: the other address is shown once its picture is there.
+        assertThat(state.swap).isNull()
+        assertThat(state.settled).isEqualTo("b")
+        assertThat(built).containsExactly("a", "b").inOrder()
+        picture.complete(Unit)
+        frames()
+        after(50)
+        assertThat(state.swap).isNull()
+        assertThat(state.settled).isEqualTo("b, bigger")
+        assertThat(built).containsExactly("a", "b", "b, bigger").inOrder()
+    }
+
     @Test fun `a list played from the top, over another list's top, is a new song`() {
         start()
         song = "other"

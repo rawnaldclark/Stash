@@ -12,9 +12,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.stash.core.model.CoverTransition
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** How long a new cover's picture may keep the old one waiting: the swap then goes ahead without it. */
@@ -119,19 +120,22 @@ fun rememberCoverSwapState(
 ): CoverSwapState {
     val state = remember { CoverSwapState(cover, song, place) }
     // As it was when this cover came: a swipe ending a moment later doesn't start an animation.
-    val animated = remember(cover) {
-        animate && transition != null &&
-            Snapshot.withoutReadObservation { state.swap != null || (state.lastSong != null && song != state.lastSong) }
-    }
+    val animated = remember(cover) { animate && transition != null && state.lastSong != null }
     val currentSong by rememberUpdatedState(song)
     val currentPlace by rememberUpdatedState(place)
     val currentReady by rememberUpdatedState(ready)
+    // The movement goes on by itself: a newer cover may have to wait for its picture, and nothing stops meanwhile.
+    val movement = rememberCoroutineScope()
     LaunchedEffect(cover, transition == null) {
         if (!animated || transition == null) {
             state.show(cover, currentSong, currentPlace)
+            return@LaunchedEffect
+        }
+        if (cover != state.settled) withTimeoutOrNull(PICTURE_WAIT_MS) { currentReady(cover) }
+        if (state.swap == null && currentSong == state.lastSong) {
+            state.show(cover, currentSong, currentPlace)
         } else {
-            if (cover != state.settled) withTimeoutOrNull(PICTURE_WAIT_MS) { currentReady(cover) }
-            state.swapTo(cover, currentSong, currentPlace)
+            movement.launch { state.swapTo(cover, currentSong, currentPlace) }
         }
     }
     // The next song can carry the same cover: its place still counts for the way the one after it goes.
