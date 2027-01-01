@@ -35,13 +35,15 @@ class FileDeleterTest {
         verify(exactly = 1) { ops.delete(DOCUMENT) }
     }
 
-    @Test fun `only an imported song in the picked folder keeps its file`() {
+    @Test fun `only the listener's own file keeps its place`() {
         fun song(source: MusicSource, path: String?) =
             TrackEntity(title = "505", artist = "Arctic Monkeys", source = source, filePath = path).fileToDeleteWithBlock()
 
         assertThat(song(MusicSource.SPOTIFY, DOCUMENT)).isEqualTo(DOCUMENT)
         assertThat(song(MusicSource.LOCAL, DOCUMENT)).isNull()
         assertThat(song(MusicSource.LOCAL, "/data/user/0/com.stash.app/files/music/505.mp3")).isNotNull()
+        assertThat(song(MusicSource.DEVICE, DOCUMENT)).isNull()
+        assertThat(song(MusicSource.DEVICE, "/storage/emulated/0/Music/505.mp3")).isNull()
         assertThat(song(MusicSource.YOUTUBE, null)).isNull()
         assertThat(song(MusicSource.YOUTUBE, "")).isNull()
     }

@@ -123,6 +123,6 @@ class OwnFileIndex(files: List<OwnFile>) {
          */
         private fun canBeStoodInFor(track: Track): Boolean =
             !track.isDownloaded && !track.isScannedSong && track.matchPickedAt == null &&
-                track.soundCloudId == null && track.source != MusicSource.CLOUD && track.source != MusicSource.SOUNDCLOUD
+                track.soundCloudId == null && track.source != MusicSource.CLOUD && track.source != MusicSource.DEVICE && track.source != MusicSource.SOUNDCLOUD
     }
 }

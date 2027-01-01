@@ -1264,7 +1264,7 @@ class NowPlayingViewModel @Inject constructor(
     fun flagCurrentTrackAsWrongMatch() {
         val track = _uiState.value.currentTrack ?: return
         // A cloud song is the user's own file, not a match: nothing to flag or swap.
-        if (track.source == com.stash.core.model.MusicSource.CLOUD || track.source == com.stash.core.model.MusicSource.SOUNDCLOUD || track.soundCloudId != null) return
+        if (track.source == com.stash.core.model.MusicSource.DEVICE || track.source == com.stash.core.model.MusicSource.CLOUD || track.source == com.stash.core.model.MusicSource.SOUNDCLOUD || track.soundCloudId != null) return
         launchUserAction {
             // Persisted first: flagging a stream's transient id flagged no row, yet said "Flagged".
             val trackId = persistOrNull(track) ?: run {
@@ -1403,7 +1403,7 @@ class NowPlayingViewModel @Inject constructor(
         val track = _uiState.value.currentTrack ?: return
         if (track.isFlac) return
         // A cloud song (Dropbox / OneDrive) is the user's own file: never replaced by an online match.
-        if (track.source == com.stash.core.model.MusicSource.CLOUD || track.source == com.stash.core.model.MusicSource.SOUNDCLOUD || track.soundCloudId != null) return
+        if (track.source == com.stash.core.model.MusicSource.DEVICE || track.source == com.stash.core.model.MusicSource.CLOUD || track.source == com.stash.core.model.MusicSource.SOUNDCLOUD || track.soundCloudId != null) return
         // An All Songs file is the user's own file: never replaced by an online match.
         if (track.isScannedSong) return
         launchUserAction {
@@ -1455,7 +1455,13 @@ class NowPlayingViewModel @Inject constructor(
                 playerRepository.skipNext()
                 val deleted = musicRepository.deleteTrack(track)
                 _userMessages.tryEmit(
-                    appContext.getString(if (deleted) R.string.np_msg_deleted_device else R.string.np_err_delete_song),
+                    appContext.getString(
+                        when {
+                            !deleted -> R.string.np_err_delete_song
+                            track.source == com.stash.core.model.MusicSource.DEVICE -> R.string.np_msg_removed_user_file
+                            else -> R.string.np_msg_deleted_device
+                        },
+                    ),
                 )
             }
         }

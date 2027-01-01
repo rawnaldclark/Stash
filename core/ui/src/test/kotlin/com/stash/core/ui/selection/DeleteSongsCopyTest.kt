@@ -45,6 +45,15 @@ class DeleteSongsCopyTest {
     }
 
     @Test
+    fun `the listener's own file always stays, and the question says so`() {
+        val own = song(MusicSource.DEVICE, "content://tree/primary%3AMusic/document/505.mp3")
+        listOf(false, true).forEach {
+            assertThat(deleteSongBody(own, alsoBlock = it, resources))
+                .isEqualTo("“505” by Arctic Monkeys will be removed from your library. Its file stays where it is.")
+        }
+    }
+
+    @Test
     fun `several songs say it once`() {
         assertThat(deleteSongsBody(listOf(download, imported, download), alsoBlock = false, resources))
             .isEqualTo("3 songs will be removed from your library and deleted from this device.")

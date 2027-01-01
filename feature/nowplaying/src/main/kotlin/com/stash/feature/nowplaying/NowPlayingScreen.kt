@@ -746,6 +746,7 @@ fun NowPlayingScreen(
             onBrowser = onBrowser,
             isScannedSong = isScannedSong,
             isCloudSong = isCloudSong,
+            isUserFile = track?.source == com.stash.core.model.MusicSource.DEVICE,
             isSoundCloudSong = isSoundCloudSong,
             isPreview = isPreview,
             streams = streams,
@@ -1013,6 +1014,7 @@ fun NowPlayingScreen(
                             // An imported song's file isn't Stash's: the block leaves it in its folder.
                             pendingBlock && track.keepsFileWhenBlocked -> R.string.np_delete_block_body_file_stays
                             pendingBlock -> R.string.np_delete_block_body
+                            track.source == com.stash.core.model.MusicSource.DEVICE -> R.string.np_delete_body_user_file
                             else -> R.string.np_delete_body
                         },
                     ),

@@ -17,12 +17,12 @@ class PlaylistDeleteCopyTest {
     @Test fun `deleting a playlist says which songs stay, and that a block leaves them alone`() {
         assertEquals(
             "“Road trip” is removed, and its songs are deleted from your device, except songs that are also in Liked Songs " +
-                "or another playlist. This cannot be undone.",
+                "or another playlist. Your own files stay on your phone. This cannot be undone.",
             words(deletePlaylistBody(alsoBlock = false), "Road trip"),
         )
         assertEquals(
             "“Road trip” is removed, and its songs are deleted from your device, except songs that are also in Liked Songs " +
-                "or another playlist. Those stay and aren't blocked. This cannot be undone.",
+                "or another playlist. Those stay and aren't blocked. Your own files stay on your phone. This cannot be undone.",
             words(deletePlaylistBody(alsoBlock = true), "Road trip"),
         )
     }

@@ -79,13 +79,13 @@ fun SourceIndicator(
                 )
             }
         }
-        if (source == MusicSource.LOCAL) {
+        if (source == MusicSource.LOCAL || source == MusicSource.DEVICE) {
             // A fixed grey, unlike every other dot (green, red, orange, cyan): it used to be the theme's
             // primary, which since D9 is the album colour (a green album read as Spotify, a red one as YouTube).
             Box(Modifier.size(size).clip(CircleShape).background(if (LocalIsDarkTheme.current) LocalDotDark else LocalDotLight))
             if (showLabel) {
                 Text(
-                    text = "Local",
+                    text = if (source == MusicSource.DEVICE) "Your file" else "Local",
                     style = MaterialTheme.typography.labelSmall,
                     color = extendedColors.textTertiary,
                 )
@@ -124,6 +124,7 @@ internal fun sourceIndicatorLabels(source: MusicSource): List<String> = when (so
     MusicSource.YOUTUBE -> listOf("YouTube")
     MusicSource.BOTH -> listOf("Spotify", "YouTube")
     MusicSource.LOCAL -> listOf("Local")
+    MusicSource.DEVICE -> listOf("Your file")
     MusicSource.CLOUD -> listOf("Cloud")
     MusicSource.SOUNDCLOUD -> listOf("SoundCloud")
 }

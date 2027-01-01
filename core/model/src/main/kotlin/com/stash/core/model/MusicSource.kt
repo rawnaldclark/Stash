@@ -29,4 +29,10 @@ enum class MusicSource {
      * `cloud_items`, keyed by the track id.
      */
     CLOUD,
+
+    /**
+     * A file in a folder the user added under On this device: the user's own, used where it is.
+     * Stash never deletes, moves, upgrades, swaps or retags it.
+     */
+    DEVICE,
 }

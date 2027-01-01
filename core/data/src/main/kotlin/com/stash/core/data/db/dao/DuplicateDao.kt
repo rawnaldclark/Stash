@@ -304,7 +304,7 @@ interface DuplicateDao {
         """
         SELECT canonical_title AS title, canonical_artist AS artist FROM tracks
         WHERE canonical_title != '' AND canonical_artist != ''
-          AND source NOT IN ('LOCAL', 'CLOUD', 'SOUNDCLOUD')
+          AND source NOT IN ('LOCAL', 'CLOUD', 'SOUNDCLOUD', 'DEVICE')
           AND soundcloud_id IS NULL
         GROUP BY canonical_title, canonical_artist
         HAVING COUNT(*) > 1

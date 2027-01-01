@@ -138,14 +138,14 @@ class TidalApp @Inject constructor(
         if (scheme != STASH_RESOLVE_SCHEME && scheme != "http" && scheme != "https") return false
         if (item.mediaMetadata.extras?.getString(EXTRA_OTHER_VERSION) != null) return false // a version the user chose by hand
         val song = BrowserSongs.trackOf(item)
-        if (song.source == MusicSource.CLOUD || song.source == MusicSource.SOUNDCLOUD || song.soundCloudId != null) return false
+        if (song.source == MusicSource.CLOUD || song.source == MusicSource.DEVICE || song.source == MusicSource.SOUNDCLOUD || song.soundCloudId != null) return false
         if (song.title.isBlank() || song.artist.isBlank()) return false
         return !resting(item.mediaId)
     }
 
     /** The same, before there is an item: a stream the phone needn't look up, since the Tidal app will play it. */
     internal fun wantsStream(mediaId: String, source: MusicSource, soundCloudId: String?): Boolean =
-        setup.value.ready && source != MusicSource.CLOUD && source != MusicSource.SOUNDCLOUD && soundCloudId == null && !resting(mediaId)
+        setup.value.ready && source != MusicSource.CLOUD && source != MusicSource.DEVICE && source != MusicSource.SOUNDCLOUD && soundCloudId == null && !resting(mediaId)
 
     private fun resting(mediaId: String): Boolean {
         val now = SystemClock.elapsedRealtime()

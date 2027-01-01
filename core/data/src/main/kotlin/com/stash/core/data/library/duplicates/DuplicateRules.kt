@@ -54,7 +54,7 @@ object DuplicateRules {
      */
     fun rowRefusal(row: TrackEntity): MergeRefusal? = when {
         row.matchFlagged -> MergeRefusal.FLAGGED
-        row.source == MusicSource.LOCAL -> MergeRefusal.LOCAL_FILE
+        row.source == MusicSource.LOCAL || row.source == MusicSource.DEVICE -> MergeRefusal.LOCAL_FILE
         row.source == MusicSource.CLOUD -> MergeRefusal.CLOUD_SONG
         row.source == MusicSource.SOUNDCLOUD || row.soundCloudId != null -> MergeRefusal.SOUNDCLOUD
         else -> null

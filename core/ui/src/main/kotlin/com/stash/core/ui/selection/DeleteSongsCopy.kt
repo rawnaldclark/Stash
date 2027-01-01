@@ -1,6 +1,7 @@
 package com.stash.core.ui.selection
 
 import android.content.res.Resources
+import com.stash.core.model.MusicSource
 import com.stash.core.model.Track
 import com.stash.core.model.keepsFileWhenBlocked
 import com.stash.core.ui.R
@@ -19,12 +20,12 @@ fun deleteSongsBody(tracks: List<Track>, alsoBlock: Boolean, resources: Resource
 
 /**
  * Every song leaves the library. A song with no file on this device has nothing more to say, and one the block leaves in the
- * listener's own folder ([keepsFileWhenBlocked]) isn't called deleted: the question says that its file stays.
+ * listener's own folder ([keepsFileWhenBlocked]), or a file of theirs On this device found, isn't called deleted: the question says that its file stays.
  *
  * @param first The first sentence; true when every song's file goes with it.
  */
 private fun deleteBody(tracks: List<Track>, alsoBlock: Boolean, resources: Resources, first: (Boolean) -> String): String {
-    val (kept, deleted) = tracks.filter { it.isDownloaded }.partition { alsoBlock && it.keepsFileWhenBlocked }
+    val (kept, deleted) = tracks.filter { it.isDownloaded }.partition { it.source == MusicSource.DEVICE || (alsoBlock && it.keepsFileWhenBlocked) }
     val allGo = deleted.isNotEmpty() && deleted.size == tracks.size
     return listOfNotNull(
         first(allGo),

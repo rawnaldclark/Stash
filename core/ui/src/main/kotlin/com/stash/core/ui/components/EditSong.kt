@@ -15,4 +15,4 @@ val LocalEditSong = compositionLocalOf<((Track) -> Unit)?> { null }
  * Whether [track]'s menu offers Edit details: a song with a row in the library. Not an All Songs file (Stash changes nothing of
  * those), nor a song in the listener's own cloud, which takes its names from its file there.
  */
-fun canEditSong(track: Track): Boolean = track.id > 0 && !track.isScannedSong && track.source != MusicSource.CLOUD
+fun canEditSong(track: Track): Boolean = track.id > 0 && !track.isScannedSong && track.source != MusicSource.CLOUD && track.source != MusicSource.DEVICE

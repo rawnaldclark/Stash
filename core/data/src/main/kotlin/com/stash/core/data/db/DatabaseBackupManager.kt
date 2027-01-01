@@ -1335,6 +1335,9 @@ class DatabaseBackupManager @Inject constructor(
                         id = 0,
                         isDownloaded = false,
                         filePath = null,
+                        // The listener's own file is on the phone that made the backup. As DEVICE nothing could
+                        // play the song here; as LOCAL its playlists keep it and it streams by its name.
+                        source = if (track.source == com.stash.core.model.MusicSource.DEVICE) com.stash.core.model.MusicSource.LOCAL else track.source,
                         albumArtPath = null,
                         // getTracksNeedingEmbed and the Home banner count
                         // both gate on `metadata_embedded_at IS NULL`, so a

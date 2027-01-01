@@ -520,7 +520,7 @@ interface TrackDao {
         AND LOWER(t.file_format) != 'flac'
         AND t.match_picked_at IS NULL
         -- A cloud song's audio is the user's own file: never looked up or replaced online.
-        AND t.source NOT IN ('CLOUD', 'SOUNDCLOUD')
+        AND t.source NOT IN ('CLOUD', 'SOUNDCLOUD', 'DEVICE')
         AND t.soundcloud_id IS NULL
         AND bl.canonical_key IS NULL
         AND (t.flac_no_match_at IS NULL OR t.flac_no_match_at < :retryBefore)
@@ -575,7 +575,14 @@ interface TrackDao {
     /** [TrackExistenceRef] variant of [getDownloadedTrackPaths] — used by
      *  library reconciliation, which needs artist/album/title to verify
      *  SAF-stored files without trusting a possibly-stale cached URI. */
-    @Query("SELECT id, artist, album, title, file_path FROM tracks WHERE is_downloaded = 1 AND file_path IS NOT NULL")
+    @Query(
+        """
+        SELECT id, artist, album, title, file_path FROM tracks
+        WHERE is_downloaded = 1 AND file_path IS NOT NULL
+          -- The user's own files: never verified against, or moved into, the download folder.
+          AND source != 'DEVICE'
+        """
+    )
     suspend fun getDownloadedTrackRefs(): List<TrackExistenceRef>
 
     /** Heals a stale SAF `file_path` after [FileOrganizer.resolveExistingSafFile]
@@ -1896,6 +1903,18 @@ interface TrackDao {
 
     // ── Metadata embedding backfill (v0.9.35) ───────────────────────────
 
+    /** Every file path a library row records. */
+    @Query("SELECT file_path FROM tracks WHERE file_path IS NOT NULL")
+    suspend fun getAllFilePaths(): List<String>
+
+    /** DEVICE rows whose path starts with [prefix] (substr, not LIKE: URIs are full of `%` and `_`). */
+    @Query("SELECT * FROM tracks WHERE source = 'DEVICE' AND substr(file_path, 1, length(:prefix)) = :prefix")
+    suspend fun getDeviceTracksUnder(prefix: String): List<TrackEntity>
+
+    /** Scanned songs an earlier build filed as LOCAL imports. */
+    @Query("UPDATE tracks SET source = 'DEVICE' WHERE source = 'LOCAL' AND file_path IN (SELECT uri FROM scanned_songs)")
+    suspend fun markScannedRowsAsDevice()
+
     /**
      * Stamps a single row's `metadata_embedded_at` column. The
      * [MetadataBackfillWorker] passes the current wall clock on success
@@ -1924,6 +1943,7 @@ interface TrackDao {
         WHERE is_downloaded = 1
           AND file_path IS NOT NULL
           AND metadata_embedded_at IS NULL
+          AND source != 'DEVICE'
         ORDER BY id ASC
         LIMIT :limit OFFSET :offset
         """
@@ -1942,6 +1962,7 @@ interface TrackDao {
         WHERE is_downloaded = 1
           AND file_path IS NOT NULL
           AND metadata_embedded_at IS NULL
+          AND source != 'DEVICE'
         """
     )
     fun observeTracksNeedingEmbedCount(): Flow<Int>
@@ -2316,7 +2337,7 @@ interface TrackDao {
         """
         SELECT t.* FROM tracks t
         WHERE t.is_downloaded = 1
-          AND t.source NOT IN ('BOTH', 'LOCAL', 'CLOUD', 'SOUNDCLOUD')
+          AND t.source NOT IN ('BOTH', 'LOCAL', 'CLOUD', 'SOUNDCLOUD', 'DEVICE')
           AND t.soundcloud_id IS NULL
           AND t.id NOT IN (
               SELECT pt.track_id FROM playlist_tracks pt
@@ -2346,7 +2367,7 @@ interface TrackDao {
         JOIN playlist_tracks pt ON pt.track_id = t.id
         WHERE pt.playlist_id = :playlistId AND pt.removed_at IS NULL
           AND t.is_downloaded = 1
-          AND t.source NOT IN ('BOTH', 'LOCAL', 'CLOUD', 'SOUNDCLOUD')
+          AND t.source NOT IN ('BOTH', 'LOCAL', 'CLOUD', 'SOUNDCLOUD', 'DEVICE')
           AND t.soundcloud_id IS NULL
           AND NOT EXISTS (
               SELECT 1 FROM playlist_tracks o
@@ -2410,7 +2431,7 @@ interface TrackDao {
               )
               OR (
                   t.is_downloaded = 1
-                  AND t.source NOT IN ('BOTH', 'LOCAL', 'CLOUD', 'SOUNDCLOUD')
+                  AND t.source NOT IN ('BOTH', 'LOCAL', 'CLOUD', 'SOUNDCLOUD', 'DEVICE')
                   AND t.soundcloud_id IS NULL
                   AND t.id NOT IN (SELECT pt.track_id FROM playlist_tracks pt WHERE pt.removed_at IS NULL)
                   AND t.id NOT IN (SELECT dq.track_id FROM discovery_queue dq WHERE dq.track_id IS NOT NULL)
@@ -3348,7 +3369,7 @@ interface TrackDao {
           AND is_downloaded = 1
           AND file_path IS NOT NULL
           AND file_path != ''
-          AND source NOT IN ('LOCAL', 'CLOUD')
+          AND source NOT IN ('LOCAL', 'CLOUD', 'DEVICE')
           AND (LOWER(file_format) = 'flac' OR LOWER(file_path) LIKE '%.flac')
         ORDER BY id
         LIMIT :limit
@@ -3368,6 +3389,7 @@ interface TrackDao {
         """
         SELECT id, file_path FROM tracks
         WHERE is_downloaded = 1
+          AND source != 'DEVICE'
         """
     )
     suspend fun getDownloadedFileRefs(): List<DownloadedFileRef>

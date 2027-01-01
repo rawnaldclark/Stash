@@ -213,6 +213,14 @@ class DiscoveryDownloadWorkerReplacedFileTest {
         assertFalse(db.trackDao().getById(trackId)!!.isDownloaded)
     }
 
+    @Test fun `a download never replaces the listener's own file`() = runBlocking {
+        val trackId = db.trackDao().insert(song(filePath = oldFile.absolutePath, isDownloaded = true).copy(source = MusicSource.DEVICE))
+
+        TrackFileReplacement(db.trackDao(), LocalFileOps(context)).deleteReplacedFile(trackId, oldFile.absolutePath, newFile.absolutePath)
+
+        assertTrue(oldFile.exists())
+    }
+
     /** A downloaded track the YouTube-library backfill handed back for a better copy. */
     private suspend fun trackHandedBackForReplacement(): Long {
         val trackId = db.trackDao().insert(song(filePath = oldFile.absolutePath, isDownloaded = true))

@@ -34,7 +34,7 @@ object WebSongs {
         val song = WebLibraryFile.song(t, addedAt = null) ?: return null
         // No ISRC, Spotify or YouTube id (what the web can play from), and a file on this phone is its source.
         val noIds = song.isrc == null && song.spotifyId == null && song.refs.isNullOrEmpty()
-        val phoneOnly = (noIds && (t.source == MusicSource.LOCAL || t.isDownloaded)) || t.isScannedSong || t.source == MusicSource.CLOUD
+        val phoneOnly = (noIds && (t.source == MusicSource.LOCAL || t.isDownloaded)) || t.isScannedSong || t.source == MusicSource.CLOUD || t.source == MusicSource.DEVICE
         return WireSong.of(song, phoneOnly)
     }
 

@@ -228,7 +228,7 @@ class StreamSourceRegistry internal constructor(
         // Last line of defence: a cloud song (the user's own file) is never looked up on the
         // lossless relays, JioSaavn or YouTube. Its player item streams from stash-cloud://.
         if (row.soundCloudId != null || row.source == com.stash.core.model.MusicSource.SOUNDCLOUD) return soundCloud?.resolve(row)
-        if (row.source == com.stash.core.model.MusicSource.CLOUD) return null
+        if (row.source == com.stash.core.model.MusicSource.CLOUD || row.source == com.stash.core.model.MusicSource.DEVICE) return null
         // A song the listener renamed is asked for by the names it came with, or it drops to YouTube's nearest guess at the new ones.
         val track = asItCame(row)
         // "Play my cloud copies first": the user's own lossless file, before any relay is asked.

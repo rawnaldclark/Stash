@@ -65,7 +65,7 @@ internal object BrowserSongs {
             spotifyUri = extras?.getString(EXTRA_TRACK_SPOTIFY_URI),
             soundCloudId = extras?.getString(EXTRA_SOUNDCLOUD_ID),
             albumArtUrl = meta.artworkUri?.toString(),
-            source = if (onPhone && source != MusicSource.SOUNDCLOUD && source != MusicSource.CLOUD) MusicSource.LOCAL else source,
+            source = if (onPhone && source != MusicSource.SOUNDCLOUD && source != MusicSource.CLOUD && source != MusicSource.DEVICE) MusicSource.LOCAL else source,
             isDownloaded = onPhone,
         )
     }

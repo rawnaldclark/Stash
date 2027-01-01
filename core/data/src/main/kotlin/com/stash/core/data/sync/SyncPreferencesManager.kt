@@ -366,7 +366,7 @@ class SyncPreferencesManager @Inject constructor(
         MusicSource.SPOTIFY -> spotifySyncMode
         MusicSource.YOUTUBE -> youtubeSyncMode
         MusicSource.SOUNDCLOUD -> soundCloudSyncMode
-        MusicSource.LOCAL, MusicSource.BOTH, MusicSource.CLOUD -> spotifySyncMode
+        MusicSource.LOCAL, MusicSource.BOTH, MusicSource.CLOUD, MusicSource.DEVICE -> spotifySyncMode
     }
 
     /** [service]'s stored sign-in: Spotify's through [spotifyAccounts], the others' through [tokenManager]. */
