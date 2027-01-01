@@ -75,7 +75,7 @@ internal fun OfferPane(state: MadeForYouUiState, vm: BotActions, words: Dp, scro
             )
             Text(stringResource(R.string.madeforyou_offer_note), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), color = Paper, modifier = Modifier.padding(top = 14.dp))
         } else {
-            val of = state.allowance?.of?.takeIf { it > 0 } ?: 3
+            val of = state.allowance?.of?.takeIf { it > 0 } ?: 7
             val word = stringArrayResource(R.array.madeforyou_limit_numbers).getOrNull(of - 1) ?: of.toString()
             // "Used", not "made": many changes can use up the week before the last playlist.
             Kick(stringResource(R.string.madeforyou_limit_kick, of, of))

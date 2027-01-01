@@ -29,7 +29,7 @@ Tell it what you want, like "songs for a long night drive, nothing I've heard th
 
 ## Does Stash Bot cost anything?
 
-No. Everyone can make 7 playlists a week, and changing one doesn't use one up. Supporters who gave $5 or more on Ko-fi get about 40 playlists a month and a stronger model.
+No, and you can make as many playlists as you like. Everyone shares one monthly budget, which Stash pays for. If it ever runs out, Stash Bot is back on the 1st. Supporters who gave $5 or more on Ko-fi get a stronger model.
 
 ## What does Stash Bot send away?
 

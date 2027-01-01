@@ -596,7 +596,7 @@
     <string name="madeforyou_offer_kick_supporters">Stash Bot · for supporters</string>
     <string name="madeforyou_offer_title">Playlists made from how you listen</string>
     <string name="madeforyou_offer_body">Say what you want to hear, or let it choose. Stash Bot reads your likes, plays, skips and playlists, builds from them, and finds new songs that fit.</string>
-    <string name="madeforyou_offer_note">Supporters get about 40 playlists a month.</string>
+    <string name="madeforyou_offer_note">Supporters\' playlists are made by Claude Opus 5.5, which reads more into what you play.</string>
     <string name="madeforyou_limit_kick">%1$d of %2$d used this week</string>
     <!-- The week's playlists as a word, for the two lines below: the first item is 1. A higher number is written in digits. Use digits here too if the word would change with the sentence. -->
     <string-array name="madeforyou_limit_numbers">
@@ -607,12 +607,12 @@
         <item>five</item>
         <item>six</item>
     </string-array>
-    <!-- %s = how many playlists, from madeforyou_limit_numbers: "That's this week's three." -->
+    <!-- %s = how many playlists, from madeforyou_limit_numbers: "That's this week's five." Shown only if the server has a limit for each person; it has none since January 2027. -->
     <string name="madeforyou_limit_title">That\'s this week\'s %s.</string>
     <!-- %1$s = the same number, with a capital: "Three more on January 5." %2$s = the day. -->
     <string name="madeforyou_limit_body">%1$s more on %2$s. The ones you made are in your Library, and they play as often as you like.</string>
     <string name="madeforyou_supporting_kick">Supporting Stash</string>
-    <string name="madeforyou_supporting_title">About 40 playlists a month</string>
+    <string name="madeforyou_supporting_title">A stronger model</string>
     <string name="madeforyou_supporting_body">Made by Claude Opus 5.5, which reads more into what you play.</string>
     <string name="madeforyou_support_cta">Support Stash</string>
     <string name="madeforyou_already_support">I already support Stash</string>
