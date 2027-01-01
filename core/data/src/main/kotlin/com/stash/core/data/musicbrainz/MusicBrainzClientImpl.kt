@@ -239,7 +239,13 @@ class MusicBrainzClientImpl @Inject constructor(
         val NOT_WORD = Regex("""[^\p{L}\p{N}]+""")
 
         const val USER_AGENT = "Stash/1.0 ( https://github.com/rawnaldclark/Stash )"
-        const val MIN_INTERVAL_MS = 1000L
+
+        /**
+         * Between any two calls. MusicBrainz allows one a second per address, and turns every call away while the rate is
+         * over that, so at exactly a second, several lookups side by side got nothing for 15 minutes (2027-01-01).
+         */
+        const val MIN_INTERVAL_MS = 1_200L
+
         /**
          * Results per search. An album named like its artist is crowded: "The Beatles" by The Beatles
          * ranks the White Album 14th, behind a dozen one-release compilations all scored 100.

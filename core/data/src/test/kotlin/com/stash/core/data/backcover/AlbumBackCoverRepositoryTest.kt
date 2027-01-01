@@ -895,12 +895,12 @@ class AlbumBackCoverRepositoryTest {
         assertThat(discogs.asked).isEmpty()
     }
 
-    @Test fun `no Discogs link leaves the archive's partial answer`() = runTest {
+    @Test fun `no Discogs link, and nothing found there, leaves the archive's partial answer`() = runTest {
         val discogs = FakeDiscogs(vinyl())
         val caa = FakeCoverArt(listings = mapOf("vinyl-1" to listing(back("https://caa/b.jpg"))))
         val art = repo(caa = caa, discogs = discogs).resolve(NEVERMIND)!!
         assertThat(art).isEqualTo(AlbumCoverArt("https://caa/b.jpg", emptyList()))
-        assertThat(discogs.asked).isEmpty()
+        assertThat(discogs.asked).containsExactly("search:Nirvana:Nevermind")
     }
 
     @Test fun `Discogs failing is a failed lookup, the archive's back kept meanwhile`() = runTest {
