@@ -158,7 +158,7 @@ class ShrinkLibraryViewModelTest {
     }
 
     @Test fun `sizes read as in the rest of Settings`() {
-        assertThat(sizeParts(0)).isEqualTo("0" to "GB")
+        assertThat(sizeParts(0)).isEqualTo("0" to "MB")
         assertThat(sizeText(1_717_986_918)).isEqualTo("1.6 GB")
         assertThat(sizeText(73_400_320)).isEqualTo("70 MB")
         assertThat(sizeText(1024L * 1024 * 1024 * 2048)).isEqualTo("2.0 TB")

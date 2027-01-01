@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -72,6 +73,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -523,25 +525,28 @@ private fun BigButton(text: String, modifier: Modifier = Modifier, enabled: Bool
     ) { Text(text, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)) }
 }
 
-/** "1.6" large, and "GB back" beside it. */
+/** "1.6" large, and "GB back" beside it: both smaller where there is no room for them ("126 MB back" next to covers). */
 @Composable
 private fun BigSize(bytes: Long, size: Int, modifier: Modifier = Modifier) {
     val (number, unit) = sizeParts(bytes)
-    Row(modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val style = TextStyle(fontFamily = SpaceGrotesk, color = MaterialTheme.colorScheme.onSurface)
-        Text(
-            number,
-            style = style.copy(fontWeight = FontWeight.Bold, fontSize = size.sp, lineHeight = size.sp, letterSpacing = (-2).sp, fontFeatureSettings = "tnum"),
-            maxLines = 1,
-            modifier = Modifier.alignByBaseline(),
-        )
-        Text(
-            stringResource(R.string.shrink_back, unit),
-            style = style.copy(fontWeight = FontWeight.SemiBold, fontSize = 24.sp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.alignByBaseline(),
-        )
+    val back = stringResource(R.string.shrink_back, unit)
+    val ink = TextStyle(fontFamily = SpaceGrotesk, color = MaterialTheme.colorScheme.onSurface)
+    fun big(part: Float) = ink.copy(
+        fontWeight = FontWeight.Bold, fontSize = (size * part).sp, lineHeight = size.sp, letterSpacing = (-2 * part).sp, fontFeatureSettings = "tnum",
+    )
+    fun small(part: Float) = ink.copy(fontWeight = FontWeight.SemiBold, fontSize = (24 * part).sp)
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier.semantics(mergeDescendants = true) {}) {
+        val room = constraints.maxWidth - with(LocalDensity.current) { 8.dp.roundToPx() }
+        val wide = remember(number, back, room) {
+            measurer.measure(number, big(1f), maxLines = 1).size.width + measurer.measure(back, small(1f), maxLines = 1).size.width
+        }
+        // A hair less than fits, as letters don't scale to the pixel.
+        val part = if (wide <= room) 1f else (room * 0.98f / wide).coerceAtLeast(0.5f)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(number, style = big(part), maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline())
+            Text(back, style = small(part), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.alignByBaseline())
+        }
     }
 }
 
@@ -639,7 +644,7 @@ internal fun shrinkRowSubtitle(run: ShrinkRun?): String = when (run?.phase) {
 
 /** "1.6" and "GB", counted as the rest of Settings counts. */
 internal fun sizeParts(bytes: Long): Pair<String, String> {
-    if (bytes <= 0) return "0" to "GB"
+    if (bytes <= 0) return "0" to "MB" // what a run counts up from
     val units = listOf("KB", "MB", "GB", "TB")
     var size = bytes / 1024.0
     var unit = 0
