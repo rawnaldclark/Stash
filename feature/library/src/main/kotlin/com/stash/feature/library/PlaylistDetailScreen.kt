@@ -125,6 +125,7 @@ import com.stash.core.ui.components.viewAlbumOf
 import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.selection.RemoveDownloadsConfirmDialog
 import com.stash.core.ui.selection.SelectionAction
+import com.stash.core.ui.selection.downloadsToRemove
 import com.stash.core.ui.selection.removeDownloadsNeedsConfirm
 import com.stash.core.ui.selection.SelectionScaffoldOverlay
 import com.stash.core.ui.selection.rememberSelectionState
@@ -730,13 +731,14 @@ fun PlaylistDetailScreen(
                 showBatchSave = true
             },
             if (allDownloaded) {
+                val downloads = selectedTracks.downloadsToRemove()
                 SelectionAction("remove_download", stringResource(R.string.library_action_remove_download), Icons.Default.DownloadDone) {
-                    if (removeDownloadsNeedsConfirm(selectedTracks.size)) {
-                        confirmRemoveDownloads = selectedTracks
+                    if (removeDownloadsNeedsConfirm(downloads.size)) {
+                        confirmRemoveDownloads = downloads
                     } else {
-                        viewModel.removeDownloadsForSelected(selectedIds); selection.clear()
+                        viewModel.removeDownloadsForSelected(downloads.map { it.id }); selection.clear()
                     }
-                }
+                }.takeIf { downloads.isNotEmpty() }
             } else {
                 SelectionAction("download", stringResource(R.string.library_download), Icons.Default.Download) {
                     viewModel.downloadSelected(selectedIds); selection.clear()

@@ -1,5 +1,14 @@
 package com.stash.core.ui.selection
 
+import com.stash.core.model.MusicSource
+import com.stash.core.model.Track
+
+/**
+ * The songs of a selection a batch "Remove download" is about: not the listener's own files, which Stash never downloaded
+ * and never deletes. With nothing but those selected, the action isn't offered.
+ */
+fun List<Track>.downloadsToRemove(): List<Track> = filter { it.isDownloaded && it.source != MusicSource.DEVICE }
+
 /**
  * Whether a batch "Remove download" of [count] songs must be confirmed first. One song is the
  * same one-tap action the track sheet offers; more than one (up to a whole "Select all") deletes
