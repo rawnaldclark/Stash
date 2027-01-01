@@ -28,6 +28,20 @@ interface MusicBrainzClient {
      */
     suspend fun searchReleases(artist: String, album: String): JsonObject? = null
 
+    /**
+     * Release groups by [artist] with any of [album]'s words in their title (Lucene search, scored),
+     * for a title spelled with other marks there ("The Singles 86-98" is "The Singles 86>98", which a
+     * phrase search doesn't find); null on failure.
+     */
+    suspend fun searchReleaseGroupsByWords(artist: String, album: String): JsonObject? = null
+
+    /**
+     * Recordings of [song] on a release titled [album], whoever they are credited to (Lucene search,
+     * scored), each with its releases: for an album by many acts, which no search by one of them
+     * finds; null on failure.
+     */
+    suspend fun searchRecordingsOnAlbum(song: String, album: String): JsonObject? = null
+
     /** A release group's official releases with their media (formats); null on failure. */
     suspend fun browseReleases(releaseGroupId: String): JsonObject?
 

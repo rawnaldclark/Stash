@@ -46,10 +46,11 @@ class MusicBrainzClientImpl @Inject constructor(
     private val rateGate = Mutex()
     @Volatile private var lastCallMs = 0L
 
-    /** Test seams: the server, the gap between calls, and the wait before retrying a busy server. */
+    /** Test seams: the server, the gap between calls, and the waits before asking a busy server again. */
     internal var base: String = BASE
     internal var minIntervalMs: Long = MIN_INTERVAL_MS
     internal var busyRetryMs: Long = BUSY_RETRY_MS
+    internal var patientRetryMs: Long = PATIENT_RETRY_MS
 
     override suspend fun lookupUrlRels(mbid: String): JsonObject? = runCatching {
         get("artist/$mbid?inc=url-rels&fmt=json")
@@ -92,6 +93,18 @@ class MusicBrainzClientImpl @Inject constructor(
         return getOrNull("release?query=${URLEncoder.encode(query, "UTF-8")}&limit=$SEARCH_LIMIT&fmt=json", patient = true)
     }
 
+    override suspend fun searchReleaseGroupsByWords(artist: String, album: String): JsonObject? {
+        val words = album.split(NOT_WORD).filter { it.isNotBlank() }.joinToString(" ") { escapeLucene(it.lowercase()) }
+        if (words.isEmpty()) return NO_GROUPS
+        val query = "releasegroup:($words) AND artist:\"${escapeLucene(artist)}\""
+        return getOrNull("release-group?query=${URLEncoder.encode(query, "UTF-8")}&limit=$SEARCH_LIMIT&fmt=json", patient = true)
+    }
+
+    override suspend fun searchRecordingsOnAlbum(song: String, album: String): JsonObject? {
+        val query = "recording:\"${escapeLucene(song)}\" AND release:\"${escapeLucene(album)}\""
+        return getOrNull("recording?query=${URLEncoder.encode(query, "UTF-8")}&limit=$SEARCH_LIMIT&fmt=json", patient = true)
+    }
+
     override suspend fun browseReleases(releaseGroupId: String): JsonObject? =
         getOrNull("release?release-group=$releaseGroupId&status=official&inc=media+url-rels&limit=100&fmt=json", patient = true)
 
@@ -115,9 +128,12 @@ class MusicBrainzClientImpl @Inject constructor(
      *
      * - A busy server ([BUSY]: over its rate limit, for this address or for everyone's calls
      *   together) is asked again. MusicBrainz's own advice while its servers are overloaded (its
-     *   forum, 2026-12-07) is to ask again, at least a second apart, until the answer comes. A
-     *   [patient] call, for an album's back cover, looked up in the background, has [PATIENT_TRIES]
-     *   tries, each wait longer ([busyWaitMs]); one for a mix or an artist's family, which someone
+     *   forum, 2026-12-07) is to ask again, at least a second apart, until the answer comes. It
+     *   answers in short bursts then: two calls, about five turned away, two more, over and over
+     *   (2027-01-01, 7 of 25 calls 1.2 s apart). Waits that grow (2, 4, 6, 8 s, as they were) stepped
+     *   over the bursts: one call in ten got no answer, one album in three, at four calls each. So a
+     *   [patient] call, for an album's back cover, looked up in the background, asks steadily, up to
+     *   [PATIENT_TRIES] times ([patientWaitMs]); one for a mix or an artist's family, which someone
      *   waits on, [QUICK_TRIES], [busyRetryMs] apart.
      * - A patient call that times out is made once more: a search that hangs often answers the next
      *   time (2026-11-30). Not more, since each costs [LOOKUP_TIMEOUT_SECONDS]. No connection at
@@ -147,16 +163,16 @@ class MusicBrainzClientImpl @Inject constructor(
             } catch (e: Exception) {
                 return null
             }
-            if (attempt < tries) delay(if (patient) busyWaitMs(attempt) else busyRetryMs)
+            if (attempt < tries) delay(if (patient) patientWaitMs() else busyRetryMs)
         }
         return null
     }
 
     /**
-     * A patient call's wait after the [attempt]th busy answer: [busyRetryMs] longer each time, plus up to half of
-     * it at random, so the phones a spike turned away don't all come back at the same moment.
+     * A patient call's wait at a busy server: a little over the second MusicBrainz asks for, plus up to half of it at
+     * random, so the phones a spike turned away don't all come back at the same moment.
      */
-    private fun busyWaitMs(attempt: Int): Long = busyRetryMs * attempt + Random.nextLong(busyRetryMs / 2 + 1)
+    private fun patientWaitMs(): Long = patientRetryMs + Random.nextLong(patientRetryMs / 2 + 1)
 
     /** GET [path] under the MB base with our UA + rate gate; null on non-2xx. */
     private suspend fun get(path: String): JsonObject? {
@@ -188,11 +204,14 @@ class MusicBrainzClientImpl @Inject constructor(
         /** Tries at a busy server when someone waits: 4 s between them all. */
         const val QUICK_TRIES = 3
 
-        /** And in the background: up to 24 s. */
-        const val PATIENT_TRIES = 5
+        /** And in the background: about half a minute. */
+        const val PATIENT_TRIES = 20
 
-        /** The wait before asking a busy server again; times the try for a patient call: 2 s, 4 s, 6 s, 8 s. */
+        /** The wait before asking a busy server again, when someone waits. */
         const val BUSY_RETRY_MS = 2_000L
+
+        /** And in the background: 1.2 to 1.8 s. */
+        const val PATIENT_RETRY_MS = 1_200L
 
         /** Times a patient call that timed out is made again. */
         const val TIMEOUT_RETRIES = 1
@@ -202,6 +221,10 @@ class MusicBrainzClientImpl @Inject constructor(
 
         /** The answer for an ISRC MusicBrainz has no recording of, as its search gives it. */
         val NO_RECORDINGS = JsonObject(mapOf("recordings" to JsonArray(emptyList())))
+
+        val NO_GROUPS = JsonObject(mapOf("release-groups" to JsonArray(emptyList())))
+
+        val NOT_WORD = Regex("""[^\p{L}\p{N}]+""")
 
         const val USER_AGENT = "Stash/1.0 ( https://github.com/rawnaldclark/Stash )"
         const val MIN_INTERVAL_MS = 1000L

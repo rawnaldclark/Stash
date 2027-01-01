@@ -17,5 +17,6 @@ abstract class BackCoverModule {
     @Binds abstract fun bindCoverArtArchiveClient(impl: CoverArtArchiveClientImpl): CoverArtArchiveClient
     @Binds abstract fun bindDiscogsClient(impl: DiscogsClientImpl): DiscogsClient
     @Binds abstract fun bindAlbumBackCovers(impl: AlbumBackCoverRepository): AlbumBackCovers
+    @Binds abstract fun bindSongAlbums(impl: com.stash.core.data.backcover.CatalogSongAlbums): com.stash.core.data.backcover.SongAlbums
     @Binds abstract fun bindBackCoverSources(impl: com.stash.core.data.backcover.PreferenceBackCoverSources): com.stash.core.data.backcover.BackCoverSources
 }

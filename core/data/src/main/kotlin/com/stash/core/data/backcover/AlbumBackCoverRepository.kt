@@ -3,6 +3,7 @@ package com.stash.core.data.backcover
 import com.stash.core.data.db.dao.AlbumBackCoverDao
 import com.stash.core.data.db.entity.AlbumBackCoverEntity
 import com.stash.core.data.musicbrainz.MusicBrainzClient
+import com.stash.core.model.weblink.SongKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -63,7 +64,9 @@ interface AlbumBackCovers {
  * The lookup (measured 2026-10-24: a back cover for 24 of 25 popular albums, and for the main
  * edition or the first vinyl of every Beatles album tried):
  * 1. The album's release group: from the song's ISRC when it has one (one search, and sure of the
- *    recording), else a title search by artist ([releaseGroupFromSearch]), the plain title first.
+ *    recording), else a title search by artist ([releaseGroupFromSearch]), the plain title first;
+ *    an album none of these finds, by the song on it ([releaseGroupFromSongSearch]), then by its
+ *    title's words alone.
  * 2. The release group's cover, which names the album's main edition, and that edition's listing
  *    (set aside when MusicBrainz says it holds a front alone): its back is the likeliest to match
  *    the front on screen. When it has both a back and inside pages, the lookup ends here, at three
@@ -108,6 +111,9 @@ class AlbumBackCoverRepository @Inject constructor(
 
     private val keyLocks = ConcurrentHashMap<String, Mutex>()
     private val failedAt = ConcurrentHashMap<String, Long>()
+
+    /** The release groups of albums whose walk hasn't ended, by album: up to five of its searches. */
+    private val groups = ConcurrentHashMap<String, String>()
 
     /** Lookups that only Discogs kept from ending, by album: the next try goes on from them. */
     private val unfinished = ConcurrentHashMap<String, Unfinished>()
@@ -175,6 +181,7 @@ class AlbumBackCoverRepository @Inject constructor(
                 }
                 failedAt.remove(key)
                 unfinished.remove(key)
+                groups.remove(key)
                 android.util.Log.i(
                     LOG_TAG,
                     "${album.artist} - ${album.title}: back=${found.back != null}${if (found.backFromDiscogs) " (Discogs)" else ""}, " +
@@ -282,7 +289,8 @@ class AlbumBackCoverRepository @Inject constructor(
      * [DiscogsFailed] with the archive's part when only Discogs kept it from ending.
      */
     private suspend fun lookUp(album: BackCoverAlbum, askDiscogs: Boolean, onBack: suspend (Found) -> Unit): Walk {
-        val group = releaseGroupOf(album) ?: return Walk(null, emptyList())
+        // A walk a skip or a bad moment cut short goes on from its album the next time.
+        val group = groups[album.key] ?: releaseGroupOf(album)?.also { groups[album.key] = it } ?: return Walk(null, emptyList())
         return coroutineScope { walkGroup(group, askDiscogs, onBack) }
     }
 
@@ -493,7 +501,15 @@ class AlbumBackCoverRepository @Inject constructor(
         // An edition titled apart from its album ("OK Computer OKNOTOK 1997 2017") is no release
         // group's title, but its releases' title: one more search, for the albums found no other way.
         val releases = musicBrainz.searchReleases(album.artist, album.title) ?: throw lookupFailed("MusicBrainz release search")
-        return releaseGroupFromReleaseSearch(releases, album.title, album.artist)
+        releaseGroupFromReleaseSearch(releases, album.title, album.artist)?.let { return it }
+        if (album.song == null) return null
+        // By many acts, and only the song's own is known: no search by that act finds the album, the song on it does
+        // (every song of The Nightmare Before Christmas looked its album up by its own singer, and found none).
+        val recordings = musicBrainz.searchRecordingsOnAlbum(SongKey.bareTitle(album.song), plain) ?: throw lookupFailed("MusicBrainz song search")
+        releaseGroupFromSongSearch(recordings, album.title, album.songArtist ?: album.artist)?.let { return it }
+        // Spelled with other marks there: "The Singles 86>98" is no phrase of "The Singles 86-98".
+        val byWords = musicBrainz.searchReleaseGroupsByWords(album.artist, plain) ?: throw lookupFailed("MusicBrainz word search")
+        return releaseGroupFromSearch(byWords, album.title, album.artist)
     }
 
     companion object {
@@ -501,13 +517,14 @@ class AlbumBackCoverRepository @Inject constructor(
         const val MISS_TTL_MS = 30L * 24 * 60 * 60 * 1000
 
         /**
-         * When the lookup last learned to find more (2026-10-31: misses it stored when archive.org
+         * When the lookup last learned to find more (2027-01-01: soundtracks and other albums by many
+         * acts, titles spelled with other marks; 2026-10-31: misses it stored when archive.org
          * failed every listing past a main edition with a front alone; 2026-10-25: titles with an
          * edition or a span of years at the end, editions titled apart from their album, the
          * releases' Discogs links): a partial answer stored before it is looked up again, not held
          * for [MISS_TTL_MS]. Moved forward whenever the matching finds albums it used to miss.
          */
-        const val MATCHING_CHANGED_AT = 1_793_474_572_169L
+        const val MATCHING_CHANGED_AT = 1_798_800_996_210L
 
         /** What came from Discogs is kept this long at most: 6 hours, its API terms' limit. */
         const val DISCOGS_TTL_MS = 6L * 60 * 60 * 1000

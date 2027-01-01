@@ -573,6 +573,50 @@ class AlbumBackCoverRepositoryTest {
         assertThat(dao.get(album.key)).isNotNull()
     }
 
+    @Test fun `an album by many acts is looked up by the song, and only when nothing else finds it`() = runTest {
+        val asked = mutableListOf<String>()
+        val mb = object : MusicBrainzClient by FakeMusicBrainz() {
+            override suspend fun searchRecordingsOnAlbum(song: String, album: String): JsonObject? {
+                asked += "$song on $album"
+                return Json.parseToJsonElement(
+                    """{"recordings":[{"title":"Halloween","artist-credit":[{"name":"The Citizens"}],"releases":[{"id":"x","title":"A Film",
+                    "release-group":{"id":"rg-1","title":"A Film: Original Motion Picture Soundtrack","secondary-types":["Soundtrack"]}}]}]}""",
+                ).jsonObject
+            }
+        }
+        val caa = FakeCoverArt(listings = mapOf("vinyl-1" to listing(back("https://caa/b.jpg"))))
+        val repo = AlbumBackCoverRepository(FakeDao(), mb, caa, FakeDiscogs()).also { it.now = { clock } }
+        val film = BackCoverAlbum("The Singers", "A Film (Original Motion Picture Soundtrack)", isrc = null, song = "Halloween - Remastered", songArtist = "The Singers")
+
+        assertThat(repo.resolve(film)?.back).isEqualTo("https://caa/b.jpg")
+        assertThat(asked).containsExactly("Halloween on A Film")
+        assertThat(repo.resolve(NEVERMIND.copy(song = "Lithium", songArtist = "Nirvana"))?.back).isEqualTo("https://caa/b.jpg")
+        assertThat(asked).hasSize(1)
+    }
+
+    @Test fun `a walk cut short goes on from its album, not from the searches again`() = runTest {
+        var searches = 0
+        var listed = false
+        val mb = object : MusicBrainzClient by FakeMusicBrainz() {
+            val real = FakeMusicBrainz()
+            override suspend fun searchRecordingsByIsrc(isrc: String): JsonObject? {
+                searches++
+                return real.searchRecordingsByIsrc(isrc)
+            }
+            override suspend fun browseReleases(releaseGroupId: String): JsonObject? =
+                if (listed) real.browseReleases(releaseGroupId) else null
+        }
+        val caa = FakeCoverArt(listings = mapOf("vinyl-1" to listing(back("https://caa/b.jpg"))))
+        var time = clock
+        val repo = AlbumBackCoverRepository(FakeDao(), mb, caa, FakeDiscogs()).also { it.now = { time } }
+
+        assertThat(repo.resolve(NEVERMIND)).isNull()
+        listed = true
+        time += AlbumBackCoverRepository.FAILURE_BACKOFF_MS + 1
+        assertThat(repo.resolve(NEVERMIND)?.back).isEqualTo("https://caa/b.jpg")
+        assertThat(searches).isEqualTo(1)
+    }
+
     @Test fun `two callers for one album run one lookup`() = runTest {
         val gate = CompletableDeferred<Unit>()
         val mb = FakeMusicBrainz().apply { this.gate = gate }

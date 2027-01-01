@@ -21,6 +21,7 @@ class MusicBrainzLookupCallsTest {
             base = server.url("/").toString()
             minIntervalMs = 0L
             busyRetryMs = 0L
+            patientRetryMs = 0L
         }
     }
 
@@ -39,35 +40,53 @@ class MusicBrainzLookupCallsTest {
     }
 
     @Test fun `a server busy past the retries is a failure`() = runTest {
-        repeat(5) { server.enqueue(MockResponse().setResponseCode(503)) }
+        repeat(20) { server.enqueue(MockResponse().setResponseCode(503)) }
         assertThat(client.searchReleaseGroups("The Beatles", "Abbey Road")).isNull()
-        assertThat(server.requestCount).isEqualTo(5)
+        assertThat(server.requestCount).isEqualTo(20)
     }
 
     @Test fun `a back cover's lookup outlasts a busy spell that a mix's doesn't wait for`() = runTest {
-        repeat(4) { server.enqueue(MockResponse().setResponseCode(503)) }
+        repeat(19) { server.enqueue(MockResponse().setResponseCode(503)) }
         server.enqueue(MockResponse().setBody(groups))
         assertThat(client.searchReleaseGroups("The Beatles", "Abbey Road")).isNotNull()
-        assertThat(server.requestCount).isEqualTo(5)
+        assertThat(server.requestCount).isEqualTo(20)
 
         repeat(3) { server.enqueue(MockResponse().setResponseCode(503)) }
         assertThat(client.searchArtists("The Beatles")).isNull()
-        assertThat(server.requestCount).isEqualTo(8)
+        assertThat(server.requestCount).isEqualTo(23)
     }
 
-    @Test fun `each wait at a busy server is longer, and at least two seconds`() = runTest {
+    @Test fun `a busy server is asked steadily, never twice in a second`() = runTest {
         client.busyRetryMs = 2_000L
-        repeat(5) { server.enqueue(MockResponse().setResponseCode(503)) }
+        client.patientRetryMs = 1_200L
+        // MusicBrainz answers in bursts while it is busy: a wait that grows steps over them.
+        repeat(6) { server.enqueue(MockResponse().setResponseCode(503)) }
+        server.enqueue(MockResponse().setBody("{}"))
         val began = testScheduler.currentTime
-        client.browseReleases("rg")
-        // 2 + 4 + 6 + 8 s, and up to a second more each.
-        assertThat(testScheduler.currentTime - began).isIn(com.google.common.collect.Range.closed(20_000L, 24_000L))
+        assertThat(client.browseReleases("rg")).isNotNull()
+        // Six waits of 1.2 to 1.8 s.
+        assertThat(testScheduler.currentTime - began).isIn(com.google.common.collect.Range.closed(7_200L, 10_800L))
 
         // A mix, which someone waits on, waits 2 + 2 s, as it always did.
         repeat(3) { server.enqueue(MockResponse().setResponseCode(503)) }
         val mix = testScheduler.currentTime
         client.searchRecordings("tag:shoegaze")
         assertThat(testScheduler.currentTime - mix).isEqualTo(4_000L)
+    }
+
+    @Test fun `a song on an album is searched for whoever sings it, an album by its words`() = runTest {
+        repeat(2) { server.enqueue(MockResponse().setBody("{}")) }
+        client.searchRecordingsOnAlbum("This Is Halloween", "The Nightmare Before Christmas")
+        client.searchReleaseGroupsByWords("Depeche Mode", "The Singles 86-98")
+
+        fun query() = server.takeRequest().requestUrl!!.queryParameter("query")
+        assertThat(query()).isEqualTo("recording:\"This Is Halloween\" AND release:\"The Nightmare Before Christmas\"")
+        assertThat(query()).isEqualTo("releasegroup:(the singles 86 98) AND artist:\"Depeche Mode\"")
+    }
+
+    @Test fun `a title of marks alone has no words to search for`() = runTest {
+        assertThat(client.searchReleaseGroupsByWords("Sigur Rós", "( )").toString()).isEqualTo("""{"release-groups":[]}""")
+        assertThat(server.requestCount).isEqualTo(0)
     }
 
     @Test fun `a gateway with no server free is a busy server`() = runTest {
@@ -80,7 +99,7 @@ class MusicBrainzLookupCallsTest {
     @Test fun `a call that times out is made once more, not again and again`() = runTest {
         client = MusicBrainzClientImpl(
             OkHttpClient.Builder().readTimeout(200, java.util.concurrent.TimeUnit.MILLISECONDS).build(),
-        ).apply { base = server.url("/").toString(); minIntervalMs = 0L; busyRetryMs = 0L }
+        ).apply { base = server.url("/").toString(); minIntervalMs = 0L; busyRetryMs = 0L; patientRetryMs = 0L }
         val hangs = MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE)
         server.enqueue(hangs)
         server.enqueue(MockResponse().setBody(groups))

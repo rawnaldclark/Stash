@@ -1,6 +1,7 @@
 package com.stash.core.data.backcover
 
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.model.CatalogDetails
 import com.stash.core.model.Track
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -276,6 +277,60 @@ class BackCoverMatchingTest {
         assertThat(BackCoverAlbum.of(song.copy(albumArtist = "Various Artists"))!!.artist).isEqualTo("Various Artists")
         assertThat(BackCoverAlbum.of(song.copy(album = " "))).isNull()
         assertThat(BackCoverAlbum.of(song.copy(isrc = "")).let { it!!.isrc }).isNull()
+    }
+
+    @Test fun `a song without an album is on the one the catalog it plays from names`() {
+        val song = Track(title = "Song", artist = "Act", album = "", playingAs = CatalogDetails.of("Song", "Act", "Their Album", null))
+        assertThat(BackCoverAlbum.of(song)!!.title).isEqualTo("Their Album")
+        assertThat(BackCoverAlbum.of(song.copy(album = "Its Own"))!!.title).isEqualTo("Its Own")
+    }
+
+    @Test fun `a soundtrack is the same album however its title says so`() {
+        val film = albumTitleKey("The Nightmare Before Christmas")
+        for (title in listOf(
+            "The Nightmare Before Christmas (Original Motion Picture Soundtrack)",
+            "The Nightmare Before Christmas: Original Motion Picture Soundtrack",
+            "The Nightmare Before Christmas - Original Soundtrack",
+            "The Nightmare Before Christmas: Music From the Motion Picture",
+            "The Nightmare Before Christmas OST",
+            "The Nightmare Before Christmas: Original Motion Picture Soundtrack (Special Edition)",
+        )) {
+            assertThat(albumTitleKey(title)).isEqualTo(film)
+            assertThat(plainAlbumTitle(title)).isEqualTo("The Nightmare Before Christmas")
+        }
+        // The score is another album than the songs, and a soundtrack that is called just that keeps its name.
+        assertThat(albumTitleKey("Interstellar: Original Score")).isNotEqualTo(albumTitleKey("Interstellar"))
+        assertThat(plainAlbumTitle("Original Soundtrack")).isEqualTo("Original Soundtrack")
+        assertThat(plainAlbumTitle("Soundtrack")).isEqualTo("Soundtrack")
+        assertThat(plainAlbumTitle("Songs from the Big Chair")).isEqualTo("Songs from the Big Chair")
+        assertThat(plainAlbumTitle("Ghost")).isEqualTo("Ghost")
+    }
+
+    @Test fun `an album before a single of its name, when neither has more releases`() {
+        fun group(id: String, type: String, count: Int) =
+            """{"id":"$id","score":100,"title":"Articulation","count":$count,"primary-type":"$type","artist-credit":[{"name":"Rival Consoles","joinphrase":""}]}"""
+        fun found(vararg groups: String) =
+            releaseGroupFromSearch(Json.parseToJsonElement("""{"release-groups":[${groups.joinToString(",")}]}""").jsonObject, "Articulation", "Rival Consoles")
+        assertThat(found(group("single", "Single", 1), group("album", "Album", 1))).isEqualTo("album")
+        assertThat(found(group("single", "Single", 3), group("album", "Album", 1))).isEqualTo("single")
+    }
+
+    @Test fun `an album by many acts is found by the song on it`() {
+        fun recording(act: String, title: String, id: String, types: String = "") =
+            """{"title":"Dreams","artist-credit":[{"name":"$act","joinphrase":""}],
+                "releases":[{"id":"r-$id","title":"$title","release-group":{"id":"$id","title":"$title","secondary-types":[$types]}}]}"""
+        fun found(album: String, act: String, vararg recordings: String) = releaseGroupFromSongSearch(
+            Json.parseToJsonElement("""{"recordings":[${recordings.joinToString(",")}]}""").jsonObject, album, act,
+        )
+        // Two acts' Greatest Hits can both hold a "Dreams": only the act's own recording says which.
+        val theirs = recording("Gabrielle", "Greatest Hits", "gabrielle", """"Compilation"""")
+        val ours = recording("Fleetwood Mac", "Greatest Hits", "mac", """"Compilation"""")
+        assertThat(found("Greatest Hits", "Fleetwood Mac", theirs, ours)).isEqualTo("mac")
+        assertThat(found("Greatest Hits", "Fleetwood Mac", theirs)).isNull()
+        // On a soundtrack the composer is credited in one place and the singers in another.
+        val film = recording("Danny Elfman", "A Film: Original Motion Picture Soundtrack", "film", """"Soundtrack"""")
+        assertThat(found("A Film (Original Motion Picture Soundtrack)", "The Singers", film)).isEqualTo("film")
+        assertThat(found("Another Film", "The Singers", film)).isNull()
     }
 
     @Test fun `every song on an album shares its key, whatever the case`() {
