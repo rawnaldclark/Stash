@@ -38,7 +38,7 @@ private enum class QualitySheet { WIFI, CELLULAR, DOWNLOAD_MODE, FLAC_TIER, YOUT
  *    Data saver, Prefer Tidal AAC.
  *  - Downloads: the format, and only the switches that format uses, and whether missing tags
  *    are filled in from Apple's catalogue.
- *  - Output: Hi-Res output, Tuning, the Equalizer, Volume boost and Loudness normalization,
+ *  - Output: Hi-Res output, Bluetooth codec, Tuning, the Equalizer, Volume boost and Loudness normalization,
  *    with a switch of its own for streamed songs.
  *
  * Every control calls the same [SettingsViewModel] method as before.
@@ -46,6 +46,7 @@ private enum class QualitySheet { WIFI, CELLULAR, DOWNLOAD_MODE, FLAC_TIER, YOUT
 @Composable
 fun SettingsAudioQualityScreen(
     onBack: () -> Unit,
+    onNavigateToBluetoothCodec: () -> Unit = {},
     onNavigateToEqualizer: () -> Unit,
     onNavigateToVolumeBoost: () -> Unit,
     onNavigateToLosslessSources: () -> Unit,
@@ -271,6 +272,7 @@ fun SettingsAudioQualityScreen(
         SettingsGroupCard(
             rows = listOf(
                 { HiResOutputRow() },
+                { BluetoothCodecRow(onClick = onNavigateToBluetoothCodec) },
                 { TuningRow() },
                 {
                     // Opens the Sound sheet over this screen.
@@ -335,7 +337,8 @@ fun SettingsAudioQualityScreen(
             selected = uiState.audioQuality,
             onSelect = viewModel::onQualityChanged,
             onDismiss = dismiss,
-            footer = stringResource(R.string.settings_download_quality_rates_desc),
+            // Opus is YouTube only, so JioSaavn's rates are nothing to it.
+            footer = if (mode == DownloadMode.OPUS) null else stringResource(R.string.settings_download_quality_rates_desc),
         )
         null -> Unit
     }
@@ -428,8 +431,6 @@ internal fun LosslessQualityTier.sizeHint(): String = when (this) {
 @Composable
 private fun QualityTier.displayLabel(): String = when (this) {
     QualityTier.MAX -> stringResource(R.string.settings_quality_tier_max)
-    QualityTier.BEST -> stringResource(R.string.settings_quality_tier_best)
-    QualityTier.HIGH -> stringResource(R.string.settings_quality_tier_high)
     QualityTier.NORMAL -> stringResource(R.string.settings_quality_tier_normal)
     QualityTier.LOW -> stringResource(R.string.settings_quality_tier_low)
 }

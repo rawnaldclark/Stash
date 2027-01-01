@@ -1,5 +1,6 @@
 package com.stash.feature.sync
 
+import com.stash.core.data.db.dao.SavedSongsOnPhone
 import com.stash.core.model.PlaylistType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,5 +34,21 @@ class ManageListsTest {
     @Test fun `a saved album never counts as a playlist`() {
         assertFalse(row(2, album = true).isOwnPlaylist())
         assertEquals(1, listOf(row(1), row(2, album = true)).count { it.isOwnPlaylist() })
+    }
+
+    /** Save used to say "on this phone" at once, while its songs were still waiting to download (Dec 26). */
+    @Test fun `a saved playlist is on the phone only once all its songs are`() {
+        assertEquals(SavedState.Partly, row(1).savedState(SavedSongsOnPhone(1, songs = 10, onPhone = 0)))
+        assertEquals(SavedState.Partly, row(1).savedState(SavedSongsOnPhone(1, songs = 10, onPhone = 9)))
+        assertEquals(SavedState.All, row(1).savedState(SavedSongsOnPhone(1, songs = 10, onPhone = 10)))
+        // The account counts a song that's in the playlist twice twice; here it's one song, and it's here.
+        assertEquals(SavedState.All, row(1).savedState(SavedSongsOnPhone(1, songs = 9, onPhone = 9)))
+        // Just saved: its songs haven't been read yet.
+        assertEquals(SavedState.Partly, row(1).savedState(SavedSongsOnPhone(1, songs = 0, onPhone = 0)))
+    }
+
+    @Test fun `nothing is said before the count, or of an empty playlist`() {
+        assertEquals(SavedState.Unknown, row(1).savedState(null))
+        assertEquals(SavedState.Unknown, row(1).copy(trackCount = 0).savedState(SavedSongsOnPhone(1, songs = 0, onPhone = 0)))
     }
 }

@@ -775,6 +775,71 @@
         <item quantity="other">%1$s + %2$d more</item>
     </plurals>
     <string name="radio_sheet_empty_playlist">That playlist has no songs to start from.</string>
+    <!-- Live radio: real internet stations, from Home's Live radio card and its page. Not "Start a radio" above, which makes
+         a station out of songs. -->
+    <string name="live_radio_title">Live radio</string>
+    <string name="live_radio_back">Back</string>
+    <!-- Home's card, before a station was ever picked: its large line and the small one under it -->
+    <string name="live_radio_card_headline">Stations from around the world</string>
+    <string name="live_radio_card_line">Music, news and talk, on air right now.</string>
+    <!-- Home's card once there are favourite stations. %1$s: their names, "FIP, KEXP" -->
+    <string name="live_radio_card_favourites">Your stations: %1$s</string>
+    <string name="live_radio_card_open">Open Live radio</string>
+    <string name="live_radio_needs_online">Live radio needs Online mode.</string>
+    <string name="live_radio_in_session">Leave the session you\'re in to listen to live radio.</string>
+    <string name="live_radio_pause">Pause station</string>
+    <string name="live_radio_resume">Resume station</string>
+    <string name="live_radio_stop">Stop station</string>
+    <string name="live_radio_connecting">Connecting to station…</string>
+    <string name="live_radio_failed">This station isn\'t answering. Try again or pick another.</string>
+    <!-- The same in the mini player's one short line -->
+    <string name="live_radio_failed_short">Not answering right now</string>
+    <string name="live_radio_no_song">No song title from this station yet.</string>
+    <string name="live_radio_try_again">Try again</string>
+    <!-- Find song: looks up the song a station says it is playing, to save it -->
+    <string name="live_radio_find">Find song</string>
+    <string name="live_radio_find_hint">Song title or artist</string>
+    <string name="live_radio_find_check">Check the title, artist and album before saving. You can edit the search if the station sent a show name.</string>
+    <string name="live_radio_find_manual">Enter a title or artist to search for the song.</string>
+    <string name="live_radio_like">Save %1$s to Liked Songs</string>
+    <string name="live_radio_add">Add %1$s to a playlist</string>
+    <string name="live_radio_liked">Saved to Liked Songs</string>
+    <string name="live_radio_saved">Saved to playlist</string>
+    <string name="live_radio_save_failed">Couldn\'t save that song. Try again.</string>
+    <!-- What the search box searches by -->
+    <string name="live_radio_by_name">Name</string>
+    <string name="live_radio_by_favourites">Favourites</string>
+    <string name="live_radio_by_genre">Genre</string>
+    <string name="live_radio_by_country">Country</string>
+    <string name="live_radio_by_language">Language</string>
+    <string name="live_radio_by_link">Link</string>
+    <string name="live_radio_name_hint">Search stations by name</string>
+    <string name="live_radio_favourites_hint">Search favourite stations</string>
+    <string name="live_radio_genre_hint">Jazz, news, sports…</string>
+    <string name="live_radio_country_hint">Search by country</string>
+    <string name="live_radio_language_hint">Search by language</string>
+    <string name="live_radio_link_hint">Paste a station\'s https link</string>
+    <string name="live_radio_popular">Popular stations</string>
+    <string name="live_radio_results">Stations</string>
+    <string name="live_radio_your_stations">Your stations</string>
+    <string name="live_radio_genres">Pick a genre</string>
+    <string name="live_radio_countries">Pick a country</string>
+    <string name="live_radio_languages">Pick a language</string>
+    <!-- Under the list. Radio Browser is the name of the directory the stations come from -->
+    <string name="live_radio_source">Stations come from Radio Browser, a free directory anyone can add to.</string>
+    <string name="live_radio_add_favourite">Add %1$s to Favourites</string>
+    <string name="live_radio_remove_favourite">Remove %1$s from Favourites</string>
+    <string name="live_radio_no_favourites">Tap the star beside a station to save it here.</string>
+    <string name="live_radio_no_favourite_matches">No favourite stations match your search.</string>
+    <string name="live_radio_favourites_failed">Couldn\'t open your favourite stations. Try again.</string>
+    <string name="live_radio_link_http">Live radio only plays https links, and this one is http. Ask the station for its https link.</string>
+    <string name="live_radio_link_help">Paste the link to the station\'s stream, not to its website. It has to start with https.</string>
+    <string name="live_radio_no_choices">Nothing to pick from right now. Type a search above.</string>
+    <string name="live_radio_no_stations">No stations found. Try a different search.</string>
+    <string name="live_radio_directory_failed">Couldn\'t reach the list of stations. Try again, or paste a station\'s link.</string>
+    <string name="live_radio_only_here">Live radio plays on this phone only, outside a session.</string>
+    <string name="live_radio_no_internet">Live radio needs an internet connection.</string>
+    <string name="live_radio_mobile_data_off">Streaming on mobile data is off in Settings.</string>
     <!-- A song playing in the phone's own Tidal app -->
     <string name="tidal_playing_line">Playing in your Tidal app</string>
     <string name="tidal_stopped">Tidal stopped. Your account may be playing on another device.</string>
@@ -1066,6 +1131,8 @@
     <string name="np_delete_block_title">Delete and block \'%1$s\'?</string>
     <string name="np_delete_title">Delete \'%1$s\'?</string>
     <string name="np_delete_block_body">It\'s deleted from your device and every playlist, and future syncs never bring it back.</string>
+    <!-- The same for a song from the listener's own folder: the block leaves that file alone. -->
+    <string name="np_delete_block_body_file_stays">It\'s removed from your library and every playlist, and future syncs never bring it back. Its file stays where it is.</string>
     <string name="np_delete_body">It\'s deleted from your device and removed from your playlists and Liked Songs.</string>
     <string name="np_delete_block_confirm">Delete &amp; Block</string>
     <string name="np_delete_confirm">Delete</string>

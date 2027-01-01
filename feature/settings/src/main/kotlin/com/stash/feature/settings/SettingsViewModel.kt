@@ -199,6 +199,8 @@ class SettingsViewModel @Inject constructor(
      */
     private val spotifyAccountDao: com.stash.core.data.db.dao.SpotifyAccountDao,
     private val spotifyExtraAccountRemover: com.stash.core.data.sync.SpotifyExtraAccountRemover,
+    /** Starts the songs that stop waiting for lossless when the lossy fallback is switched on. */
+    private val downloadQueueResumer: com.stash.core.data.sync.DownloadQueueResumer,
 ) : ViewModel() {
 
     // ── ListenBrainz ────────────────────────────────────────────────────────
@@ -770,7 +772,7 @@ class SettingsViewModel @Inject constructor(
         val youTubeAuth = v.next<AuthState>()
         val discordAuth = v.next<AuthState>()
         val trackCount = v.next<Int>()
-        val storageBytes = (v.next<LibrarySizeBreakdown>()).totalBytes
+        val librarySize = v.next<LibrarySizeBreakdown>()
         val quality = v.next<QualityTier>()
         val theme = v.next<ThemeMode>()
         val externalTree = v.next<Uri?>()
@@ -828,7 +830,8 @@ class SettingsViewModel @Inject constructor(
             themeMode = theme,
             amoledDark = amoledDark,
             downloadNetworkMode = downloadNetworkMode,
-            totalStorageBytes = storageBytes,
+            totalStorageBytes = librarySize.totalBytes,
+            storageInStashBytes = librarySize.inStashBytes,
             totalTracks = trackCount,
             showSpotifyWebLogin = local.showSpotifyWebLogin,
             showYouTubeWebLogin = local.showYouTubeWebLogin,
@@ -2251,12 +2254,15 @@ class SettingsViewModel @Inject constructor(
      * When false (default), tracks with no lossless match sit in
      * WAITING_FOR_LOSSLESS and the LosslessRetryWorker re-resolves them
      * later. When true, yt-dlp takes over at the user's
-     * [QualityTier]; the pref's setter also requeues any deferred rows
-     * so the existing backlog drains immediately.
+     * [QualityTier]; the pref's setter also requeues any deferred rows, and
+     * the queue starts for them here: nothing else did, so they sat in "Up next"
+     * until "Resume downloads". An automatic start, under its rules: the Sync
+     * tab's Wi-Fi only holds, and paused downloads stay paused.
      */
     fun onYoutubeFallbackChanged(value: Boolean) {
         viewModelScope.launch {
             losslessPrefs.setYoutubeFallbackEnabled(value)
+            if (value) downloadQueueResumer.resume(com.stash.core.data.sync.ResumeTrigger.AUTO)
         }
     }
 

@@ -509,11 +509,8 @@ class AlbumBackCoverRepository @Inject constructor(
          */
         const val MATCHING_CHANGED_AT = 1_793_474_572_169L
 
-        /**
-         * What came from Discogs is kept this long at most: 5 hours. Its API terms allow six, and
-         * Stash's server may have held the answer for one already.
-         */
-        const val DISCOGS_TTL_MS = 5L * 60 * 60 * 1000
+        /** What came from Discogs is kept this long at most: 6 hours, its API terms' limit. */
+        const val DISCOGS_TTL_MS = 6L * 60 * 60 * 1000
 
         /** After a failed lookup, the album waits this long before another: 2 minutes. */
         const val FAILURE_BACKOFF_MS = 2L * 60 * 1000

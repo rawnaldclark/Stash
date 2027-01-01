@@ -51,4 +51,11 @@ class MixRecipeFormTest {
         val r = MixRecipeForm(name = "  ", genreTags = setOf("jazz")).toRecipe(existingId = null)
         assertEquals("Jazz Mix", r.name)
     }
+
+    @Test fun `length and left-out artists survive the recipe`() {
+        val form = MixRecipeForm(genreTags = setOf("jazz"), targetLength = 25, leaveOut = listOf("Kenny G", "Drake"))
+        val back = MixRecipeForm.fromRecipe(form.toRecipe(existingId = null))
+        assertEquals(25, back.targetLength)
+        assertEquals(listOf("Kenny G", "Drake"), back.leaveOut)
+    }
 }

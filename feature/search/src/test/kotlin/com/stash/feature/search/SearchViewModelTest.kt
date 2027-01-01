@@ -34,6 +34,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -522,6 +523,40 @@ class SearchViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf("0888880696069"), vm.albumIds())
+    }
+
+    /** Search showed only albums while YouTube refused the phone, as if there were no such song (Pixel 5, Dec 30). */
+    @Test
+    fun `results without songs because YouTube refused say so, and the Search key asks again`() = runTest {
+        var refuses = true
+        val api = ytApi(
+            all = { if (refuses) throw com.stash.data.ytmusic.SearchUnavailableException(statusCode = 403) else ytAnswer },
+            songs = {
+                if (refuses) throw com.stash.data.ytmusic.SearchUnavailableException(statusCode = 403)
+                listOf(ytSong("sowhat", "So What"))
+            },
+        )
+        val vm = newVm(api = api, qobuz = QobuzAlbumSearch { listOf(qobuzLegacy) })
+
+        vm.onQueryChanged("kind of blue")
+        advanceUntilIdle()
+        assertTrue((vm.uiState.value.status as SearchStatus.Results).songsMissing)
+
+        refuses = false
+        vm.onSearchCommitted()
+        advanceUntilIdle()
+        assertEquals(listOf("sowhat"), vm.songIds())
+        assertFalse((vm.uiState.value.status as SearchStatus.Results).songsMissing)
+    }
+
+    @Test
+    fun `results without a song are complete when every search answered`() = runTest {
+        val vm = newVm(api = ytApi(all = { ytAnswer }))
+
+        vm.onQueryChanged("miles davis")
+        advanceUntilIdle()
+
+        assertFalse((vm.uiState.value.status as SearchStatus.Results).songsMissing)
     }
 
     @Test

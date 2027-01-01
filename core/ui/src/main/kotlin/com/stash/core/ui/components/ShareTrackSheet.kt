@@ -81,6 +81,7 @@ fun ShareTrackSheet(
     }
 
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -92,7 +93,7 @@ fun ShareTrackSheet(
                 .padding(bottom = 8.dp),
         ) {
             Text(
-                text = "Share \"$title\"",
+                text = "Share “$title”",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,

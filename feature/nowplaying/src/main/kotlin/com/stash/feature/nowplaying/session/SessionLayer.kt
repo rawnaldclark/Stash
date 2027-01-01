@@ -32,7 +32,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,6 +70,8 @@ import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.model.listen.ServerMessage
 import com.stash.core.model.share.ShareConfig
 import com.stash.core.ui.ambient.rememberReducedMotion
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.feature.nowplaying.R
 import com.stash.feature.nowplaying.listen.ListenTogetherViewModel
 import com.stash.feature.nowplaying.sheet.PlayerSheetAnchor
@@ -224,7 +225,7 @@ internal fun SessionTopBar(
     val notice = sessionNotice(room, playing)
     val listeners = room.session?.listeners ?: 0
     Row(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onDismiss, modifier = dismissModifier) {
+        IconButton(onClick = onDismiss, modifier = dismissModifier.tvFocusRing(CircleShape, ink)) {
             Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = dismissDescription, tint = ink, modifier = Modifier.size(28.dp))
         }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -371,7 +372,7 @@ internal fun SessionGuestControls(
     val ink = npInk()
     val outline = ink.copy(alpha = 0.35f)
     Row(modifier.fillMaxWidth().height(ControlsRow), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        IconButton(onClick = onPlayPause, modifier = Modifier.size(ControlSize).clip(CircleShape).border(1.dp, outline, CircleShape)) {
+        IconButton(onClick = onPlayPause, modifier = Modifier.tvFocusRing(CircleShape, ink).size(ControlSize).clip(CircleShape).border(1.dp, outline, CircleShape)) {
             if (buffering) {
                 // Still a button: a slow stream must never lock anyone out of pausing.
                 CircularProgressIndicator(color = ink, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
@@ -402,6 +403,7 @@ internal fun SessionGuestControls(
                 .height(ControlSize)
                 .clip(CircleShape)
                 .background(ink)
+                .tvFocusRing(CircleShape)
                 .clickable(role = Role.Button) { ui.ask(controls.ask) }
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -415,7 +417,7 @@ internal fun SessionGuestControls(
         }
         // A co-host can skip the song: the host's phone does it.
         if (controls.skip) {
-            IconButton(onClick = dj::skip, modifier = Modifier.size(ControlSize).clip(CircleShape).border(1.dp, outline, CircleShape)) {
+            IconButton(onClick = dj::skip, modifier = Modifier.tvFocusRing(CircleShape, ink).size(ControlSize).clip(CircleShape).border(1.dp, outline, CircleShape)) {
                 Icon(Icons.Rounded.SkipNext, contentDescription = stringResource(R.string.dj_skip), tint = ink)
             }
         }

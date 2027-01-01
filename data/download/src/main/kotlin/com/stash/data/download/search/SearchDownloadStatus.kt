@@ -22,9 +22,10 @@ sealed interface SearchDownloadStatus {
      * The library already holds this song's audio, so nothing was downloaded and no row was made:
      * the same video's row has a file, or a row the same-song rule calls this song (no id
      * disagrees, the same version) does. A different version or another upload of the song is not
-     * this, and downloads on a row of its own.
+     * this, and downloads on a row of its own. [trackId] is the row that has it, which can hold another
+     * video of the song.
      */
-    data object AlreadyInLibrary : SearchDownloadStatus
+    data class AlreadyInLibrary(val trackId: Long) : SearchDownloadStatus
 
     data class Failed(val message: String) : SearchDownloadStatus
 

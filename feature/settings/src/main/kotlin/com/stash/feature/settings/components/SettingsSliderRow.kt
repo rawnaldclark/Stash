@@ -1,5 +1,8 @@
 package com.stash.feature.settings.components
 
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.isTv
+import com.stash.core.ui.components.tvSliderNavigation
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -7,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -15,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
 import com.stash.feature.settings.R
 
 /**
@@ -76,7 +79,8 @@ fun SettingsSliderRow(
             onValueChangeFinished = onValueChangeFinished,
             valueRange = valueRange,
             steps = steps,
-            modifier = Modifier.semantics {
+            // A TV's ring runs round the slider: clear of the words over it.
+            modifier = Modifier.padding(top = if (isTv()) 6.dp else 0.dp).tvSliderNavigation().semantics {
                 contentDescription = title
                 stateDescription = valueLabel
             },

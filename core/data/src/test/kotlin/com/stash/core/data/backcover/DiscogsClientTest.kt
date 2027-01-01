@@ -3,8 +3,10 @@ package com.stash.core.data.backcover
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -12,15 +14,38 @@ import java.io.File
 
 class DiscogsClientTest {
 
+    /** Stash's server, which signs, and Discogs. */
+    private val signer = MockWebServer()
     private val server = MockWebServer()
     private lateinit var client: DiscogsClientImpl
 
     @Before fun setUp() {
+        signer.start()
+        signer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                MockResponse().setBody("""{"url":"${server.url("/")}${request.path!!.removePrefix("/discogs/sign/")}","authorization":"OAuth signed"}""")
+        }
         server.start()
-        client = DiscogsClientImpl(OkHttpClient(), DiscogsServer(server.url("/discogs").toString())).apply { minIntervalMs = 0L }
+        client = client(server.url("/").toString())
     }
 
-    @After fun tearDown() = server.shutdown()
+    private fun client(discogs: String) =
+        DiscogsClientImpl(OkHttpClient(), DiscogsServer(signer.url("/discogs").toString())).apply {
+            minIntervalMs = 0L
+            this.discogs = discogs
+        }
+
+    @After fun tearDown() {
+        signer.shutdown()
+        server.shutdown()
+    }
+
+    /** What Stash's server answers from here on. */
+    private fun signerSays(response: MockResponse) {
+        signer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = response
+        }
+    }
 
     private fun fixture(name: String) = File("src/test/resources/backcover/$name").readText()
 
@@ -35,7 +60,7 @@ class DiscogsClientTest {
         assertThat(release.formatText).isEqualTo("Gatefold")
         assertThat(release.page).startsWith("https://www.discogs.com/release/7557957")
         val req = server.takeRequest()
-        assertThat(req.path).isEqualTo("/discogs/releases/7557957")
+        assertThat(req.path).isEqualTo("/releases/7557957")
         assertThat(req.getHeader("User-Agent")).contains("Stash")
     }
 
@@ -44,7 +69,30 @@ class DiscogsClientTest {
         val versions = client.versions(1524311, "Vinyl")!!
         assertThat(versions).hasSize(74)
         assertThat(versions.first { it.id == 13414611L }.inCollection).isEqualTo(34131)
-        assertThat(server.takeRequest().path).isEqualTo("/discogs/masters/1524311/versions?format=Vinyl")
+        assertThat(signer.takeRequest().path).isEqualTo("/discogs/sign/masters/1524311/versions?format=Vinyl")
+        assertThat(server.takeRequest().path).isEqualTo("/masters/1524311/versions?format=Vinyl")
+    }
+
+    @Test fun `Discogs is asked at the address that was signed, with its signature`() = runTest {
+        // As the server does it: it adds the page's size.
+        signerSays(MockResponse().setBody("""{"url":"${server.url("/")}masters/1/versions?format=CD&per_page=100","authorization":"OAuth oauth_signature=\"abc%3D\""}"""))
+        server.enqueue(MockResponse().setBody("""{"versions":[]}"""))
+        assertThat(client.versions(1, "CD")).isEmpty()
+        assertThat(signer.takeRequest().getHeader("Authorization")).isNull()
+        val req = server.takeRequest()
+        assertThat(req.path).isEqualTo("/masters/1/versions?format=CD&per_page=100")
+        assertThat(req.getHeader("Authorization")).isEqualTo("OAuth oauth_signature=\"abc%3D\"")
+    }
+
+    @Test fun `only Discogs is asked, whatever address comes back`() = runTest {
+        assertThat(client("https://api.discogs.com/").release(1)).isNull()
+        assertThat(server.requestCount).isEqualTo(0)
+    }
+
+    @Test fun `a redirect isn't followed with a signature for another address`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", server.url("/releases/2")))
+        assertThat(client.release(1)).isNull()
+        assertThat(server.requestCount).isEqualTo(1)
     }
 
     @Test fun `an image without a URL is skipped`() = runTest {
@@ -72,12 +120,24 @@ class DiscogsClientTest {
     }
 
     @Test fun `turned away for want of a key is told apart from a failure`() = runTest {
-        // The server's, when Discogs doesn't take its key.
-        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"key_refused"}"""))
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"message":"You must authenticate to access this resource."}"""))
         server.enqueue(MockResponse().setResponseCode(403))
         assertThat(runCatching { client.versions(1, "Vinyl") }.exceptionOrNull()).isInstanceOf(DiscogsRefused::class.java)
         assertThat(runCatching { client.release(1) }.exceptionOrNull()).isInstanceOf(DiscogsRefused::class.java)
         assertThat(server.requestCount).isEqualTo(2)
+    }
+
+    @Test fun `a server without its key is Discogs turned off, and a busy one a soft failure`() = runTest {
+        signerSays(MockResponse().setResponseCode(401).setBody("""{"error":"not_configured"}"""))
+        assertThat(runCatching { client.release(1) }.exceptionOrNull()).isInstanceOf(DiscogsRefused::class.java)
+        signerSays(MockResponse().setResponseCode(429).setBody("""{"error":"slow_down"}"""))
+        assertThat(client.release(1)).isNull()
+        // A 404 is the server's word on the route, not Discogs' on the release.
+        signerSays(MockResponse().setResponseCode(404).setBody("""{"error":"not_found"}"""))
+        assertThat(client.versions(1, "Vinyl")).isNull()
+        signerSays(MockResponse().setBody("""{"url":"${server.url("/")}releases/1"}"""))
+        assertThat(client.release(1)).isNull()
+        assertThat(server.requestCount).isEqualTo(0)
     }
 
     @Test fun `a build without a server never calls`() = runTest {

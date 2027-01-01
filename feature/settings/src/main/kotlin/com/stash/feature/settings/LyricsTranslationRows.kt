@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,6 +17,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stash.core.data.prefs.LyricsPreference
 import com.stash.core.ui.components.PickOneSheet
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.data.lyrics.translate.LyricsTranslator
 import com.stash.data.lyrics.translate.translationLanguageName
 import com.stash.feature.settings.components.SettingsKey

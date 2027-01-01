@@ -79,6 +79,7 @@ import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.HomeRailCardSize
 import com.stash.core.ui.components.HomeRailCoverShape
 import com.stash.core.ui.components.motion.pressScale
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.SpaceGrotesk
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.listening.recap.RecapDoorCard
@@ -202,6 +203,7 @@ private fun SectionTitle(title: String, onClickLabel: String, onClick: () -> Uni
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRing()
             .clickable(onClickLabel = onClickLabel, onClick = onClick)
             .padding(horizontal = SidePadding, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -273,7 +275,7 @@ private fun WeekCard(week: WeekSummary, onClick: () -> Unit, modifier: Modifier 
     )
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = spoken },
+        modifier = modifier.fillMaxWidth().tvFocusRing(MaterialTheme.shapes.large).semantics(mergeDescendants = true) { contentDescription = spoken },
         shape = MaterialTheme.shapes.large,
         color = colors.glassBackground,
         border = BorderStroke(1.dp, colors.glassBorder),
@@ -515,7 +517,7 @@ private fun DoorCard(door: ListeningDoor, stacked: Boolean, modifier: Modifier =
     val colors = StashTheme.extendedColors
     Surface(
         onClick = door.onClick,
-        modifier = modifier.semantics(mergeDescendants = true) { contentDescription = door.spoken },
+        modifier = modifier.tvFocusRing(MaterialTheme.shapes.large).semantics(mergeDescendants = true) { contentDescription = door.spoken },
         shape = MaterialTheme.shapes.large,
         color = colors.glassBackground,
         border = BorderStroke(1.dp, colors.glassBorder),

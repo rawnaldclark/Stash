@@ -247,9 +247,10 @@ class HomeShelvesViewModel @Inject constructor(
         }
     }
 
-    /** In a Listen Together session the session confirms an add; otherwise say what happened. */
+    /** Says what happened, unless a Listen Together session confirms the add or a live station says why it takes none. */
     private fun confirmAlbumAdd(added: Boolean, @StringRes done: Int) {
-        if (added && delegate.inListenTogether) return
+        val saidElsewhere = if (added) delegate.inListenTogether else playerRepository.stationPlays
+        if (saidElsewhere) return
         _albumMessages.tryEmit(if (added) done else R.string.home_album_add_failed)
     }
 

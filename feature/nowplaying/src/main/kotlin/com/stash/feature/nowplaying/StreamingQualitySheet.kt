@@ -42,6 +42,7 @@ internal fun StreamingQualitySheet(
     sheetState: SheetState,
 ) {
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = com.stash.core.ui.theme.StashTheme.extendedColors.elevatedSurface,

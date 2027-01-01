@@ -34,22 +34,17 @@ import androidx.compose.material.icons.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import com.stash.core.ui.components.StashModalBottomSheet
-import androidx.compose.material3.OutlinedButton
+import com.stash.core.ui.components.StashAlertDialog
+import com.stash.core.ui.components.StashMenuSheet
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,6 +67,11 @@ import com.stash.core.ui.components.SearchFilterBar
 import com.stash.core.ui.components.SourceIndicator
 import com.stash.core.ui.components.TrackOptionsSheet
 import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.components.viewAlbumOf
 import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.selection.RemoveDownloadsConfirmDialog
@@ -111,7 +111,6 @@ fun LikedSongsDetailScreen(
     var selectedTrack by remember { mutableStateOf<Track?>(null) }
     var trackToShare by remember { mutableStateOf<Track?>(null) }
     var trackToSave by remember { mutableStateOf<Track?>(null) }
-    val sheetState = rememberModalBottomSheetState()
     val userPlaylists by viewModel.userPlaylists.collectAsStateWithLifecycle(initialValue = emptyList())
 
     // Multi-select state. `isActive` (non-empty selection) drives the contextual
@@ -312,9 +311,8 @@ fun LikedSongsDetailScreen(
     // ── Track options bottom sheet ───────────────────────────────────────
     val musicPages = LocalMusicPages.current
     if (selectedTrack != null) {
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = { selectedTrack = null },
-            sheetState = sheetState,
             containerColor = extendedColors.elevatedSurface,
             properties = sheetBarsFollow(extendedColors.elevatedSurface),
         ) {
@@ -411,7 +409,7 @@ fun LikedSongsDetailScreen(
     if (showBatchDelete) {
         val batchTracks = state.tracks.filter { it.id in selection.selectedIds }
         val n = batchTracks.size
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { showBatchDelete = false },
             title = {
                 Text(pluralStringResource(R.plurals.library_liked_remove_dialog_title, n, n))
@@ -682,6 +680,7 @@ private fun LikedSongsHeader(
                 IconButton(
                     onClick = onToggleSearch,
                     modifier = Modifier
+                        .tvFocusRing(RoundedCornerShape(12.dp))
                         .size(48.dp)
                         .background(
                             color = extendedColors.glassBackground,

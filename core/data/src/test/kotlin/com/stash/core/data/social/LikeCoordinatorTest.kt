@@ -43,6 +43,7 @@ class LikeCoordinatorTest {
     private val storage = MemoryLikeOutboxStorage()
     private val outbox = LikeOutbox(storage)
     private val scheduler = FakeLikeMirrorScheduler()
+    private val accounts = FakeLikeAccounts()
 
     @Before fun stubResolverNoBackfill() {
         // Default: resolver finds nothing (relaxed would return "" for String?, which the backfill would treat as a real id).
@@ -76,7 +77,7 @@ class LikeCoordinatorTest {
     }
 
     private fun TestScope.coordinator(minGapMs: Long = 1_500L) = LikeCoordinator(
-        stashLiked, prefs, dispatcher, trackDao, resolver, outbox, scheduler, backgroundScope, minGapMs,
+        stashLiked, prefs, dispatcher, trackDao, resolver, outbox, scheduler, accounts, backgroundScope, minGapMs,
         now = { testScheduler.currentTime },
     )
 
@@ -370,6 +371,45 @@ class LikeCoordinatorTest {
 
         coVerify(exactly = 0) { dispatcher.like(any(), any()) }
         assertThat(storage.now.ops).isEmpty()
+    }
+
+    @Test fun `a heart that waited goes when someone else has signed in meanwhile, and only that service's`() = runTest {
+        mirrorPrefs(spotify = true, yt = false, lastFm = true)
+        coEvery { trackDao.getById(any()) } answers { entity(id = firstArg()) }
+        coEvery { dispatcher.like(any(), any()) } answers { secondArg<Set<Destination>>().associateWith { Result.success(Unit) } }
+        accounts.signedIn = mapOf(Destination.SPOTIFY to "first", Destination.LAST_FM to "me")
+        scheduler.isOnline = false
+        val c = coordinator()
+        c.setLiked(7L, liked = true)
+        runCurrent()
+
+        accounts.signedIn = mapOf(Destination.SPOTIFY to "second", Destination.LAST_FM to "me")
+        c.setLiked(8L, liked = true) // this one is meant for the second
+        scheduler.backOnline()
+        advanceTimeBy(10_000L); runCurrent()
+
+        coVerify(exactly = 1) { dispatcher.like(match { it.id == 7L }, setOf(Destination.LAST_FM)) }
+        coVerify(exactly = 1) { dispatcher.like(match { it.id == 8L }, setOf(Destination.SPOTIFY, Destination.LAST_FM)) }
+        coVerify(exactly = 2) { dispatcher.like(any(), any()) }
+        assertThat(storage.now.ops).isEmpty()
+    }
+
+    @Test fun `a heart that waited goes out when the same account is back, or when nobody can say whose it is`() = runTest {
+        mirrorPrefs(spotify = true, yt = false)
+        coEvery { trackDao.getById(any()) } answers { entity(id = firstArg()) }
+        coEvery { dispatcher.like(any(), any()) } returns ok(Destination.SPOTIFY)
+        scheduler.isOnline = false
+        val c = coordinator()
+        c.setLiked(7L, liked = true) // as an older version queued it: for whom isn't known
+        accounts.signedIn = mapOf(Destination.SPOTIFY to "first")
+        c.setLiked(8L, liked = true)
+        runCurrent()
+
+        scheduler.backOnline()
+        advanceTimeBy(10_000L); runCurrent()
+
+        coVerify(exactly = 1) { dispatcher.like(match { it.id == 7L }, any()) }
+        coVerify(exactly = 1) { dispatcher.like(match { it.id == 8L }, any()) }
     }
 
     @Test fun `an id that couldn't be looked up offline waits for the network instead of being dropped`() = runTest {

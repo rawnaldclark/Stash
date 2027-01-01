@@ -359,6 +359,12 @@ class HomeShelvesViewModelTest {
         vm.addAlbumToQueue(album)
         runCurrent()
         assertThat(toasts).containsExactly(R.string.home_album_add_failed)
+        // A live station says itself why it takes no songs
+        whenever(player.stationPlays).doReturn(true)
+        vm.addAlbumToQueue(album)
+        runCurrent()
+        assertThat(toasts).containsExactly(R.string.home_album_add_failed)
+        whenever(player.stationPlays).doReturn(false)
         whenever(player.addToQueue(any<List<Track>>())).doReturn(true)
         whenever(delegate.inListenTogether).doReturn(true)
         vm.addAlbumToQueue(album)

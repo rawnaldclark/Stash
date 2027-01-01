@@ -8,6 +8,7 @@ import androidx.documentfile.provider.DocumentFile
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.LyricsEntity
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.files.SongLyricsFiles
 import com.stash.core.data.prefs.LibraryLayout
 import com.stash.core.data.prefs.StoragePreference
 import com.stash.data.download.files.LibraryLayoutResolver
@@ -114,7 +115,7 @@ class LyricsSidecarWriter @Inject constructor(
                 file == rowTtml || file.startsWith(SpicyLyricsSource.BUILT_TTML_HEAD)
             }
         }.onFailure { e -> Log.w(TAG, "Couldn't delete .ttml sidecar for track $trackId", e) }
-        runCatching { deleteSidecarFile(track, path, "lrc") { it.contains(STASH_LRC_MARK) } }
+        runCatching { deleteSidecarFile(track, path, "lrc") { it.contains(SongLyricsFiles.STASH_LRC_MARK) } }
             .onFailure { e -> Log.w(TAG, "Couldn't delete .lrc sidecar for track $trackId", e) }
     }
 
@@ -237,7 +238,7 @@ class LyricsSidecarWriter @Inject constructor(
             val sec = (track.durationMs / 1000).toInt()
             appendLine("[length:${sec / 60}:%02d]".format(sec % 60))
         }
-        appendLine(STASH_LRC_MARK)
+        appendLine(SongLyricsFiles.STASH_LRC_MARK)
         append(lyrics.syncedLrc?.takeUnless(String::isBlank) ?: lyrics.plainText.orEmpty())
     }
 
@@ -247,6 +248,5 @@ class LyricsSidecarWriter @Inject constructor(
         private const val TAG = "LyricsSidecarWriter"
         private const val LRC_MIME = "application/x-lrc"
         private const val TTML_MIME = "application/x-ttml"
-        private const val STASH_LRC_MARK = "[by:Stash]"
     }
 }

@@ -34,6 +34,12 @@ class NowPlayingWidgetMapperTest {
     }
 
     @Test
+    fun `a live station is told apart from a song`() {
+        assertThat(NowPlayingWidgetMapper.map(snapshot())!!.isStation).isFalse()
+        assertThat(NowPlayingWidgetMapper.map(snapshot().copy(isStation = true))!!.isStation).isTrue()
+    }
+
+    @Test
     fun `paused is not playing`() {
         assertThat(NowPlayingWidgetMapper.map(snapshot(playWhenReady = false))!!.isPlaying).isFalse()
     }

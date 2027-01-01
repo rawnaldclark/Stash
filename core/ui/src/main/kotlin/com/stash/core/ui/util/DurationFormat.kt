@@ -22,6 +22,12 @@ fun formatDuration(durationMs: Long): String {
 }
 
 /**
+ * A song's length for its row, or "" while it isn't known: a mix's new songs come without one until they have played, and
+ * "0:00" would be false.
+ */
+fun songLengthText(durationMs: Long): String = if (durationMs >= 1_000) formatDuration(durationMs) else ""
+
+/**
  * Formats a total duration in milliseconds to a friendly summary string.
  *
  * - Under 1 hour: "42 min" (rounded to nearest minute)

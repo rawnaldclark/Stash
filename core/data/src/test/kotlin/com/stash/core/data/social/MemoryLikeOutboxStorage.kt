@@ -17,6 +17,12 @@ internal class MemoryLikeOutboxStorage(initial: LikeOutboxState = LikeOutboxStat
     val now: LikeOutboxState get() = flow.value
 }
 
+/** Who is signed in on each service: nobody known, unless a test says so. */
+internal class FakeLikeAccounts(var signedIn: Map<Destination, String> = emptyMap()) : LikeAccounts {
+    override suspend fun current(destination: Destination, ask: Boolean): String? = signedIn[destination]
+    override suspend fun meantFor(destination: Destination): String? = signedIn[destination]
+}
+
 /** A scheduler that records what was asked of WorkManager and is as online as the test says. */
 internal class FakeLikeMirrorScheduler(var isOnline: Boolean = true) : LikeMirrorScheduler {
     val scheduled = mutableListOf<Long>()

@@ -144,6 +144,12 @@ interface SpotifyAccounts {
     suspend fun rememberSpotifyAccount()
 
     /**
+     * The connected main account's id as the database keys accounts ([SpotifyProfile.accountKey]). Null when Spotify isn't
+     * connected, or hasn't said yet whose the sign-in is ([rememberSpotifyAccount]). The main account's also while an extra acts.
+     */
+    suspend fun getSpotifyMainAccountKey(): String? = null
+
+    /**
      * Removes the main account's stored Spotify sign-in (`clearAuth(SPOTIFY)` before the split;
      * the same effect). The extras' sign-ins stay.
      */

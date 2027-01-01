@@ -1,5 +1,6 @@
 package com.stash.core.media.output
 
+import com.stash.core.common.onThisDevice
 import com.stash.core.data.prefs.HiResOutputMode
 import com.stash.core.media.output.usb.ExclusiveMiss
 import com.stash.core.model.TuningMath
@@ -351,7 +352,7 @@ object SignalPathExplainer {
         MixerDecision.Reason.UNSUPPORTED_ANDROID ->
             if (o.device?.kind == OutputDeviceKind.USB) " (needs Android 14 to avoid)" else ""
         else -> ""
-    }
+    }.onThisDevice()
 
     private fun deviceTitle(kind: OutputDeviceKind) = when (kind) {
         OutputDeviceKind.USB -> "USB DAC"

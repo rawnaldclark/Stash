@@ -139,6 +139,7 @@ object QobuzCandidateMatcher {
      * The candidate a source takes from [scored] (each candidate with its [confidence]): the highest
      * score at or above [MIN_CONFIDENCE]. Equal scores go to the version the query wants
      * ([isWantedVersion]: the explicit original unless the source track is known clean), then to the
+     * one with the query's own guests ([hasOtherGuests]), then to the
      * candidate whose length is closest to the query's, then to the first listed: two cuts within 5%
      * of the song both score 1.0, and the first listed was whichever the catalog put first. A
      * candidate of unknown length loses a tie to one of known length.
@@ -162,21 +163,25 @@ object QobuzCandidateMatcher {
      * @param explicit a candidate's parental advisory from the catalog (Qobuz `parental_warning`,
      *   Tidal `explicit`), null when the catalog doesn't say. The default says nothing for every
      *   candidate, which leaves the pick to length and order as before.
+     * @param credits a candidate's title and artist credit, for its guests; null leaves them out of it.
      * @param durationSec a candidate's length in seconds, 0 or less when unknown.
      */
     fun <T> pickBest(
         query: TrackQuery,
         scored: List<Pair<T, Float>>,
         explicit: (T) -> Boolean? = { null },
+        credits: (T) -> Pair<String, String>? = { null },
         durationSec: (T) -> Int,
     ): Pair<T, Float>? {
         val querySec = query.durationMs?.takeIf { it > 0 && query.durationReliable }?.let { it / 1000.0 }
         var best: Pair<T, Float>? = null
         var bestWanted = false
+        var bestOthers = false
         var bestGap = Double.MAX_VALUE
         for (entry in scored) {
             if (entry.second < MIN_CONFIDENCE) continue
             val wanted = isWantedVersion(query, explicit(entry.first))
+            val others = credits(entry.first)?.let { (title, artist) -> hasOtherGuests(query, title, artist) } ?: false
             val gap = when {
                 querySec == null -> 0.0
                 durationSec(entry.first) <= 0 -> Double.MAX_VALUE
@@ -187,10 +192,12 @@ object QobuzCandidateMatcher {
             val better = current == null ||
                 entry.second > current.second + SCORE_TIE ||
                 (tied && wanted && !bestWanted) ||
-                (tied && wanted == bestWanted && gap < bestGap)
+                (tied && wanted == bestWanted && !others && bestOthers) ||
+                (tied && wanted == bestWanted && others == bestOthers && gap < bestGap)
             if (better) {
                 best = entry
                 bestWanted = wanted
+                bestOthers = others
                 bestGap = gap
             }
         }
@@ -206,6 +213,34 @@ object QobuzCandidateMatcher {
      */
     internal fun isWantedVersion(query: TrackQuery, candExplicit: Boolean?): Boolean =
         if (query.explicit == false) candExplicit != true else candExplicit == true
+
+    /**
+     * Whether a candidate is the song with other guests than [query]'s: "bad guy (with Justin Bieber)" for "bad guy", or
+     * "bad guy" for the one with him. The title score leaves a bracketed credit out and one artist in common is a full
+     * match, so the two score alike and only a second or the order told them apart. A guest counts as the query's when its
+     * title or its artists name them ("Uptown Funk" by "Mark Ronson, Bruno Mars"). Only a tie-break: many catalogs write a
+     * song's one recording with its guest and many libraries without.
+     */
+    internal fun hasOtherGuests(query: TrackQuery, candTitle: String, candArtist: String): Boolean =
+        !creditWords("${query.title} ${query.artist}").containsAll(guestWords(candTitle)) ||
+            !creditWords("$candTitle $candArtist").containsAll(guestWords(query.title))
+
+    /** The words of the guests [title] names: "Song (with X)", "Song [feat. X & Y]", "Song ft. X". */
+    private fun guestWords(title: String): Set<String> =
+        creditWords(GUEST_CREDIT.findAll(title).joinToString(" ") { it.groupValues[1] + " " + it.groupValues[2] }) - CREDIT_JOINERS
+
+    /** [text]'s words, folded as [normalize] folds them but with what stands in brackets. */
+    private fun creditWords(text: String): Set<String> = tokens(normalize(text.replace(BRACKET_CHARS, " ").replace(FEAT_WORD, " ")))
+
+    private val GUEST_CREDIT = Regex(
+        "[(\\[]\\s*(?:with|w/|feat\\.?|ft\\.?|featuring)\\s+([^)\\]]*)|\\s(?:feat\\.?|ft\\.?|featuring)\\s+([^()\\[\\]]*)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The word that opens a credit, which [normalize] cuts a title at. */
+    private val FEAT_WORD = Regex("(?i)\\b(feat|ft|featuring)\\b\\.?")
+
+    private val CREDIT_JOINERS = setOf("and", "the", "x", "y", "with")
 
     /**
      * The named versions ([VersionWords.forCatalogMatch]: "<words> version") that only name the

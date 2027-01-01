@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -82,6 +81,9 @@ import com.stash.core.ui.ambient.rememberReducedMotion
 import com.stash.core.ui.components.CrispChipRow
 import com.stash.core.ui.components.MinTouch
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingOf
 import com.stash.feature.community.sessions.FirstTuneIn
 import com.stash.feature.community.sessions.ListLabel
 import com.stash.feature.community.sessions.LiveDot
@@ -428,6 +430,7 @@ private fun PlayCover(post: CommunityPost, front: FrontRowViewModel.UiState, onP
     Box(
         Modifier
             .size(RowCoverSize)
+            .tvFocusRing(MaterialTheme.shapes.small)
             .clip(MaterialTheme.shapes.small)
             .clickable(role = Role.Button, onClick = onPlay)
             .semantics { contentDescription = label },
@@ -500,6 +503,7 @@ internal fun StagePill(text: String, onClick: () -> Unit, live: Boolean = false,
     ) {
         Row(
             Modifier
+                .tvFocusRingOf(interaction, CircleShape)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f))
                 .border(1.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.16f), CircleShape)

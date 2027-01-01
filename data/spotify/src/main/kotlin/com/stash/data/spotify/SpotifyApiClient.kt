@@ -24,6 +24,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -1389,6 +1390,32 @@ class SpotifyApiClient @Inject constructor(
             revisionId = revisionId,
         )
     }
+
+    /**
+     * Whether [uri] is in the acting account's Liked Songs: what the web player asks before it draws a song's tick
+     * (`areEntitiesInLibrary`). Null when it couldn't be asked or the answer has another shape, never a guess.
+     */
+    override suspend fun isInLibrary(uri: String): Boolean? = withContext(Dispatchers.IO) {
+        val variables = buildJsonObject { putJsonArray("uris") { add(uri) } }.toString()
+        try {
+            executeGraphQL("areEntitiesInLibrary", variables, SpotifyAuthConfig.HASH_IN_LIBRARY)?.let(::parseInLibrary)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "isInLibrary: ${e.javaClass.simpleName}")
+            null
+        }
+    }
+
+    /**
+     * `data.lookup[].data.saved`, one entry for each song asked about; here one. Null for an answer with an error in it: it can
+     * leave out what it couldn't find, and a song taken for not liked would later lose the listener's own like.
+     */
+    private fun parseInLibrary(root: JsonObject): Boolean? =
+        if (root["errors"] != null) null else {
+            root["data"]?.jsonObject?.get("lookup")?.jsonArray?.firstOrNull()?.jsonObject
+                ?.get("data")?.jsonObject?.get("saved")?.jsonPrimitive?.booleanOrNull
+        }
 
     // ── Library writes (heart button) — GraphQL mutations ───────────────
 

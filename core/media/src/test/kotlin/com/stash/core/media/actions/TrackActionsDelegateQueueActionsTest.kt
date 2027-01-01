@@ -117,6 +117,23 @@ class TrackActionsDelegateQueueActionsTest {
     }
 
     @Test
+    fun `a live station's refusal is the player's to explain - no second message over it`() = runTest {
+        val d = delegate().apply { bindToScope(backgroundScope) }
+        coEvery { playerRepository.addToQueue(any<Track>()) } returns false
+        coEvery { playerRepository.addNext(any<Track>()) } returns false
+        every { playerRepository.stationPlays } returns true
+        val messages = mutableListOf<String>()
+        backgroundScope.launch { d.userMessages.collect { messages.add(it) } }
+        runCurrent()
+
+        d.addToQueue(item)
+        d.playNext(item)
+        runCurrent()
+
+        assertThat(messages).isEmpty()
+    }
+
+    @Test
     fun `playNext calls addNext and emits message`() = runTest {
         val d = delegate().apply { bindToScope(backgroundScope) }
         coEvery { playerRepository.addNext(any<Track>()) } returns true

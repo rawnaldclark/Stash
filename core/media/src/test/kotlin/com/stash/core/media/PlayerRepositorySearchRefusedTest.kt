@@ -203,6 +203,22 @@ class PlayerRepositorySearchRefusedTest {
         assertThat(playing).isTrue()
     }
 
+    @Test fun `a pick from Up next plays at once - after a stop, and while the music is paused`() = runTest {
+        val repo = build(songs = 9)
+        repo.stopAfterThree()
+
+        repo.skipToQueueIndex(5)
+        idle()
+        assertThat(index).isEqualTo(5)
+        assertThat(playing).isTrue()
+
+        playing = false
+        repo.skipToQueueIndex(7)
+        idle()
+        assertThat(index).isEqualTo(7)
+        assertThat(playing).isTrue()
+    }
+
     @Test fun `a pick from Up next starts the count over`() = runTest {
         val repo = build(songs = 9)
         repeat(2) { repo.refused() }

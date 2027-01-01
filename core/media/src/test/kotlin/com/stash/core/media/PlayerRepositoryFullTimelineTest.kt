@@ -22,6 +22,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -742,7 +743,10 @@ class PlayerRepositoryFullTimelineTest {
         assertThat(replacement.captured.mediaId).isEqualTo("20")
         assertThat(replacement.captured.localConfiguration?.uri?.scheme)
             .isEqualTo("stash-resolve")
-        verify { controller.seekToDefaultPosition(1) }
+        verifyOrder {
+            controller.seekToDefaultPosition(1)
+            controller.play()
+        }
     }
 
     @Test

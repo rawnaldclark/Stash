@@ -40,6 +40,9 @@
 
     <!-- The search field's hint, before anything is typed. -->
     <string name="search_hint">Songs, artists, albums…</string>
+    <!-- Above the results when YouTube Music, where the songs come from, refused the search or didn't answer: the albums
+         under it come from elsewhere. Beside it is "Try again". -->
+    <string name="search_songs_missing">YouTube Music isn’t answering right now, so songs are missing.</string>
     <!-- Headers over the kinds of search results (also "Albums" on an artist's page). -->
     <string name="search_section_songs">Songs</string>
     <string name="search_section_artists">Artists</string>

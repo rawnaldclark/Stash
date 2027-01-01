@@ -13,6 +13,9 @@ interface NowPlayingWidgetSink {
     /** The session settled on [state] (already debounced and de-duplicated). */
     fun publish(state: NowPlayingWidgetState)
 
-    /** The service is stopping (the idle stop, onDestroy): whatever the widget shows is paused now. */
+    /**
+     * The service is stopping (the idle stop, onDestroy): whatever the widget shows is paused now, and a live station
+     * gives way to the song Play resumes. Also when a station stopped and left nothing loaded.
+     */
     fun serviceStopped()
 }

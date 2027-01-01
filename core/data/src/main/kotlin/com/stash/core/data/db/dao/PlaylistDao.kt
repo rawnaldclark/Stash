@@ -72,6 +72,13 @@ data class SongPlaylistName(
     val name: String,
 )
 
+/** A saved playlist's songs, and how many of them are downloaded ([PlaylistDao.observeSavedSongsOnPhone]). */
+data class SavedSongsOnPhone(
+    val playlistId: Long,
+    val songs: Int,
+    val onPhone: Int,
+)
+
 /**
  * Data-access object for [PlaylistEntity] and the
  * [PlaylistTrackCrossRef] join table.
@@ -443,9 +450,10 @@ interface PlaylistDao {
               OR p.pinned_to_home_at IS NOT NULL
               -- Followed shared mix (spec §6): the user chose it, so it shows even with Download off.
               OR p.source_id LIKE 'share:%'
-              -- A playlist the user made (createPlaylist, incl. a saved copy of a shared mix)
-              -- shows in Library with downloads off. Android Auto filters these back out.
-              OR p.source_id LIKE 'custom_%'
+              -- A list made in Stash (a playlist the user made or imported, incl. a saved copy of a
+              -- shared mix, one of Stash Bot's, a saved album) shows in Library with downloads off.
+              -- Android Auto filters these back out.
+              OR (p.source = 'BOTH' AND p.type = 'CUSTOM')
               OR EXISTS (
                   SELECT 1 FROM playlist_tracks pt
                   JOIN tracks t ON pt.track_id = t.id
@@ -1171,6 +1179,40 @@ interface PlaylistDao {
     /** The followed mix's "Download this mix" switch (spec §6): sync_enabled only, no Home pin. */
     @Query("UPDATE playlists SET sync_enabled = :enabled WHERE id = :playlistId")
     suspend fun setSyncEnabled(playlistId: Long, enabled: Boolean)
+
+    /**
+     * The first-sync sheet's "Save to this phone" says to pick what to save, so every list made in Stash starts unpicked
+     * like the account's own: the listener's playlists (`custom_`), Stash Bot's (`opus_`), a saved album (`album:`). Their
+     * rows are made switched on (createPlaylist and ensureCustomPlaylist do), and in Download mode the first sync
+     * downloaded every song in them. One the listener already keeps (`keep_offline`) stays on, and so does a followed mix
+     * (`share:`), whose switch only the listener sets. Each still shows in Library ([getAllVisible]'s arm for lists made in
+     * Stash), and nothing downloaded is taken off. Stash Mixes are another type and never download.
+     */
+    @Query(
+        """
+        UPDATE playlists SET sync_enabled = 0
+        WHERE source = 'BOTH' AND type = 'CUSTOM' AND source_id NOT LIKE 'share:%'
+          AND keep_offline = 0 AND sync_enabled = 1
+        """
+    )
+    suspend fun leaveOwnPlaylistsUnpicked()
+
+    /**
+     * How many of each saved playlist's songs are on the phone, for the Sync tab's lines. Saved is its Save switch, or with
+     * [withSynced] (Download mode) switched on for sync: the rule of the Sync tab's own rows. A playlist with no songs here
+     * yet has its row too, with zeros.
+     */
+    @Query(
+        """
+        SELECT p.id AS playlistId, COUNT(t.id) AS songs, COALESCE(SUM(t.is_downloaded), 0) AS onPhone
+        FROM playlists p
+        LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id AND pt.removed_at IS NULL
+        LEFT JOIN tracks t ON t.id = pt.track_id
+        WHERE p.keep_offline = 1 OR (:withSynced AND p.sync_enabled = 1)
+        GROUP BY p.id
+        """
+    )
+    fun observeSavedSongsOnPhone(withSynced: Boolean): Flow<List<SavedSongsOnPhone>>
 
     /** The playlist page's Download switch (#474). Never touches sync_enabled. */
     @Query("UPDATE playlists SET keep_offline = :on WHERE id = :playlistId")

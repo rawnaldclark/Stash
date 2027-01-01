@@ -26,6 +26,7 @@ import kotlinx.serialization.json.Json
  * @property seq identity and order: a new intent for the same song and service gets a new one, so a send that was already under
  *   way when the listener changed their mind can't settle the newer intent ([LikeOutbox.settle] matches on it).
  * @property attempts tries that failed by the service's fault ([LikeMirrorError.OFFLINE] never counts).
+ * @property account who it is meant for ([LikeAccounts.meantFor]); null when that wasn't known.
  */
 data class LikeOutboxOp(
     val seq: Long,
@@ -36,6 +37,7 @@ data class LikeOutboxOp(
     val attempts: Int = 0,
     val lastError: LikeMirrorError? = null,
     val lastAttemptAt: Long? = null,
+    val account: String? = null,
 ) {
     /** Tried [LikeOutbox.MAX_ATTEMPTS] times: waits for "tap to retry" or a later success instead of retrying on its own. */
     val parked: Boolean get() = attempts >= LikeOutbox.MAX_ATTEMPTS
@@ -83,8 +85,8 @@ class LikeOutbox internal constructor(private val storage: LikeOutboxStorage) {
     fun swapped(): Boolean = storage.swapped()
 
     /** Queues [liked] for [trackId] on each of [destinations], replacing whatever was waiting for that song there. */
-    suspend fun put(trackId: Long, liked: Boolean, destinations: Set<Destination>, now: Long) {
-        storage.update { put(it, trackId, liked, destinations, now) }
+    suspend fun put(trackId: Long, liked: Boolean, destinations: Set<Destination>, now: Long, accounts: Map<Destination, String> = emptyMap()) {
+        storage.update { put(it, trackId, liked, destinations, now, accounts) }
     }
 
     /** [op] went through, or no longer needs to: gone, unless a newer intent replaced it meanwhile. */
@@ -147,12 +149,13 @@ class LikeOutbox internal constructor(private val storage: LikeOutboxStorage) {
             liked: Boolean,
             destinations: Set<Destination>,
             now: Long,
+            accounts: Map<Destination, String> = emptyMap(),
         ): LikeOutboxState {
             if (destinations.isEmpty()) return state
             var seq = state.nextSeq
             val kept = state.ops.filterNot { it.trackId == trackId && it.destination in destinations }
             val added = destinations.sortedBy { it.ordinal }.map { dest ->
-                LikeOutboxOp(seq = seq++, trackId = trackId, destination = dest, liked = liked, queuedAt = now)
+                LikeOutboxOp(seq = seq++, trackId = trackId, destination = dest, liked = liked, queuedAt = now, account = accounts[dest])
             }
             var ops = kept + added
             if (ops.size > MAX_OPS) {
@@ -234,6 +237,7 @@ internal class DataStoreLikeOutboxStorage(store: DataStore<Preferences>, swaps: 
         val attempts: Int = 0,
         val lastError: String? = null,
         val lastAttemptAt: Long? = null,
+        val account: String? = null,
     )
 
     @Serializable
@@ -244,7 +248,7 @@ internal class DataStoreLikeOutboxStorage(store: DataStore<Preferences>, swaps: 
         Stored(
             nextSeq = state.nextSeq,
             ops = state.ops.map {
-                StoredOp(it.seq, it.trackId, it.destination.name, it.liked, it.queuedAt, it.attempts, it.lastError?.name, it.lastAttemptAt)
+                StoredOp(it.seq, it.trackId, it.destination.name, it.liked, it.queuedAt, it.attempts, it.lastError?.name, it.lastAttemptAt, it.account)
             },
         ),
     )
@@ -267,6 +271,7 @@ internal class DataStoreLikeOutboxStorage(store: DataStore<Preferences>, swaps: 
                 attempts = op.attempts,
                 lastError = op.lastError?.let { name -> LikeMirrorError.entries.firstOrNull { it.name == name } },
                 lastAttemptAt = op.lastAttemptAt,
+                account = op.account,
             )
         }
         // A seq at or below one already stored would let two ops share an identity

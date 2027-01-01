@@ -13,11 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,6 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.data.prefs.StreamCacheLimitPreference
+import com.stash.core.ui.components.StashAlertDialog
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.feature.settings.components.SettingsGroupCard
 import com.stash.feature.settings.components.SettingsSliderRow
 import java.text.NumberFormat
@@ -42,13 +42,13 @@ import java.text.NumberFormat
 /**
  * Settings > Library & Storage > Song cache: a phone-storage bar, the limit slider, what the cache holds, and Clear.
  * It governs only the streamed-song cache. [downloadsBytes] is the library's size, shown for scale; downloads are
- * never touched here. [downloadsOnPhone] is false when they live on an SD card or USB drive, which the phone-storage
- * bar below does not measure.
+ * never touched here. [downloadsInStashBytes] is the part of them in Stash's own folder: a picked folder can be on an SD
+ * card or USB drive, which the phone-storage bar below does not measure.
  */
 @Composable
 fun StreamCacheCard(
     downloadsBytes: Long,
-    downloadsOnPhone: Boolean,
+    downloadsInStashBytes: Long,
     modifier: Modifier = Modifier,
     viewModel: StreamCacheViewModel = hiltViewModel(),
 ) {
@@ -61,7 +61,7 @@ fun StreamCacheCard(
     var dragging by remember { mutableStateOf(false) }
     // Follow the saved limit unless the thumb is in the user's hand.
     LaunchedEffect(state.limitMb) { if (!dragging) dragIndex = stopIndex(state.limitMb).toFloat() }
-    val shownMb = stops[dragIndex.toInt().coerceIn(0, stops.lastIndex)]
+    val shownMb = stopAt(dragIndex)
     var confirmClear by rememberSaveable { mutableStateOf(false) }
 
     SettingsGroupCard(
@@ -70,7 +70,7 @@ fun StreamCacheCard(
             {
                 PhoneStorageMeter(
                     downloadsBytes = downloadsBytes,
-                    downloadsOnPhone = downloadsOnPhone,
+                    downloadsInStashBytes = downloadsInStashBytes,
                     cacheBytes = state.usedBytes,
                     phoneTotal = state.phoneTotalBytes,
                     phoneFree = state.phoneFreeBytes,
@@ -84,10 +84,10 @@ fun StreamCacheCard(
                         subtitle = stringResource(R.string.settings_cache_limit_desc),
                         valueLabel = stopLabel(shownMb),
                         value = dragIndex,
-                        onValueChange = { dragging = true; dragIndex = it.toInt().toFloat() },
+                        onValueChange = { dragging = true; dragIndex = stopIndex(stopAt(it)).toFloat() },
                         onValueChangeFinished = {
                             dragging = false
-                            val mb = stops[dragIndex.toInt().coerceIn(0, stops.lastIndex)]
+                            val mb = stopAt(dragIndex)
                             if (mb != state.limitMb) viewModel.setLimitMb(mb)
                         },
                         valueRange = 0f..stops.lastIndex.toFloat(),
@@ -156,7 +156,7 @@ fun StreamCacheCard(
     )
 
     if (confirmClear) {
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text(stringResource(R.string.settings_cache_clear_dialog_title)) },
             text = { Text(stringResource(R.string.settings_cache_clear_dialog_body)) },
@@ -177,7 +177,7 @@ fun StreamCacheCard(
 @Composable
 private fun PhoneStorageMeter(
     downloadsBytes: Long,
-    downloadsOnPhone: Boolean,
+    downloadsInStashBytes: Long,
     cacheBytes: Long,
     phoneTotal: Long,
     phoneFree: Long,
@@ -186,9 +186,8 @@ private fun PhoneStorageMeter(
     val downloadsColor = MaterialTheme.colorScheme.primary
     val cacheColor = MaterialTheme.colorScheme.tertiary
     val otherColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-    // Downloads on an SD card or USB drive are not on the phone's storage this bar measures.
-    val barDownloads = if (downloadsOnPhone) downloadsBytes else 0L
-    val otherBytes = (phoneTotal - phoneFree - barDownloads - cacheBytes).coerceAtLeast(0L)
+    // Downloads in a picked folder can be on an SD card or USB drive, not on the phone's storage this bar measures.
+    val otherBytes = (phoneTotal - phoneFree - downloadsInStashBytes - cacheBytes).coerceAtLeast(0L)
 
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 14.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -218,7 +217,7 @@ private fun PhoneStorageMeter(
                 // The cache's share keeps a sliver so a small cache is still visible.
                 val parts = listOf(
                     otherBytes to otherColor,
-                    barDownloads to downloadsColor,
+                    downloadsInStashBytes to downloadsColor,
                     cacheBytes to cacheColor,
                 )
                 parts.forEach { (bytes, color) ->

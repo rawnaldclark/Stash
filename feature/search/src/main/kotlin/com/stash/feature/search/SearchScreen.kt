@@ -11,7 +11,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,7 +50,6 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -54,8 +57,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +69,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
@@ -87,9 +92,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.withTimeoutOrNull
 import com.stash.core.media.preview.LosslessUrlPrefetcher
 import com.stash.core.media.preview.PreviewState
 import com.stash.core.model.TrackItem
@@ -97,6 +105,10 @@ import com.stash.core.ui.components.AlbumSquareCard
 import com.stash.core.ui.components.ArtistAvatarCard
 import com.stash.core.ui.components.SectionHeader
 import com.stash.core.ui.components.ShimmerPlaceholder
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.core.ui.theme.StashTheme
 import com.stash.data.ytmusic.model.AlbumSource
 import com.stash.data.ytmusic.model.AlbumSummary
@@ -106,6 +118,8 @@ import com.stash.data.ytmusic.model.SearchResultSection
 import com.stash.data.ytmusic.model.TopResultItem
 import com.stash.data.ytmusic.model.TrackSummary
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.isTv
+import com.stash.core.ui.components.tvFocusRingOf
 
 /**
  * Top-level search screen composable.
@@ -152,9 +166,27 @@ fun SearchScreen(
         browseViewModel.onResume()
         onPauseOrDispose {}
     }
+    val tv = isTv()
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     var fieldFocused by remember { mutableStateOf(false) }
+    // A remote walks down from the field into the recents: they stay while the highlight is in either. With no recents
+    // it walks into the grid, which then stays under the field.
+    var recentsFocused by remember { mutableStateOf(false) }
+    // What shows under the field (the grid, the results), and whether the highlight is on its way there: [leaving] the
+    // recents for the grid, or [goBelow] for whatever comes.
+    val belowFocus = remember { FocusRequester() }
+    var goBelow by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    val searching = !leaving && (recentsFocused || (fieldFocused && !(tv && recentSearches.isEmpty())))
+    // On a TV the page opens with the highlight under the field: on it, the keyboard would come up over the page. The
+    // field takes it when there's nothing else to stand on, and once the listener goes to it.
+    var pageFocused by remember { mutableStateOf(false) }
+    var fieldOpen by remember { mutableStateOf(!tv) }
+    LaunchedEffect(Unit) {
+        withTimeoutOrNull(1_500) { snapshotFlow { pageFocused }.first { it } }
+        fieldOpen = true
+    }
     // Here, not in the grid: the grid leaves while the field is tapped, and comes back where it was
     val browseListState = rememberLazyListState()
 
@@ -166,11 +198,28 @@ fun SearchScreen(
     var autoFocused by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(browse.showsGrid) {
         val showsGrid = browse.showsGrid ?: return@LaunchedEffect
-        if (!autoFocused && !showsGrid && state.query.isEmpty()) focusRequester.requestFocus()
+        if (!tv && !autoFocused && !showsGrid && state.query.isEmpty()) focusRequester.requestFocus()
         autoFocused = true
     }
     // Recents (the field tapped) back to the grid, as Back leaves a search on Mochy, Spotify and YouTube Music
-    BackHandler(enabled = fieldFocused && state.query.isEmpty() && browse.hasTiles) { focusManager.clearFocus() }
+    BackHandler(enabled = searching && state.query.isEmpty() && browse.hasTiles) {
+        if (tv) {
+            leaving = true
+            goBelow = true
+        } else {
+            focusManager.clearFocus()
+        }
+    }
+    LaunchedEffect(goBelow) {
+        if (!goBelow) return@LaunchedEffect
+        // The recents the remote was on are gone: on to what takes their place, once it's there (a search takes a moment).
+        withTimeoutOrNull(4_000) {
+            while (!runCatching { belowFocus.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) delay(50)
+        }
+        goBelow = false
+        leaving = false
+    }
+    val below = if (tv) Modifier.focusRequester(belowFocus).focusGroup() else Modifier
 
     LaunchedEffect(viewModel) {
         merge(
@@ -180,6 +229,7 @@ fun SearchScreen(
     }
 
     Scaffold(
+        modifier = if (tv) Modifier.onFocusChanged { pageFocused = it.hasFocus } else Modifier,
         snackbarHost = { SnackbarHost(snackbarHostState, Modifier.padding(bottom = bottomChromePadding())) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { inner ->
@@ -198,6 +248,7 @@ fun SearchScreen(
                 onSearch = { tidalLinkToOpen(state.query)?.let(onOpenLink) ?: viewModel.onSearchCommitted() },
                 focusRequester = focusRequester,
                 onFocusChanged = { fieldFocused = it },
+                modifier = if (fieldOpen && !goBelow) Modifier else Modifier.focusProperties { canFocus = false },
             )
 
             // A pasted link isn't a search: offer what it points to instead of results for its words.
@@ -210,7 +261,7 @@ fun SearchScreen(
 
             // Before anything is typed, the field not tapped: the grid. While it isn't known yet whether there is
             // one, a blank for that moment rather than recents the grid would then replace.
-            val browsing = state.status == SearchStatus.Idle && state.query.isEmpty() && !fieldFocused
+            val browsing = state.status == SearchStatus.Idle && state.query.isEmpty() && !searching
             if (browsing && browse.hasTiles) {
                 MoodBrowseGrid(
                     moods = browse.moods,
@@ -218,6 +269,7 @@ fun SearchScreen(
                     covers = browse.covers,
                     onOpen = onOpenMood,
                     onTilesVisible = browseViewModel::onTilesVisible,
+                    modifier = below,
                     listState = browseListState,
                 )
                 return@Column
@@ -229,17 +281,29 @@ fun SearchScreen(
                     entries = recentSearches,
                     onTap = { entry ->
                         viewModel.onRecentSearchTapped(entry)
+                        // A song plays from here and an artist opens a page; words are searched for.
+                        goBelow = tv && entry.type == RecentSearch.Type.QUERY
                         // ARTIST recents navigate straight back to the profile.
                         if (entry.type == RecentSearch.Type.ARTIST && entry.artistId != null) {
                             onNavigateToArtist(entry.artistId, entry.text, entry.thumbnailUrl)
                         }
                     },
-                    onRemove = viewModel::removeRecentSearch,
-                    onClearAll = viewModel::clearRecentSearches,
+                    onRemove = {
+                        goBelow = tv && recentSearches.size == 1
+                        viewModel.removeRecentSearch(it)
+                    },
+                    onClearAll = {
+                        goBelow = tv
+                        viewModel.clearRecentSearches()
+                    },
+                    onFocusedChange = { recentsFocused = tv && it },
                 )
                 SearchStatus.Loading -> LoadingSkeletons()
                 is SearchStatus.Results -> SectionedResultsList(
+                    modifier = below,
                     sections = status.sections,
+                    songsMissing = status.songsMissing,
+                    onRetry = viewModel::retry,
                     downloadingIds = downloadingIds,
                     downloadedIds = downloadedIds,
                     waitingForLosslessIds = waitingForLosslessIds,
@@ -323,6 +387,7 @@ private fun OpenLinkCard(kind: OpenLinkKind, title: String, onClick: () -> Unit)
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp)
+            .tvFocusRing(RoundedCornerShape(16.dp))
             .semantics { if (kind.opens) role = androidx.compose.ui.semantics.Role.Button },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(16.dp)) {
@@ -352,6 +417,7 @@ private fun SearchBar(
     onSearch: () -> Unit = {},
     focusRequester: FocusRequester = remember { FocusRequester() },
     onFocusChanged: (Boolean) -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -360,13 +426,18 @@ private fun SearchBar(
     // retired; focus is signaled by the cursor + keyboard, not a border.
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val tonal = MaterialTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.08f else 0.05f)
+    val source = remember { MutableInteractionSource() }
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChanged,
-        modifier = Modifier
+        interactionSource = source,
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 12.dp)
+            // A TV's keyboard goes and leaves only the cursor to say where the highlight is.
+            .tvFocusRingOf(source, RoundedCornerShape(28.dp))
             .focusRequester(focusRequester)
+            .tvInnerButtons(onInnerOk = onClear)
             .onFocusChanged { onFocusChanged(it.isFocused) },
         placeholder = {
             Text(
@@ -429,13 +500,17 @@ private fun RecentSearches(
     onTap: (RecentSearch) -> Unit,
     onRemove: (RecentSearch) -> Unit,
     onClearAll: () -> Unit,
+    onFocusedChange: (Boolean) -> Unit,
 ) {
     if (entries.isEmpty()) {
         EmptySearchPrompt()
         return
     }
+    val tv = isTv()
+    val focusManager = LocalFocusManager.current
+    DisposableEffect(Unit) { onDispose { onFocusedChange(false) } }
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().onFocusChanged { onFocusedChange(it.hasFocus) },
         contentPadding = PaddingValues(bottom = bottomChromePadding()),
     ) {
         item {
@@ -459,6 +534,8 @@ private fun RecentSearches(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .tvInnerButtons()
+                    .tvFocusRing()
                     .clickable { onTap(entry) }
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -486,7 +563,13 @@ private fun RecentSearches(
                         )
                     }
                 }
-                IconButton(onClick = { onRemove(entry) }) {
+                IconButton(
+                    onClick = {
+                        // The highlight steps off the row before it goes, or it would be lost with it.
+                        if (tv && entries.size > 1) focusManager.moveFocus(if (entry == entries.last()) FocusDirection.Up else FocusDirection.Down)
+                        onRemove(entry)
+                    },
+                ) {
                     Icon(
                         imageVector = Icons.Default.Clear,
                         contentDescription = "Remove",
@@ -546,7 +629,10 @@ private fun RecentSearchThumb(entry: RecentSearch) {
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 @Composable
 private fun SectionedResultsList(
+    modifier: Modifier,
     sections: List<SearchResultSection>,
+    songsMissing: Boolean,
+    onRetry: () -> Unit,
     downloadingIds: Set<String>,
     downloadedIds: Set<String>,
     waitingForLosslessIds: Set<String>,
@@ -590,10 +676,12 @@ private fun SectionedResultsList(
     }
 
     LazyColumn(
+        modifier = modifier,
         state = listState,
         contentPadding = PaddingValues(bottom = bottomChromePadding(96.dp)),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (songsMissing) item(key = "songs_missing") { SongsMissingNote(onRetry) }
         sections.forEach { section ->
             when (section) {
                 is SearchResultSection.Top -> item(key = "top") {
@@ -718,6 +806,7 @@ private fun SectionedResultsList(
  * track tops show the thumbnail + title + artist + "Song" chip and start
  * a preview when tapped. Polish + proper animations ship in Task 11.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TopResultCard(
     item: TopResultItem,
@@ -738,9 +827,12 @@ private fun TopResultCard(
     onStartRadio: () -> Unit = {},
 ) {
     val extendedColors = StashTheme.extendedColors
+    val menu = remember { mutableStateOf(false) }
     val clickMod = when (item) {
         is TopResultItem.ArtistTop -> Modifier.clickable { onArtistClick(item.artist) }
-        is TopResultItem.TrackTop -> Modifier.clickable { onTrackPlay(item.track) }
+        is TopResultItem.TrackTop -> Modifier.combinedClickable(
+            onLongClick = if (isTv()) ({ menu.value = true }) else null,
+        ) { onTrackPlay(item.track) }
     }
 
     Row(
@@ -750,6 +842,8 @@ private fun TopResultCard(
             .testTag("TopResultCard")
             .clip(RoundedCornerShape(16.dp))
             .background(extendedColors.glassBackground)
+            .tvInnerButtons()
+            .tvFocusRing(RoundedCornerShape(16.dp))
             .then(clickMod)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -891,6 +985,7 @@ private fun TopResultCard(
                 onAddToPlaylist = onAddToPlaylist,
                 onStartRadio = onStartRadio,
                 page = (item as? TopResultItem.TrackTop)?.track?.toSearchResultItem()?.toPageQuery(),
+                open = menu,
             )
         }
     }
@@ -955,6 +1050,25 @@ private fun ErrorMessage(message: String, onRetry: () -> Unit) {
                 Text("Retry")
             }
         }
+    }
+}
+
+/** Above the results when YouTube Music didn't answer: the albums under it are another catalog's. */
+@Composable
+private fun SongsMissingNote(onRetry: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.search_songs_missing),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onRetry) { Text(stringResource(R.string.mood_retry)) }
     }
 }
 

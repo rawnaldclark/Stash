@@ -17,18 +17,14 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import com.stash.core.ui.components.StashModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,6 +35,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.settings.R
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -154,6 +155,7 @@ fun LibraryPickerSheet(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp)
+                    .tvFocusRingAround(above = 0.dp)
                     .clickable(enabled = n > 0 && !busy) { choosing = true }
                     .padding(start = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -205,6 +207,7 @@ private fun CheckRow(label: String, detail: String, checked: Boolean, enabled: B
         Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
+            .tvFocusRingAround(above = 0.dp)
             .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -222,6 +225,7 @@ private fun HistoryRow(h: PickerHistory, checked: Boolean, enabled: Boolean, onC
         Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
+            .tvFocusRingAround(above = 0.dp)
             .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -252,6 +256,7 @@ private fun PlaylistChecklist(pick: LibraryPick, onPick: (LibraryPick) -> Unit, 
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 56.dp)
+                    .tvFocusRingAround(above = 0.dp)
                     .toggleable(value = on, role = Role.Checkbox) { checked ->
                         onPick(pick.copy(ticked = if (checked) pick.ticked + p.key else pick.ticked - p.key))
                     },

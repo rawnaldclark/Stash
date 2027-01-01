@@ -75,7 +75,7 @@ fun AlbumSquareCard(
     Column(
         modifier = modifier
             .width(size)
-            .pressScale(interactionSource)
+            .pressScale(interactionSource, corner = 8.dp)
             .then(
                 if (onLongClick != null) {
                     Modifier.combinedClickable(

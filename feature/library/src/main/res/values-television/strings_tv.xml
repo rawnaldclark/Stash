@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The English texts that call the device a phone, as a TV shows them. Not for Crowdin. A changed English text wants its line here changed too. -->
+<resources>
+    <string name="library_empty_body_connected">Songs from the playlists you sync show up here. You can also find songs in Search, or import audio files from this TV.</string>
+    <string name="library_empty_body_not_connected">Connect Spotify or YouTube Music and your playlists\' songs show up here. You can also find songs in Search, or import audio files from this TV.</string>
+    <string name="library_empty_import">Import from this TV</string>
+    <string name="link_import_download_song_desc">Keep songs from links on this TV</string>
+    <string name="link_import_download_list_desc">Keep these songs on this TV</string>
+    <string name="allsongs_delete_dialog_body">The files are deleted from your TV. This can\'t be undone.</string>
+    <string name="madeforyou_err_supporter_unconfirmed">Stash could not confirm your support on this TV. Enter your Ko-fi email again.</string>
+    <string name="library_already_on_phone">Already on your TV.</string>
+    <string name="playlist_download_stopped">Stopped. Downloaded songs stay on your TV.</string>
+    <string name="playlist_download_all_on_phone">Every song is already on your TV.</string>
+    <string name="library_albums_empty_download_mode">Albums show here once every song is on your TV. Save an album and download it, or switch to Online to see them all.</string>
+    <string name="library_album_remove_body">The album leaves your library. Its songs stay, and downloaded ones stay on your TV.</string>
+    <plurals name="playlist_downloads_only_left">
+        <item quantity="one">Removed from Your Downloads. It stays on your TV, for Liked Songs or another playlist.</item>
+        <item quantity="other">Removed %d songs from Your Downloads. They stay on your TV, for Liked Songs or another playlist.</item>
+    </plurals>
+    <plurals name="playlist_downloads_some_stay">
+        <item quantity="one">%d stays on your TV, for Liked Songs or another playlist.</item>
+        <item quantity="other">%d stay on your TV, for Liked Songs or another playlist.</item>
+    </plurals>
+</resources>

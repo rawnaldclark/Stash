@@ -16,6 +16,8 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:common"))
     implementation(libs.core.ktx)
+    // StashModalBottomSheet's own Back on a TV.
+    implementation(libs.activity.compose)
     implementation(libs.compose.material.icons.extended)
     implementation(libs.compose.animation)
     implementation(libs.coil.compose)

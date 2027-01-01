@@ -17,6 +17,8 @@ data class MornyeAccess(
     /** The labels of required settings left empty. */
     val missing: List<String>,
     val ready: Boolean,
+    /** It was verified, and that has run out by itself: its page has to be passed again. */
+    val ranOut: Boolean = false,
 )
 
 /** An installed extension. [settings], [qualityOptions] and [globalActions] are the manifest's, for the settings form. */
@@ -159,6 +161,7 @@ internal fun JsonObject.toAccess() = MornyeAccess(
     verified = bool("verified"),
     missing = list("missing").mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
     ready = bool("ready"),
+    ranOut = bool("ran_out"),
 )
 
 internal fun JsonObject.toExtension() = MornyeExtension(

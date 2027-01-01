@@ -11,7 +11,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,6 +35,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.stash.core.ui.components.PickOneSheet
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.SpaceGrotesk
 import com.stash.data.lyrics.translate.LyricsTranslation
 import com.stash.data.lyrics.translate.TranslationProblem
@@ -124,6 +126,7 @@ internal fun LyricsTranslationFoot(
                     TextButton(
                         onClick = { asking = null; choosing = true },
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
+                        modifier = Modifier.tvFocusRingAround(corner = 20.dp, above = 0.dp),
                     ) { Text(stringResource(R.string.np_translate_other_language)) }
                 }
             },
@@ -209,6 +212,7 @@ private fun FootButton(text: String, ink: Color, modifier: Modifier = Modifier, 
         color = ink,
         modifier = modifier
             .padding(horizontal = LYRICS_SIDE_PAD_DP.dp, vertical = 8.dp)
+            .tvFocusRing(CircleShape, ink)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .background(ink.copy(alpha = 0.14f))

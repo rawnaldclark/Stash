@@ -19,6 +19,7 @@ import com.stash.core.media.PlayerRepository
 import com.stash.core.media.mediaToWallMs
 import com.stash.core.media.wallToMediaMs
 import com.stash.core.model.PlaybackSource
+import com.stash.core.model.PlayerState
 import com.stash.core.model.PlaylistType
 import com.stash.core.model.RepeatMode
 import com.stash.core.model.isScannedSong
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -83,6 +85,8 @@ import javax.inject.Singleton
  *     now-playing to Last.fm or ListenBrainz. A song already counting when the
  *     pause is turned on doesn't count either; a song started while paused doesn't
  *     start counting when history is turned back on mid-song.
+ *   - Apart from listens: a song the library has no length for gets the one the player
+ *     read from its audio ([startLengthCollector]), however little of it is heard.
  */
 @Singleton
 class ListeningRecorder @VisibleForTesting internal constructor(
@@ -208,6 +212,7 @@ class ListeningRecorder @VisibleForTesting internal constructor(
             startTrackChangeCollector()
             startRepeatCollector()
             startSpeedCollector()
+            startLengthCollector()
         }
         // Its own coroutine: a long history takes a few batches, and listening must not wait.
         scope.launch {
@@ -566,7 +571,10 @@ class ListeningRecorder @VisibleForTesting internal constructor(
         if (nowPlaying != track.id || !session.claimed.compareAndSet(false, true)) return
         if (paused) return // paused while this song was counting: it doesn't count
         try {
-            val persistedTrackId = musicRepository.ensureTrackPersisted(track)
+            // A stream with no row yet is saved with the length it plays, if it came without one.
+            val persistedTrackId = musicRepository.ensureTrackPersisted(
+                missingLengthMs(playerRepository.playerState.value, track.id)?.let { track.copy(durationMs = it) } ?: track,
+            )
             val completedAt = System.currentTimeMillis()
             // The day it started on, where the listener is: a song that crosses midnight is the earlier day's.
             val stamp = ListeningDay.localStamp(session.sessionStart, zone())
@@ -626,6 +634,45 @@ class ListeningRecorder @VisibleForTesting internal constructor(
             }
         }
         return PlayedFrom.of(source, type)
+    }
+
+    // ── Collector 4: the length of a song saved without one ───────
+    /**
+     * Only a download used to save a missing length, so a song that is streamed kept showing none, however often it
+     * played. The player knows it as soon as the song is ready. It is no listening history: it is saved while history
+     * is paused too, and for a song too short to count.
+     */
+    private fun startLengthCollector() {
+        scope.launch {
+            playerRepository.playerState
+                .map { state ->
+                    val track = state.currentTrack ?: return@map null
+                    // A stream's own id is no row's, and could be an unrelated song's: recordListen saves that one.
+                    if (track.id <= 0L || track.id == track.youtubeId?.hashCode()?.toLong()) return@map null
+                    missingLengthMs(state, track.id)?.let { track.id to it }
+                }
+                .distinctUntilChanged()
+                .filterNotNull()
+                .collect { (trackId, lengthMs) ->
+                    try {
+                        musicRepository.saveLengthIfMissing(trackId, lengthMs)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to save a song's length", e)
+                    }
+                }
+        }
+    }
+
+    /**
+     * The length the player gives song [trackId] in [state], when the song came without one; null otherwise. Not an
+     * All Songs file (no row), nor a SoundCloud preview (30 s of a longer song).
+     */
+    private fun missingLengthMs(state: PlayerState, trackId: Long): Long? {
+        val track = state.currentTrack?.takeIf { it.id == trackId } ?: return null
+        if (track.durationMs > 0L || track.isScannedSong || track.soundCloudPreview) return null
+        return state.durationMs.takeIf { it > 0L }
     }
 
     /**

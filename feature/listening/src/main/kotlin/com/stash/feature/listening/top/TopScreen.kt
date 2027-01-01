@@ -44,6 +44,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.ui.components.CrispChipRow
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.tvSeenRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.listening.ListeningLabels
 import com.stash.feature.listening.stats.ListeningInsights
@@ -266,7 +267,7 @@ private fun ActionButton(label: String, icon: ImageVector, filled: Boolean, onCl
     val content: Color = if (filled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     Surface(
         onClick = onClick,
-        modifier = modifier.height(44.dp),
+        modifier = modifier.tvSeenRing(RoundedCornerShape(22.dp)).height(44.dp),
         shape = RoundedCornerShape(22.dp),
         color = if (filled) MaterialTheme.colorScheme.primary else colors.glassBackground,
         border = if (filled) null else BorderStroke(1.dp, colors.glassBorderBright),

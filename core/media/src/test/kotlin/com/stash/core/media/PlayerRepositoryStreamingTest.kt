@@ -8,15 +8,19 @@ import com.stash.core.data.db.dao.OwnFile
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.library.OwnFiles
+import com.stash.core.data.mapper.toDomain
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.sync.TrackIdentityEvents
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.media.service.StashPlaybackService
+import com.stash.core.media.service.toAutoMediaItem
 import com.stash.core.media.streaming.ConnectivityMonitor
+import com.stash.core.media.streaming.STASH_RESOLVE_SCHEME
 import com.stash.core.media.streaming.StreamSourceRegistry
 import com.stash.core.media.streaming.StreamUrl
 import com.stash.core.media.streaming.StreamUrlCache
 import com.stash.core.media.streaming.forThisPlayOnly
+import com.stash.core.media.streaming.withRowOverride
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -378,6 +382,28 @@ class PlayerRepositoryStreamingTest {
         assertThat((result as StreamRoutingResult.Item).mediaItem.localConfiguration?.uri?.toString())
             .isEqualTo("https://cdn.example/cached?etsp=9")
         verify { ownFiles.markFailed("content://own/1") }
+    }
+
+    /** A session and a car queue the song as a placeholder; its data source opens the listener's file. The badge read "OPUS". */
+    @Test
+    fun `a session's song that plays from the listener's own file says so`() {
+        val ownFiles = mockk<OwnFiles> { every { standInFor(match { it.id == 2L }) } returns ownFile }
+        val repo = repoWithOwnFile(ownFiles)
+        // A link from an earlier play, before the switch was on: the file plays, not the link.
+        every { streamUrlCache.get(2L) } returns StreamUrl(url = "https://cdn.example/x", expiresAtMs = 999_999L, codec = "aac", origin = "youtube")
+        val song = streamable(id = 2L)
+        val track = song.toDomain()
+        assertThat(track.fileFormat).isEqualTo("opus") // what the row says of a song never downloaded
+
+        val item = song.toAutoMediaItem()
+        assertThat(item.localConfiguration?.uri?.scheme).isEqualTo(STASH_RESOLVE_SCHEME)
+        val shown = repo.withLiveStreamQuality(track, item)
+        assertThat(shown.fileFormat).isEqualTo("flac")
+        assertThat(shown.streamOrigin).isEqualTo(OwnFiles.ORIGIN)
+
+        // The host's other recording streams, whatever file the listener has.
+        val hosts = item.buildUpon().setUri(item.localConfiguration!!.uri.withRowOverride()).build()
+        assertThat(repo.withLiveStreamQuality(track, hosts).streamOrigin).isEqualTo("youtube")
     }
 
     @Test

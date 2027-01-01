@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The English texts that call the device a phone, as a TV shows them. Not for Crowdin. A changed English text wants its line here changed too. -->
+<resources>
+    <string name="play_on_this_phone">This TV</string>
+    <string name="play_on_computer_note">The computer keeps the queue: what you play, add or reorder here goes to it, and it plays on when this TV is off.</string>
+    <string name="play_on_browser_note">The browser plays with its own sound settings: its equalizer and crossfade apply, not this TV\'s.</string>
+    <string name="play_on_remote_play_here">Play this TV\'s music here</string>
+    <string name="play_on_notice_closed">%1$s closed. Your music is back on this TV.</string>
+    <string name="play_on_notice_lost">Lost the connection to %1$s. Your music is back on this TV.</string>
+    <string name="play_on_notice_unlinked">%1$s was unlinked. Your music is back on this TV.</string>
+    <string name="play_on_notice_no_answer">%1$s didn\'t answer. Your music stayed on this TV.</string>
+    <plurals name="play_on_notice_skipped">
+        <item quantity="one">Skipped %1$d song that\'s only on this TV</item>
+        <item quantity="other">Skipped %1$d songs that are only on this TV</item>
+    </plurals>
+    <string name="play_on_queue_phone_only">Only on this TV</string>
+    <string name="play_on_queue_phone_only_tap">“%1$s” is only on your TV</string>
+    <string name="play_on_queue_play_here">Play on this TV</string>
+    <string name="np_hidden_no_cast">Cast isn\'t available on this TV</string>
+    <string name="room_pause">Pause on this TV</string>
+    <string name="room_notice_unavailable">This TV can\'t play this song</string>
+    <string name="room_notice_unavailable_long">This TV can\'t play %1$s. You\'ll hear the room again with the next song.</string>
+    <string name="room_notice_waiting_long">This TV has the song. Waiting for %1$s\'s phone to load it.</string>
+    <string name="private_notice_version_long">This TV plays another version of the song, so it may be a few seconds off.</string>
+    <string name="np_translate_ask_body">To turn %1$s into %2$s, Stash downloads Firefox\'s translator from Mozilla: %3$s, once. After that, lyrics are translated on your TV, and they never leave it.</string>
+    <string name="np_translate_done">Translated from %1$s on your TV</string>
+    <string name="np_translate_failed_room">Not enough room on your TV for %1$s. Try again</string>
+    <string name="cast_same_wifi_note">Your TV and the speaker need to be on the same Wi-Fi.</string>
+    <string name="np_msg_already_on_phone">Already on your TV.</string>
+    <string name="live_radio_only_here">Live radio plays on this TV only, outside a session.</string>
+</resources>

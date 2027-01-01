@@ -23,7 +23,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -38,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import com.stash.core.ui.components.HoldChromeBlurOff
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.feature.settings.R
 
 /**
@@ -275,6 +275,7 @@ fun DiscordLoginWebView(
                             ): Boolean = false
                         }
 
+                        takeRemoteFocusOnTv()
                         // Start from an empty discord.com localStorage, then the login page.
                         loadDataWithBaseURL(
                             "$DISCORD_ORIGIN/",
