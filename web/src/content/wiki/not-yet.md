@@ -7,7 +7,7 @@ words: [roadmap, planned, missing feature, coming soon, future, limitations, fea
 related: [support, what-is-stash]
 ---
 
-This is where Stash 0.9.130 for Android stands. A thing on this list isn't a promise that it's coming. The [release notes](https://github.com/rawnaldclark/Stash/releases) say when something lands.
+This is where Stash 0.9.131 for Android stands. A thing on this list isn't a promise that it's coming. The [release notes](https://github.com/rawnaldclark/Stash/releases) say when something lands.
 
 ## In the Android app
 
