@@ -108,10 +108,10 @@ class CarLyricsPlayerTest {
         val shown = listOf(1_500L, 6_000L, 9_500L).map { player.seekTo(it); pass(); line() }
         assertThat(shown).containsExactly("one", "two", "three").inOrder()
 
+        TestPlayerRunHelper.runUntilPlaybackState(player, Player.STATE_READY) // it plays on after the last jump, from the same source
         val meta = player.currentMediaItem!!.mediaMetadata
         assertThat(meta.title.toString() to meta.artist.toString()).isEqualTo("Song" to "Artist")
         assertThat(built).isEqualTo(1)
-        assertThat(player.playbackState).isEqualTo(Player.STATE_READY)
         assertThat(newWords).isAtLeast(3)
         assertThat(tellings).isEqualTo(0)
     }
