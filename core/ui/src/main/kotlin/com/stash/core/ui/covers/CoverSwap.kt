@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -38,7 +39,7 @@ internal data class Swap(val lower: Any?, val upper: Any?, val on: Boolean) {
  * brings its own pages).
  */
 @Stable
-class CoverSwapState internal constructor(cover: Any?, place: Int) {
+class CoverSwapState internal constructor(cover: Any?, song: Any?, place: Int) {
     /** The cover asked for, and whether it is shown at once, whatever the swap is at. */
     internal var cover by mutableStateOf(cover)
     internal var atOnce by mutableStateOf(true)
@@ -48,6 +49,9 @@ class CoverSwapState internal constructor(cover: Any?, place: Int) {
     internal var swap by mutableStateOf<Swap?>(null)
     internal var lastPlace = place
 
+    /** The song [settled] was shown for. */
+    internal var lastSong = song
+
     /** How far the swap has come, 0 to 1, eased. */
     internal val done = Animatable(0f)
 
@@ -55,9 +59,10 @@ class CoverSwapState internal constructor(cover: Any?, place: Int) {
     internal fun between(swap: Swap): Float = if (swap.on) done.value else 1f - done.value
 
     /** [cover] at once. */
-    internal suspend fun show(cover: Any?, place: Int) {
+    internal suspend fun show(cover: Any?, song: Any?, place: Int) {
         settled = cover
         swap = null
+        lastSong = song
         lastPlace = place
         done.snapTo(0f)
     }
@@ -66,7 +71,7 @@ class CoverSwapState internal constructor(cover: Any?, place: Int) {
      * To [cover], from wherever the covers are now. A newer cover during a swap takes the new one's place and the
      * movement carries on; the old cover again, and the swap goes back the way it came.
      */
-    internal suspend fun swapTo(cover: Any?, place: Int, durationMs: Int = COVER_SWAP_MS) {
+    internal suspend fun swapTo(cover: Any?, song: Any?, place: Int, durationMs: Int = COVER_SWAP_MS) {
         val on = goesOn(lastPlace, place)
         lastPlace = place
         val running = swap
@@ -75,6 +80,7 @@ class CoverSwapState internal constructor(cover: Any?, place: Int) {
                 done.animateTo(0f, tween((durationMs * done.value).toInt(), easing = LinearOutSlowInEasing))
                 swap = null
             }
+            lastSong = song
             return
         }
         swap = when {
@@ -86,6 +92,7 @@ class CoverSwapState internal constructor(cover: Any?, place: Int) {
         val easing = if (done.value == 0f) CoverSwapEasing else LinearOutSlowInEasing
         done.animateTo(1f, tween((durationMs * (1f - done.value)).toInt(), easing = easing))
         settled = cover
+        lastSong = song
         swap = null
         done.snapTo(0f)
     }
@@ -95,6 +102,8 @@ class CoverSwapState internal constructor(cover: Any?, place: Int) {
  * The state behind a [CoverSwap] of [cover], a song at [place] in the queue: when [cover] changes the new one comes in
  * with [transition], or at once without one.
  *
+ * @param song Which song it is, null for none: the first one has no cover to take over from. One song's cover can change
+ *   its address once more is known about it: that is no new cover, and moves nothing.
  * @param animate Read as the cover changes: false when something else already carries the new cover in (a swipe), or when
  *   nothing should move.
  * @param ready Returns once the new cover's picture is in memory: a card never turns over to an empty side.
@@ -102,26 +111,36 @@ class CoverSwapState internal constructor(cover: Any?, place: Int) {
 @Composable
 fun rememberCoverSwapState(
     cover: Any?,
+    song: Any?,
     place: Int,
     transition: CoverTransition?,
     animate: Boolean,
     ready: suspend (Any?) -> Unit = {},
 ): CoverSwapState {
-    val state = remember { CoverSwapState(cover, place) }
+    val state = remember { CoverSwapState(cover, song, place) }
     // As it was when this cover came: a swipe ending a moment later doesn't start an animation.
-    val animated = remember(cover) { animate && transition != null }
+    val animated = remember(cover) {
+        animate && transition != null &&
+            Snapshot.withoutReadObservation { state.swap != null || (state.lastSong != null && song != state.lastSong) }
+    }
+    val currentSong by rememberUpdatedState(song)
     val currentPlace by rememberUpdatedState(place)
     val currentReady by rememberUpdatedState(ready)
     LaunchedEffect(cover, transition == null) {
         if (!animated || transition == null) {
-            state.show(cover, currentPlace)
+            state.show(cover, currentSong, currentPlace)
         } else {
             if (cover != state.settled) withTimeoutOrNull(PICTURE_WAIT_MS) { currentReady(cover) }
-            state.swapTo(cover, currentPlace)
+            state.swapTo(cover, currentSong, currentPlace)
         }
     }
     // The next song can carry the same cover: its place still counts for the way the one after it goes.
-    LaunchedEffect(place) { if (state.swap == null && cover == state.settled) state.lastPlace = place }
+    LaunchedEffect(song, place) {
+        if (state.swap == null && cover == state.settled) {
+            state.lastSong = song
+            state.lastPlace = place
+        }
+    }
     state.cover = cover
     state.atOnce = !animated
     return state

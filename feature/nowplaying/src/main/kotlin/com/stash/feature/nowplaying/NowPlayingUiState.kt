@@ -45,6 +45,13 @@ data class NowPlayingUiState(
     val queueSongsAfter: Int = 0,
     /** [com.stash.core.model.PlayerState.queuePosition]: the playing song's place in a big queue, -1 otherwise. */
     val queuePosition: Int = -1,
+    /**
+     * Which song [currentTrack] is, and its place in the whole queue. They change together with it, which [currentIndex]
+     * doesn't: after a skip the last song stands for a moment, until Room has answered for the new one. And they stay when
+     * more is learned about the same song: a stream that a listen saves gets another id.
+     */
+    val songKey: Any? = null,
+    val songPlace: Int = 0,
     /** User-created playlists available for the "Save to Playlist" sheet. */
     val userPlaylists: List<PlaylistInfo> = emptyList(),
     /**

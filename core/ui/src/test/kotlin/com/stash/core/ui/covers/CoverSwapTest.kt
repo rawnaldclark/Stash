@@ -24,6 +24,7 @@ class CoverSwapTest {
     @get:Rule val compose = createComposeRule()
 
     private var cover by mutableStateOf("a")
+    private var song by mutableStateOf<Any?>(0)
     private var place by mutableStateOf(0)
     private var animate by mutableStateOf(true)
     private var transition by mutableStateOf<CoverTransition?>(CoverTransition.PUSH_SIDEWAYS)
@@ -34,7 +35,7 @@ class CoverSwapTest {
     private fun start() {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            state = rememberCoverSwapState(cover, place, transition, animate) { ready(it) }
+            state = rememberCoverSwapState(cover, song, place, transition, animate) { ready(it) }
             CoverSwap(state, transition, RectangleShape, Modifier.size(100.dp)) { c, m ->
                 remember { built += c as String }
                 Box(m)
@@ -45,6 +46,7 @@ class CoverSwapTest {
 
     private fun to(next: String, at: Int) {
         cover = next
+        song = at
         place = at
         frames()
     }
@@ -71,6 +73,7 @@ class CoverSwapTest {
 
     @Test fun `going back reads the animation backwards`() {
         place = 4
+        song = 4
         start()
         to("z", 3)
         after(100)
@@ -142,6 +145,49 @@ class CoverSwapTest {
         assertThat(built).containsExactly("a")
         after(600)
         assertThat(state.swap).isEqualTo(Swap("a", "b", on = true))
+    }
+
+    @Test fun `the same song's cover from another address moves nothing`() {
+        start()
+        to("b", 1)
+        after(1100)
+        assertThat(state.settled).isEqualTo("b")
+        to("b, bigger", 1)
+        assertThat(state.swap).isNull()
+        assertThat(state.settled).isEqualTo("b, bigger")
+        // The next song is animated from it.
+        to("c", 2)
+        after(100)
+        assertThat(state.swap).isEqualTo(Swap("b, bigger", "c", on = true))
+    }
+
+    @Test fun `another address halfway in takes over without a jump`() {
+        start()
+        to("b", 1)
+        after(500)
+        val at = state.done.value
+        to("b, bigger", 1)
+        assertThat(state.swap).isEqualTo(Swap("a", "b, bigger", on = true))
+        assertThat(state.done.value).isAtLeast(at)
+        after(600)
+        assertThat(state.settled).isEqualTo("b, bigger")
+    }
+
+    @Test fun `a list played from the top, over another list's top, is a new song`() {
+        start()
+        song = "other"
+        cover = "b"
+        frames()
+        after(100)
+        assertThat(state.swap).isEqualTo(Swap("a", "b", on = true))
+    }
+
+    @Test fun `the first song is simply there`() {
+        song = null
+        start()
+        to("b", 0)
+        assertThat(state.swap).isNull()
+        assertThat(state.settled).isEqualTo("b")
     }
 
     @Test fun `songs of one album move nothing, and count for the next one's way`() {

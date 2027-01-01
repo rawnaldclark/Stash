@@ -250,7 +250,8 @@ fun MiniPlayer(
         val artContext = LocalContext.current
         val coverSwap = rememberCoverSwapState(
             cover = track?.shownArt,
-            place = uiState.queueSongsBefore + uiState.currentIndex,
+            song = track?.let { uiState.songKey to uiState.songPlace },
+            place = uiState.songPlace,
             transition = coverTransition,
             // Under Now Playing nobody sees it.
             animate = !swipeHandsOver && !reducedMotion &&

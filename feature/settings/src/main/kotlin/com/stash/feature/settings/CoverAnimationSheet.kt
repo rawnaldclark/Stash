@@ -148,7 +148,7 @@ private fun Preview(transition: CoverTransition?, covers: List<String>, modifier
             delay((if (transition == null) 0 else COVER_SWAP_MS) + PREVIEW_REST_MS)
         }
     }
-    val swap = rememberCoverSwapState(cover = at, place = at, transition = transition, animate = true)
+    val swap = rememberCoverSwapState(cover = at, song = at, place = at, transition = transition, animate = true)
     Box(modifier.size(148.dp).clearAndSetSemantics { }) {
         CoverSwap(swap, transition, RoundedCornerShape(14.dp), Modifier.size(148.dp)) { cover, coverModifier ->
             val side = cover as Int

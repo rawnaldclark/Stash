@@ -600,7 +600,6 @@ fun NowPlayingScreen(
     // Settings > Appearance > Cover animation: the square's front gives way to the next song's. Kept up here: another album
     // rebuilds the art below halfway through. Not while a swipe carries the new cover in, nor for an art nobody sees; and a
     // back or a page inside is not the cover that would leave, so from there the new front is simply shown.
-    val songPlace = uiState.queueSongsBefore + uiState.currentIndex
     var swipeHandsOver by remember { mutableStateOf(false) }
     val frontUp = remember { booleanArrayOf(true) }
     val npReducedMotion = com.stash.feature.nowplaying.ui.rememberNpReducedMotion()
@@ -608,7 +607,8 @@ fun NowPlayingScreen(
     val artContext = androidx.compose.ui.platform.LocalContext.current
     val coverSwap = com.stash.core.ui.covers.rememberCoverSwapState(
         cover = track?.shownArt,
-        place = songPlace,
+        song = track?.let { uiState.songKey to uiState.songPlace },
+        place = uiState.songPlace,
         transition = coverTransition,
         animate = frontUp[0] && !swipeHandsOver && !npReducedMotion && !fullArtDraws && !reading && npInSight,
     ) { art ->
@@ -1184,8 +1184,8 @@ fun NowPlayingScreen(
                 pages = fullArtPages,
                 startPage = if (cycleAlbumArt && pagesLineUp) cycleIndex else 0,
                 cycle = cycleAlbumArt,
-                trackKey = track?.let { it.id to uiState.currentIndex },
-                place = songPlace,
+                trackKey = track?.let { uiState.songKey to uiState.songPlace },
+                place = uiState.songPlace,
                 transition = coverTransition,
                 positionMs = { playerPosition.value },
                 durationMs = uiState.durationMs,

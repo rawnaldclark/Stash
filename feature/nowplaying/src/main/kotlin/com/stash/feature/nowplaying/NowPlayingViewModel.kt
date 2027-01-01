@@ -1027,6 +1027,9 @@ class NowPlayingViewModel @Inject constructor(
                     durationOverlaid
                 }
 
+                // The last song's row, still standing in for the new song.
+                val lastSongStands = liveTrack != null && !liveResolved
+
                 current.copy(
                     // Prefer Room's live row; fall back to player's MediaItem
                     // snapshot for non-library content (streams, search previews).
@@ -1042,6 +1045,8 @@ class NowPlayingViewModel @Inject constructor(
                     queueSongsBefore = state.queueSongsBefore,
                     queueSongsAfter = state.queueSongsAfter,
                     queuePosition = state.queuePosition,
+                    songKey = if (lastSongStands) current.songKey else state.currentTrack?.let { t -> t.id to t.youtubeId },
+                    songPlace = if (lastSongStands) current.songPlace else state.queueSongsBefore + state.currentIndex,
                     isStreaming = state.isStreaming,
                     isBuffering = state.isBuffering,
                     playWhenReady = state.playWhenReady,
