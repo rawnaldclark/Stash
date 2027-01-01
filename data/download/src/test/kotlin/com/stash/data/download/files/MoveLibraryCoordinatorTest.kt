@@ -59,7 +59,7 @@ class MoveLibraryCoordinatorTest {
         every { context.filesDir } returns filesDir
         every { context.contentResolver } returns resolver
         every { storagePreference.libraryLayout } returns flowOf(LibraryLayout.SINGLE_FOLDER)
-        coEvery { trackDao.markAsDownloaded(any(), any(), any(), any(), any(), any()) } answers {
+        coEvery { trackDao.markAsDownloaded(any(), any(), any(), any(), any(), any(), keepShrunk = true) } answers {
             recorded[firstArg()] = secondArg()
             1
         }
@@ -213,7 +213,7 @@ class MoveLibraryCoordinatorTest {
         coEvery { trackDao.getDownloadedTracksWithPathPrefix(any()) } returns tracks
         val writing = CountDownLatch(1)
         val release = CountDownLatch(1)
-        coEvery { trackDao.markAsDownloaded(1L, any(), any(), any(), any(), any()) } coAnswers {
+        coEvery { trackDao.markAsDownloaded(1L, any(), any(), any(), any(), any(), keepShrunk = true) } coAnswers {
             writing.countDown()
             release.await(5, TimeUnit.SECONDS)
             delay(500) // the cancel lands here
@@ -227,8 +227,8 @@ class MoveLibraryCoordinatorTest {
 
         assertThat(withTimeoutOrNull(1_500) { coordinator.state.first { it is MoveLibraryState.Done } }).isNull()
         assertThat(coordinator.state.value).isEqualTo(MoveLibraryState.Idle)
-        coVerify(exactly = 0) { trackDao.markAsDownloaded(2L, any(), any(), any(), any(), any()) }
-        coVerify(exactly = 0) { trackDao.markAsDownloaded(3L, any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { trackDao.markAsDownloaded(2L, any(), any(), any(), any(), any(), keepShrunk = true) }
+        coVerify(exactly = 0) { trackDao.markAsDownloaded(3L, any(), any(), any(), any(), any(), keepShrunk = true) }
         assertThat(tree.written.keys).doesNotContain(tree.uriOf("artist-song-2.opus"))
         assertThat(tree.written.keys).doesNotContain(tree.uriOf("artist-song-3.opus"))
     }
@@ -266,7 +266,7 @@ class MoveLibraryCoordinatorTest {
         val tracks = (1L..2L).map { internalTrack(it, "Album $it", "take $it", title = "Song $it") }
         coEvery { trackDao.getDownloadedTracksWithPathPrefix(any()) } returns tracks
         // The folder is listed for song 1; then a download lands at song 2's name.
-        coEvery { trackDao.markAsDownloaded(1L, any(), any(), any(), any(), any()) } answers {
+        coEvery { trackDao.markAsDownloaded(1L, any(), any(), any(), any(), any(), keepShrunk = true) } answers {
             recorded[1L] = secondArg()
             tree.seed("artist-song-2.opus", "a download".toByteArray())
             1

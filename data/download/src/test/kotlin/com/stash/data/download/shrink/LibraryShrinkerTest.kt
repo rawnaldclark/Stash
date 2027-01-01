@@ -12,6 +12,8 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -124,13 +126,11 @@ class LibraryShrinkerTest {
         val never = CompletableDeferred<Unit>()
         onAsk = { if (it == 2L) never.await() }
         val worker = launch { shrinker.work {} }
-        runCurrent()
-        assertThat(shrinker.now.value).isEqualTo(2)
+        shrinker.now.first { it == 2L } // not runCurrent: the run is saved on a real thread after each song
         assertThat(gate.heldBy).isEqualTo(LibraryShrinker.OWNER)
 
         shrinker.pause()
-        worker.cancel() // what stopping the work does
-        runCurrent()
+        worker.cancelAndJoin() // what stopping the work does
         assertThat(shrinker.run.value!!.phase).isEqualTo(ShrinkRun.Phase.PAUSED)
         assertThat(shrinker.run.value!!.done).isEqualTo(1)
         assertThat(gate.heldBy).isNull()

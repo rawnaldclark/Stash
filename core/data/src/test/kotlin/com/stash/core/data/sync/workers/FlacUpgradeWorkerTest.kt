@@ -305,4 +305,28 @@ class FlacUpgradeWorkerTest {
 
         assertEquals(listOf(picked), asked)
     }
+
+    @Test fun `an automatic sweep leaves a song that was made smaller after it was queued`() = runBlocking {
+        val (shrunk, other) = seedTracks(2)
+        db.trackDao().setShrunkTo(shrunk, "OPUS")
+        db.flacUpgradeQueueDao().startBatch(listOf(shrunk, other))
+        val calls = AtomicInteger()
+
+        buildWorker(upgraderReturning(UpgradeResult.Upgraded, upgradeCalls = calls), autoSweep = true).doWork()
+
+        assertEquals(1, calls.get())
+        assertEquals("OPUS", db.trackDao().getById(shrunk)!!.shrunkTo)
+        assertEquals("the sweep's own find may be made smaller again", null, db.trackDao().getById(other)!!.shrunkTo)
+        assertEquals(0, db.flacUpgradeQueueDao().countByStatus(FlacUpgradeStatus.PENDING))
+    }
+
+    @Test fun `an upgrade asked for by hand stays full`() = runBlocking {
+        val (song) = seedTracks(1)
+        db.trackDao().setShrunkTo(song, "OPUS")
+        db.flacUpgradeQueueDao().startBatch(listOf(song))
+
+        buildWorker(upgraderReturning(UpgradeResult.Upgraded)).doWork()
+
+        assertEquals(TrackEntity.SHRUNK_KEEP_FULL, db.trackDao().getById(song)!!.shrunkTo)
+    }
 }

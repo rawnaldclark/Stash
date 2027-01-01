@@ -28,6 +28,7 @@ import com.stash.core.media.radio.broadcastInfo
 import com.stash.core.media.radio.isBroadcast
 import com.stash.core.media.radio.mediaItem
 import com.stash.core.media.service.StashPlaybackService
+import com.stash.core.media.streaming.localPlaybackUri
 import com.stash.core.media.streaming.usableDownload
 import com.stash.core.media.streaming.ConnectivityMonitor
 import com.stash.core.media.streaming.PlayingAs
@@ -5229,11 +5230,11 @@ class PlayerRepositoryImpl @Inject constructor(
     ): Boolean {
         if (failedId <= 0L) return false
         val failed = failedItem.localConfiguration?.uri ?: return false
-        val (track, file) = withContext(Dispatchers.IO) {
-            val row = trackDao.getById(failedId)
-            row?.toDomain() to row?.usableDownload(context)
-        }
-        if (track == null || file == null || file == failed) return false
+        val row = trackDao.getById(failedId) ?: return false
+        val path = row.filePath
+        if (!row.isDownloaded || path.isNullOrBlank() || localPlaybackUri(path) == failed) return false
+        val file = withContext(Dispatchers.IO) { row.usableDownload(context) } ?: return false
+        val track = row.toDomain()
         val active = controller.currentMediaItem ?: return false
         if (controller.currentMediaItemIndex != failedIndex || active.mediaId != failedItem.mediaId || active.localConfiguration?.uri != failed) return false
         Log.i(TAG, "id=$failedId has another file than when it was queued; playing that one")

@@ -385,8 +385,8 @@ private fun FlacQualitySheet(
             }
         },
         choices = LosslessQualityTier.entries.sortedDescending().map { SettingsChoice<Enum<*>>(it, it.displayLabel(), it.sizeHint()) } +
-            SettingsChoice(ShrinkLevel.LIGHT, ShrinkLevel.LIGHT.downloadsLabel(), stringResource(R.string.settings_lossless_light_hint)) +
-            SettingsChoice(ShrinkLevel.OPUS, ShrinkLevel.OPUS.downloadsLabel(), stringResource(R.string.settings_lossless_opus_hint)),
+            SettingsChoice<Enum<*>>(ShrinkLevel.LIGHT, ShrinkLevel.LIGHT.downloadsLabel(), stringResource(R.string.settings_lossless_light_hint)) +
+            SettingsChoice<Enum<*>>(ShrinkLevel.OPUS, ShrinkLevel.OPUS.downloadsLabel(), stringResource(R.string.settings_lossless_opus_hint)),
         selected = smaller ?: tier,
         onSelect = { if (it is ShrinkLevel) onSmaller(it) else onTier(it as LosslessQualityTier) },
         onDismiss = onDismiss,

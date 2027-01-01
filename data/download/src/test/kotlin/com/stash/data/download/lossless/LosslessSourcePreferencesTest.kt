@@ -73,6 +73,23 @@ class LosslessSourcePreferencesTest {
         prefs.writeRawForTest { it.remove(stringPreferencesKey("lossless_quality_tier")) }
     }
 
+    /** Light FLAC or Opus for new downloads (Shrink my library): since when it was asked, and over when a tier is picked. */
+    @Test fun `smaller downloads count from when they were asked for, until a FLAC quality is picked`() = runTest {
+        prefs.setSmallerDownloads(null)
+        assertThat(prefs.smallerDownloads.first()).isNull()
+        prefs.setSmallerDownloads("LIGHT", now = 1_000)
+        prefs.setSmallerDownloads("OPUS", now = 2_000)
+        assertThat(prefs.smallerDownloads.first()).isEqualTo(LosslessSourcePreferences.SmallerDownloads("OPUS", 1_000))
+        assertThat(prefs.rateCeilingNow()).isEqualTo(LosslessQualityTier.MAX)
+
+        prefs.setQualityTier(LosslessQualityTier.CD)
+        assertThat(prefs.smallerDownloads.first()).isNull()
+        prefs.setSmallerDownloads("LIGHT", now = 3_000)
+        assertThat(prefs.smallerDownloads.first()!!.since).isEqualTo(3_000)
+        prefs.setSmallerDownloads(null)
+        assertThat(prefs.smallerDownloads.first()).isNull()
+    }
+
     /** The priority list no screen ever wrote is gone with the play order: the startup purge deletes a stored one. */
     @Test fun `the retired priority list is purged`() = runTest {
         var stored: String? = "x"
