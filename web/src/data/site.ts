@@ -37,6 +37,8 @@ export const LINKS = {
   download: `${REPO}/releases/latest/download/Stash.apk`,
   latestRelease: `${REPO}/releases/latest`,
   releases: `${REPO}/releases`,
+  /** The newest beta build of master, which Evo makes. */
+  beta: 'https://connect.paraliyzed.net/latest-master/download',
   github: REPO,
   issues: `${REPO}/issues`,
   readme: `${REPO}#readme`,

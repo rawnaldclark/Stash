@@ -55,7 +55,10 @@ import { LINKS } from '../../data/site';
         </li>
         <li>
           <img src="/people/evo.jpg" width="88" height="88" alt="" loading="lazy" />
-          <a class="who" href={LINKS.githubEvo}><strong>Evo</strong><span>Co-dev, makes the beta builds</span></a>
+          <div class="who">
+            <a class="name" href={LINKS.githubEvo}><strong>Evo</strong></a>
+            <span>Co-dev, makes the <a href={LINKS.beta}>beta builds</a></span>
+          </div>
           <div class="give">
             <a class="button button-secondary button-small" href={LINKS.paypalEvo}><Icon name="paypal" size="18px" />PayPal</a>
             <a class="button button-secondary button-small" href={LINKS.sponsorsEvo}><Icon name="github-sponsors" size="18px" />Sponsors</a>
@@ -186,6 +189,17 @@ import { LINKS } from '../../data/site';
     text-decoration: none;
   }
 
+  /* Evo's block holds two links, so the name is its own. */
+  .name {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .who span a {
+    color: inherit;
+    text-decoration: underline;
+  }
+
   .who strong {
     display: block;
     font-family: var(--font-display);
@@ -199,7 +213,8 @@ import { LINKS } from '../../data/site';
     color: var(--text-2);
   }
 
-  .who:hover strong {
+  .who:is(a):hover strong,
+  .name:hover strong {
     text-decoration: underline;
   }
 
