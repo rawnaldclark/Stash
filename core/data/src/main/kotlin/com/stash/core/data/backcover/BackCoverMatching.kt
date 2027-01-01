@@ -15,20 +15,34 @@ import java.text.Normalizer
 
 /**
  * The album a song's back cover belongs to: its primary artist and title, plus the song's ISRC,
- * which finds the album on MusicBrainz more surely than a title search.
+ * which finds the album on MusicBrainz more surely than a title search. [song] by [songArtist], the
+ * song itself, finds an album by many acts, which isn't listed under any one of them.
  */
-data class BackCoverAlbum(val artist: String, val title: String, val isrc: String?) {
-    /** Every song on the album shares this ([isrc] is the song's, so it stays out). */
+data class BackCoverAlbum(
+    val artist: String,
+    val title: String,
+    val isrc: String?,
+    val song: String? = null,
+    val songArtist: String? = null,
+) {
+    /** Every song on the album shares this (the rest is the song's, so it stays out). */
     val key: String get() = backCoverAlbumKey(artist, title)
 
     companion object {
-        /** The playing song's album, or null for a song without one (a single YouTube upload). */
-        fun of(track: Track): BackCoverAlbum? {
-            val title = track.album.trim().takeIf { it.isNotEmpty() } ?: return null
-            val artist = track.albumArtist.ifBlank { track.artist }.primaryArtist().trim()
-                .takeIf { it.isNotEmpty() } ?: return null
-            return BackCoverAlbum(artist, title, track.isrc?.trim()?.takeIf { it.isNotEmpty() })
-        }
+        /**
+         * The playing song's album: its own, else the one the catalog it plays from names; null for
+         * a song without either (a YouTube video: [SongAlbums] looks that one's up).
+         */
+        fun of(track: Track): BackCoverAlbum? = of(track, track.album.ifBlank { track.playingAs?.album.orEmpty() })
+
+        /** [track] on the album [title], by [artist] when the song doesn't say whose album it is. */
+        fun of(track: Track, title: String, artist: String = track.artist): BackCoverAlbum? = BackCoverAlbum(
+            artist = track.albumArtist.ifBlank { artist }.primaryArtist().trim().takeIf { it.isNotEmpty() } ?: return null,
+            title = title.trim().takeIf { it.isNotEmpty() } ?: return null,
+            isrc = track.isrc?.trim()?.takeIf { it.isNotEmpty() },
+            song = track.title.trim().takeIf { it.isNotEmpty() },
+            songArtist = track.artist.trim().takeIf { it.isNotEmpty() },
+        )
     }
 }
 
@@ -62,8 +76,31 @@ private val EDITION_MARK = Regex("""\b(deluxe|expanded|remaster(ed)?|anniversary
  */
 private val YEAR_SPAN_SUFFIX = Regex("""\s+\d{4}\s*[-–—]\s*\d{2,4}$""")
 
-/** [title] without an edition at its end ([EDITION_SUFFIX], [YEAR_SPAN_SUFFIX]); unchanged when nothing would be left. */
+/**
+ * A film's or a show's songs, said at a title's end: MusicBrainz's "The Nightmare Before Christmas:
+ * Original Motion Picture Soundtrack" is Spotify's "The Nightmare Before Christmas (Original Motion
+ * Picture Soundtrack)", whose brackets are gone by then (2027-01-01). A score is another album than
+ * the songs, so "Original Score" keeps its words.
+ */
+private val SOUNDTRACK_SUFFIX = Regex(
+    """(?:\s*[:,]\s*|\s+[-–—]\s+|\s+)(?:(?:the|official|original|motion|picture|movie|film|television|tv|series|video|game|netflix)\s+)*""" +
+        """(?:soundtrack|o\.?s\.?t\.?)(?:\s+(?:album|recording))?$|""" +
+        """(?:\s*[:,]\s*|\s+[-–—]\s+|\s+)(?:music|songs)\s+from\s+(?:and\s+inspired\s+by\s+)?the\s+(?:original\s+)?""" +
+        """(?:motion\s+picture|movie|film|(?:tv\s+|television\s+|netflix\s+)?series)$""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** What is no title by itself: "Original Soundtrack" keeps both its words. */
+private val SOUNDTRACK_WORDS = setOf("", "the", "official", "original", "motion picture", "movie", "film", "series", "game")
+
+/**
+ * [title] without an edition at its end ([EDITION_SUFFIX], [YEAR_SPAN_SUFFIX], [SOUNDTRACK_SUFFIX]); unchanged when
+ * nothing would be left.
+ */
 private fun withoutEditionSuffix(title: String): String {
+    SOUNDTRACK_SUFFIX.find(title)?.let { words ->
+        title.substring(0, words.range.first).takeIf { fold(it) !in SOUNDTRACK_WORDS }?.let { return withoutEditionSuffix(it) }
+    }
     YEAR_SPAN_SUFFIX.find(title)?.let { span ->
         title.substring(0, span.range.first).takeIf { it.isNotBlank() }?.let { return withoutEditionSuffix(it) }
     }
@@ -140,7 +177,22 @@ private fun JsonObject.isOtherTake(): Boolean = strings("secondary-types").any {
  * compilations); one that isn't another take ([OTHER_TAKES]) wins, then the one the most releases
  * are on. Null when none is titled like the album.
  */
-internal fun releaseGroupFromIsrcSearch(body: JsonObject, album: String): String? {
+internal fun releaseGroupFromIsrcSearch(body: JsonObject, album: String): String? = releaseGroupOfRecordings(body, album) { _, _ -> true }
+
+/**
+ * The release group of [album] among the releases of the recordings of a song on it, whoever they
+ * are credited to ([com.stash.core.data.musicbrainz.MusicBrainzClient.searchRecordingsOnAlbum]):
+ * for an album by many acts. Only one whose recording is by [songArtist], or that is a soundtrack,
+ * where a song is often credited to its composer in one place and its singer in another: two acts'
+ * "Greatest Hits" can both hold a "Dreams".
+ */
+internal fun releaseGroupFromSongSearch(body: JsonObject, album: String, songArtist: String): String? =
+    releaseGroupOfRecordings(body, album) { recording, group ->
+        artistMatches(songArtist.primaryArtist(), recording.creditLine()) || "Soundtrack" in group.strings("secondary-types")
+    }
+
+/** The release group titled like [album] on the most releases of [body]'s recordings, of those [fits] takes. */
+private fun releaseGroupOfRecordings(body: JsonObject, album: String, fits: (recording: JsonObject, group: JsonObject) -> Boolean): String? {
     val want = albumTitleKey(album)
     data class Seen(val id: String, val otherTake: Boolean, var releases: Int)
     val groups = LinkedHashMap<String, Seen>()
@@ -150,7 +202,7 @@ internal fun releaseGroupFromIsrcSearch(body: JsonObject, album: String): String
             val group = release["release-group"] as? JsonObject ?: continue
             val id = group.string("id") ?: continue
             val titled = listOfNotNull(group.string("title"), release.string("title")).any { albumTitleKey(it) == want }
-            if (!titled) continue
+            if (!titled || !fits(rec.jsonObject, group)) continue
             groups.getOrPut(id) { Seen(id, group.isOtherTake(), 0) }.releases++
         }
     }
@@ -163,13 +215,14 @@ internal fun releaseGroupFromIsrcSearch(body: JsonObject, album: String): String
  * ([com.stash.core.data.musicbrainz.MusicBrainzClient.searchReleaseGroups]): titled like the
  * album, credited to the artist and scored at least [MIN_SEARCH_SCORE]. Of those, one that isn't
  * another take ([OTHER_TAKES]: "My Beautiful Dark Twisted Fantasy" also finds a Demo) wins, then
- * the one with the most releases, then the higher score. The album itself has by far the most
+ * the one with the most releases, then an album before a single of its name (Rival Consoles'
+ * "Articulation" is one release of each), then the higher score. The album itself has by far the most
  * releases: "Help!" 95 beside a stray "Help! (Deluxe)" with 1, the White Album 58 beside a dozen
  * one-release compilations titled "The Beatles", all scored 100. Null when none fits.
  */
 internal fun releaseGroupFromSearch(body: JsonObject, album: String, artist: String): String? {
     val want = albumTitleKey(album)
-    data class Hit(val id: String, val otherTake: Boolean, val score: Int, val releases: Int)
+    data class Hit(val id: String, val otherTake: Boolean, val score: Int, val releases: Int, val album: Boolean)
     val hits = body["release-groups"]?.jsonArray.orEmpty().mapNotNull { el ->
         val group = el.jsonObject
         val id = group.string("id") ?: return@mapNotNull null
@@ -177,10 +230,10 @@ internal fun releaseGroupFromSearch(body: JsonObject, album: String, artist: Str
         val title = group.string("title") ?: return@mapNotNull null
         if (score < MIN_SEARCH_SCORE || albumTitleKey(title) != want) return@mapNotNull null
         if (!artistMatches(artist, group.creditLine())) return@mapNotNull null
-        Hit(id, group.isOtherTake(), score, group["count"]?.jsonPrimitive?.intOrNull ?: 0)
+        Hit(id, group.isOtherTake(), score, group["count"]?.jsonPrimitive?.intOrNull ?: 0, group.string("primary-type") == "Album")
     }
     return hits.sortedWith(
-        compareBy<Hit> { it.otherTake }.thenByDescending { it.releases }.thenByDescending { it.score },
+        compareBy<Hit> { it.otherTake }.thenByDescending { it.releases }.thenByDescending { it.album }.thenByDescending { it.score },
     ).firstOrNull()?.id
 }
 

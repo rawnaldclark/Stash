@@ -25,6 +25,7 @@ import coil3.SingletonImageLoader
 import com.stash.core.data.backcover.AlbumBackCovers
 import com.stash.core.data.backcover.AlbumCoverArt
 import com.stash.core.data.backcover.BackCoverAlbum
+import com.stash.core.data.backcover.SongAlbums
 import com.stash.data.lyrics.LyricsRepository
 import com.stash.data.lyrics.sidecar.LyricsSidecarWriter
 import com.stash.data.lyrics.source.LyricsQuery
@@ -121,6 +122,9 @@ class NowPlayingViewModel @Inject constructor(
     // The album back covers the art flips to. Hilt binds the Cover Art Archive lookup; tests leave
     // the default, which knows none.
     private val backCovers: AlbumBackCovers = AlbumBackCovers.None,
+    // The albums of songs that name none (a YouTube video), for their back cover. Hilt binds the
+    // catalog's answer; tests leave the default, which finds none.
+    private val songAlbums: SongAlbums = SongAlbums.None,
     // Data saver: the back cover / inside pages / Discogs look-up waits for Wi-Fi. Tests leave the
     // default, which never applies.
     private val dataSaver: com.stash.core.data.prefs.DataSaver = com.stash.core.data.prefs.DataSaver.Off,
@@ -715,21 +719,26 @@ class NowPlayingViewModel @Inject constructor(
     // ── Back cover: a tap on the art turns it over to the album's back, and its pill opens the inside ──
 
     /**
-     * The playing song's album as the back cover lookup knows it, one emission per album. Waits for
-     * Room's answer, as [lyricsTargets] does: the player's own track comes first without the ISRC
-     * the library row holds, which finds the album more surely than its title.
+     * The playing song, as far as its back cover goes. Waits for Room's answer, as [lyricsTargets]
+     * does: the player's own track comes first without the ISRC the library row holds, which finds
+     * the album more surely than its title.
      */
-    private val backCoverAlbums: Flow<BackCoverAlbum?> = uiState
+    private val backCoverSongs: Flow<Track?> = uiState
         .filter { s -> s.currentTrack == null || s.currentTrackStored != null }
         .map { s -> s.currentTrack }
         .distinctUntilChanged { a, b ->
             a?.id == b?.id && a?.title == b?.title && a?.artist == b?.artist &&
-                a?.album == b?.album && a?.albumArtist == b?.albumArtist && a?.isrc == b?.isrc
+                a?.album == b?.album && a?.albumArtist == b?.albumArtist && a?.isrc == b?.isrc &&
+                a?.playingAs?.album == b?.playingAs?.album
         }
-        // A song with no album of its own (a Last.fm playlist's, a mix's) has no back cover: the
-        // album Last.fm would name is its most scrobbled release, often a compilation.
-        .map { track -> track?.let { BackCoverAlbum.of(it) } }
-        .distinctUntilChanged { old, new -> old?.key == new?.key }
+
+    /**
+     * Its album as the back cover lookup knows it, one emission per album: null for a song that
+     * names none, until [songAlbums] has found it.
+     */
+    private val backCoverAlbums: Flow<BackCoverAlbum?> = combine(backCoverSongs, songAlbums.found) { track, _ ->
+        track?.let(songAlbums::of)
+    }.distinctUntilChanged { old, new -> old?.key == new?.key }
 
     /**
      * The playing album's back cover and inside pages (Cover Art Archive scans), or null while
@@ -737,8 +746,8 @@ class NowPlayingViewModel @Inject constructor(
      * inside opens from the back.
      */
     /**
-     * The playing album's key, the art's flip key: from the song's own album, or the one Last.fm
-     * names for a song without one (a stream never stored has no row for it to be filled into).
+     * The playing album's key, the art's flip key: from the song's own album, or the one the
+     * catalog lists a song without one on.
      */
     val backCoverKey: StateFlow<String?> = backCoverAlbums
         .map { it?.key }
@@ -760,6 +769,16 @@ class NowPlayingViewModel @Inject constructor(
      * image is fetched then.
      */
     private fun prefetchBackCoverWhileForeground() {
+        // A song that names no album has it found first, by the same rules; the album then goes the way of any other.
+        viewModelScope.launch {
+            combine(backCoverSongs, appForeground.foreground) { track, foreground -> track.takeIf { foreground } }
+                .distinctUntilChanged()
+                .collectLatest { track ->
+                    if (track == null || songAlbums.of(track) != null) return@collectLatest
+                    delay(PREFETCH_DWELL_MS)
+                    if (!dataSaver.appliesNow()) songAlbums.lookUp(track)
+                }
+        }
         viewModelScope.launch {
             combine(backCoverAlbums, appForeground.foreground) { album, foreground -> album to foreground }
                 .distinctUntilChanged { old, new -> old.first?.key == new.first?.key && old.second == new.second }
@@ -799,7 +818,7 @@ class NowPlayingViewModel @Inject constructor(
     private suspend fun lookAhead(current: BackCoverAlbum) {
         val s = uiState.value
         val next = s.queue.getOrNull(s.currentIndex + 1) ?: return
-        val album = BackCoverAlbum.of(next) ?: return
+        val album = songAlbums.of(next) ?: songAlbums.lookUp(next) ?: return
         if (album.key == current.key) return
         backCovers.resolve(album)?.back?.let(::fetchBackImage)
     }

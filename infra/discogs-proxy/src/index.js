@@ -5,8 +5,9 @@
  *
  *   GET /discogs/sign/masters/{id}/versions?format=Vinyl|CD   which releases an album has
  *   GET /discogs/sign/releases/{id}                           one release: its pictures' addresses, formats and page
+ *   GET /discogs/sign/search?artist=&title=                   an album by its artist and title, when nothing links to it
  *
- * answer `{ "url": the address at Discogs, "authorization": the header to send with it }`. Those two lookups and nothing
+ * answer `{ "url": the address at Discogs, "authorization": the header to send with it }`. Those three lookups and nothing
  * else: a signature is good for its one address. It doesn't run out (README, "What a signature is good for").
  *
  * Discogs takes a signature only with an account behind it, so one account has approved Stash (approve.mjs) and every
@@ -16,11 +17,14 @@
  * share theirs with each other: of the first four calls made from here, two got a 429 (2026-12-27).
  */
 
-import { authorization } from "./oauth.js";
+import { authorization, encode } from "./oauth.js";
 
 const DISCOGS = "https://api.discogs.com";
 
 const FORMATS = new Set(["Vinyl", "CD"]);
+
+/** The longest artist or title searched for, in characters. */
+const MAX_WORDS = 200;
 
 export default {
     async fetch(request, env) {
@@ -40,7 +44,7 @@ export default {
 };
 
 /**
- * The Discogs path a request asks to have signed, or null when it isn't one of the two. Rebuilt from its parts, so
+ * The Discogs path a request asks to have signed, or null when it isn't one of the three. Rebuilt from its parts, so
  * nothing a caller adds is ever signed.
  */
 export function lookup(url) {
@@ -49,7 +53,18 @@ export function lookup(url) {
     const master = /^\/discogs\/sign\/masters\/([1-9]\d{0,9})\/versions$/.exec(url.pathname);
     const format = url.searchParams.get("format");
     if (master && FORMATS.has(format)) return `/masters/${master[1]}/versions?format=${format}&per_page=100`;
+    if (url.pathname === "/discogs/sign/search") {
+        const artist = words(url.searchParams.get("artist"));
+        const title = words(url.searchParams.get("title"));
+        if (artist && title) return `/database/search?artist=${encode(artist)}&release_title=${encode(title)}&per_page=50`;
+    }
     return null;
+}
+
+/** A name or a title as it is searched for; null when it is missing, blank or longer than any is. */
+function words(text) {
+    const plain = (text || "").replace(/\s+/g, " ").trim();
+    return plain && plain.length <= MAX_WORDS ? plain : null;
 }
 
 /** An IPv4 address as is, an IPv6 one by its /48, as infra/lastfm-proxy does: one line can hold thousands of the rest. */

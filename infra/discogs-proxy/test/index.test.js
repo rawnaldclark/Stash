@@ -89,11 +89,26 @@ test("no two signatures are alike, and none holds a secret", async () => {
     }
 });
 
-test("nothing but the two lookups is signed", async () => {
+test("an album is searched for by its artist and title, and nothing else", async () => {
+    const asked = "/discogs/sign/search?artist=Earth%2C%20Wind%20%26%20Fire&title=I%20Am%20(%27Live%27)&q=x&per_page=1&type=user&page=3";
+    const { url, authorization: header } = await (await get(asked)).json();
+    assert.equal(url, "https://api.discogs.com/database/search?artist=Earth%2C%20Wind%20%26%20Fire&release_title=I%20Am%20%28%27Live%27%29&per_page=50");
+    // Discogs works the signature out again from the address it was sent: every parameter is in it.
+    const oauth = parts(header);
+    const { oauth_signature: made, ...rest } = oauth;
+    assert.equal(made, await signature("GET", url, rest, `${SECRETS.DISCOGS_SECRET}&${SECRETS.DISCOGS_TOKEN_SECRET}`));
+});
+
+test("nothing but the three lookups is signed", async () => {
     for (const path of [
         "/",
         "/discogs/releases/249504",
         "/discogs/sign/database/search?q=x",
+        "/discogs/sign/search",
+        "/discogs/sign/search?artist=Nirvana",
+        "/discogs/sign/search?artist=Nirvana&title=%20%20",
+        "/discogs/sign/search/?artist=Nirvana&title=Nevermind",
+        `/discogs/sign/search?artist=Nirvana&title=${"x".repeat(201)}`,
         "/discogs/sign/oauth/identity",
         "/discogs/sign/oauth/request_token",
         "/discogs/sign/releases/0",

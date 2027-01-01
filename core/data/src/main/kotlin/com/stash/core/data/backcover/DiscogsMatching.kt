@@ -165,3 +165,24 @@ private fun bandedColumn(img: Pixels, x: Int): DoubleArray {
     }
     return out
 }
+
+/** What Discogs adds to a name it has several acts by, "Nirvana (2)", or spells another way, "Redshape*". */
+private val DISCOGS_NAME_MARKS = Regex("""\s*\(\d+\)|\*""")
+
+/**
+ * The album [title] by [artist] among a search's [hits]: titled like it and by the artist, the whole
+ * name before a part of one ("Nirvana" before "Nirvana UK"), a master before a release. Null when
+ * none is: Discogs also answers with what merely holds the words.
+ */
+internal fun discogsHit(hits: List<DiscogsHit>, artist: String, title: String): DiscogsHit? {
+    val want = albumTitleKey(title)
+    val ours = albumTitleKey(artist)
+    // The act and the album are one text, and either can hold a dash of its own.
+    fun actOf(hit: DiscogsHit): String? = Regex(" - ").findAll(hit.title)
+        .filter { albumTitleKey(hit.title.substring(it.range.last + 1)) == want }
+        .map { hit.title.substring(0, it.range.first).replace(DISCOGS_NAME_MARKS, "") }
+        .firstOrNull { artistMatches(artist, it) }
+    return hits.mapNotNull { hit -> actOf(hit)?.let { hit to it } }
+        .minWithOrNull(compareBy({ (_, act) -> albumTitleKey(act) != ours }, { (hit, _) -> !hit.isMaster }))
+        ?.first
+}
