@@ -1,0 +1,35 @@
+name: One shrunk APK
+
+on:
+  push:
+    branches: ['ci/**']
+
+permissions:
+  contents: read
+
+jobs:
+  one:
+    name: The release app under a name of its own
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+      - run: chmod +x gradlew
+      - uses: ./.github/actions/setup-ndk
+      - uses: ./.github/actions/setup-mornye-rust
+      - run: ./gradlew :app:assembleBenchmark -Pstash.benchmark=true -Pstash.mornye.abis=arm64-v8a,armeabi-v7a --no-daemon "-Dorg.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -XX:ReservedCodeCacheSize=512m"
+        env:
+          GOOGLE_DRIVE_ENABLED: 'true'
+      - uses: actions/upload-artifact@v6
+        with:
+          name: stash-benchmark-apk
+          path: app/build/outputs/apk/benchmark/*.apk
+          retention-days: 3
+      - run: python3 tools/check-routes-kept.py "$(find app/build/outputs/apk/benchmark -name '*.apk' | head -n1)"
