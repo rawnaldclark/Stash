@@ -59,6 +59,7 @@ import com.stash.data.download.prefs.StreamingQualityPreferences
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.model.QualityTier
 import com.stash.core.model.ThemeMode
+import com.stash.core.model.shownArt
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
