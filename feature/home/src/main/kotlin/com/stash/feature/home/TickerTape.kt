@@ -107,6 +107,26 @@ internal fun buildTickerSegments(
     return out
 }
 
+/** What a piece of the tape is: its weight, slant and colour follow from it. */
+internal enum class TickerInk { NAME, MESSAGE, ANNOUNCEMENT, SEPARATOR }
+
+/** A run of the tape in one style. */
+internal data class TickerPiece(val text: String, val ink: TickerInk)
+
+/** [segments] as the runs they are written in, each followed by the app's own interpunct: a quiet beat between voices. */
+internal fun tickerPieces(segments: List<TickerSegment>): List<TickerPiece> = buildList {
+    segments.forEach { seg ->
+        when (seg) {
+            is TickerSegment.Shoutout -> {
+                add(TickerPiece("${seg.name} · ${seg.amount}", TickerInk.NAME))
+                if (seg.message.isNotBlank()) add(TickerPiece("  “${seg.message}”", TickerInk.MESSAGE))
+            }
+            is TickerSegment.Announcement -> add(TickerPiece(seg.text, TickerInk.ANNOUNCEMENT))
+        }
+        add(TickerPiece("    ·    ", TickerInk.SEPARATOR))
+    }
+}
+
 /**
  * Marquee position as a pure function of wall-clock time. Because the
  * offset depends only on elapsed-since-epoch, the tape RESUMES exactly

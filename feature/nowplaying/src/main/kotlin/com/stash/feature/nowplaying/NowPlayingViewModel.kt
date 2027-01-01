@@ -226,6 +226,10 @@ class NowPlayingViewModel @Inject constructor(
     val fullArtPan: StateFlow<com.stash.core.data.prefs.FullArtPan> = nowPlayingPreference.fullArtPan
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.stash.core.data.prefs.FullArtPan.DEFAULT)
 
+    /** Settings > Appearance > Cover animation: null is off. */
+    val coverTransition: StateFlow<com.stash.core.model.CoverTransition?> = nowPlayingPreference.coverTransition
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     /** Settings > Appearance > Full art blend. */
     val fullArtBlend: StateFlow<com.stash.core.data.prefs.FullArtBlend> = nowPlayingPreference.fullArtBlend
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.stash.core.data.prefs.FullArtBlend.DEFAULT)
@@ -1042,6 +1046,9 @@ class NowPlayingViewModel @Inject constructor(
                     durationOverlaid
                 }
 
+                // The last song's row, still standing in for the new song.
+                val lastSongStands = liveTrack != null && !liveResolved
+
                 current.copy(
                     // Prefer Room's live row; fall back to player's MediaItem
                     // snapshot for non-library content (streams, search previews).
@@ -1057,6 +1064,8 @@ class NowPlayingViewModel @Inject constructor(
                     queueSongsBefore = state.queueSongsBefore,
                     queueSongsAfter = state.queueSongsAfter,
                     queuePosition = state.queuePosition,
+                    songKey = if (lastSongStands) current.songKey else state.currentTrack?.let { t -> t.id to t.youtubeId },
+                    songPlace = if (lastSongStands) current.songPlace else state.queueSongsBefore + state.currentIndex,
                     isStreaming = state.isStreaming,
                     isBuffering = state.isBuffering,
                     playWhenReady = state.playWhenReady,

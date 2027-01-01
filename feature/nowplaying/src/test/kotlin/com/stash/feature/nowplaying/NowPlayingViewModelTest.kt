@@ -339,6 +339,7 @@ class NowPlayingViewModelFindInFlacTest {
             every { cycleAlbumArt } returns kotlinx.coroutines.flow.flowOf(false)
             every { fullArt } returns kotlinx.coroutines.flow.flowOf(false)
             every { fullArtZoom } returns kotlinx.coroutines.flow.flowOf(1.4f)
+            every { coverTransition } returns kotlinx.coroutines.flow.flowOf(null)
             every { fullArtPan } returns kotlinx.coroutines.flow.flowOf(com.stash.core.data.prefs.FullArtPan.NORMAL)
             every { fullArtBlend } returns kotlinx.coroutines.flow.flowOf(com.stash.core.data.prefs.FullArtBlend.BLURRED)
             every { titleAlign } returns kotlinx.coroutines.flow.flowOf(com.stash.core.data.prefs.NpTitleAlign.CENTER)

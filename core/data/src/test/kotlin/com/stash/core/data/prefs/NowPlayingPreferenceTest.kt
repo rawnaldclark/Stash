@@ -56,6 +56,14 @@ class NowPlayingPreferenceTest {
         assertTrue(preference.cycleAlbumArt.first())
     }
 
+    @Test fun `covers change as they always did until an animation is picked, and again once it is off`() = runTest {
+        org.junit.Assert.assertEquals(null, preference.coverTransition.first())
+        preference.setCoverTransition(com.stash.core.model.CoverTransition.CUBE)
+        org.junit.Assert.assertEquals(com.stash.core.model.CoverTransition.CUBE, preference.coverTransition.first())
+        preference.setCoverTransition(null)
+        org.junit.Assert.assertEquals(null, preference.coverTransition.first())
+    }
+
     @Test fun `Discogs answering again after turning Stash away counts as turned on`() = runTest {
         preference.discogsRefused(at = 1_000L)
         org.junit.Assert.assertEquals(1_000L, preference.discogsRefusedAt.first())

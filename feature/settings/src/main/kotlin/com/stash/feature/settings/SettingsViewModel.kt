@@ -59,6 +59,7 @@ import com.stash.data.download.prefs.StreamingQualityPreferences
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.model.QualityTier
 import com.stash.core.model.ThemeMode
+import com.stash.core.model.shownArt
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -2134,6 +2135,22 @@ class SettingsViewModel @Inject constructor(
     fun onFullArtZoomChanged(zoom: Float) {
         viewModelScope.launch { nowPlayingPreference.setFullArtZoom(zoom) }
     }
+
+    /** Settings > Appearance > Cover animation: null is off. */
+    val coverTransition: StateFlow<com.stash.core.model.CoverTransition?> = nowPlayingPreference.coverTransition.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        null,
+    )
+
+    fun onCoverTransitionChanged(transition: com.stash.core.model.CoverTransition?) {
+        viewModelScope.launch { nowPlayingPreference.setCoverTransition(transition) }
+    }
+
+    /** Two covers of the listener's own for the animation's preview: the newest in the library that differ. */
+    val previewCovers: StateFlow<List<String>> = musicRepository.getRecentlyAdded(limit = 40)
+        .map { songs -> songs.mapNotNull { it.shownArt }.distinct().take(2) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Settings > Appearance > Full art pan. */
     val fullArtPan: StateFlow<com.stash.core.data.prefs.FullArtPan> = nowPlayingPreference.fullArtPan.stateIn(

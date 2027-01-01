@@ -1,5 +1,18 @@
 package com.stash.feature.nowplaying.ui
 
+import kotlin.math.ceil
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import com.stash.core.ui.covers.show
+import com.stash.core.ui.covers.goesOn
+import com.stash.core.ui.covers.drawThroughWindows
+import com.stash.core.ui.covers.CoverSwapEasing
+import com.stash.core.ui.covers.CoverFace
+import com.stash.core.ui.covers.COVER_SWAP_MS
+import com.stash.core.model.CoverTransition
 import android.app.Activity
 import androidx.compose.ui.res.stringResource
 import com.stash.feature.nowplaying.R
@@ -174,9 +187,12 @@ internal class FullArtPage(
  */
 private class LoadedPage(val image: ImageBitmap, val small: ImageBitmap, val solid: Color)
 
+/** Settings' Cover animation on a new song's front: [type], going [on] to the next song or back to one before. */
+internal data class ArtSweep(val type: CoverTransition, val on: Boolean)
+
 /**
- * A page on screen: fading in from [bornMs] (frame time) over [fadeMs], its pan timed from
- * [atPlayMs] (playing time).
+ * A page on screen: fading in from [bornMs] (frame time) over [fadeMs], or coming in with [sweep], its pan
+ * timed from [atPlayMs] (playing time).
  */
 internal class Shown(
     val page: FullArtPage,
@@ -184,6 +200,7 @@ internal class Shown(
     val atPlayMs: Long,
     val direction: Int,
     val fadeMs: Long = PAGE_FADE_MS,
+    val sweep: ArtSweep? = null,
 )
 
 /**
@@ -230,6 +247,9 @@ internal class FullArtState {
 
     /** [pending] is a new song's front, or this song's new cover: it fades in over [SONG_FADE_MS]. */
     private var pendingIsNewSong = false
+
+    /** How that front comes in when Settings' Cover animation is on: null fades. */
+    private var pendingSweep: ArtSweep? = null
 
     /** Set from the layer on each composition: the song [pages] are of. */
     internal var song: Any? = null
@@ -290,9 +310,10 @@ internal class FullArtState {
         reported = -1
     }
 
-    /** A new song: its front, faded to over the page the last one ended on. */
-    fun newSong(now: Long) {
+    /** A new song: its front, over the page the last one ended on, faded to or brought in by [sweep]. */
+    fun newSong(now: Long, sweep: ArtSweep? = null) {
         songShown = song
+        pendingSweep = sweep
         songMs = 0L
         settleUntilMs = now + NEW_SONG_SETTLE_MS
         offset = 0
@@ -317,6 +338,7 @@ internal class FullArtState {
         offset = (next - schedule.pageAt(segment.coerceAtLeast(0))).mod(pages.size)
         pending = pages[next]
         pendingIsNewSong = false
+        pendingSweep = null
         wake()
     }
 
@@ -387,11 +409,19 @@ internal class FullArtState {
         val next = pending
         if (next != null && next.key in loaded) {
             pending = null
-            val fade = if (pendingIsNewSong) SONG_FADE_MS else PAGE_FADE_MS
+            val sweep = pendingSweep.takeIf { pendingIsNewSong && !still }
+            val fade = when {
+                sweep != null -> COVER_SWAP_MS.toLong()
+                pendingIsNewSong -> SONG_FADE_MS
+                else -> PAGE_FADE_MS
+            }
             pendingIsNewSong = false
+            pendingSweep = null
             val current = shown.lastOrNull()
             if (current == null || current.page.key != next.key) {
-                shown.add(Shown(next, if (still) now - fade else now, playMs, direction(), fade))
+                if (sweep == null || !sweepAgain(next, current, now)) {
+                    shown.add(Shown(next, if (still) now - fade else now, playMs, direction(), fade, sweep))
+                }
                 while (shown.size > MAX_SHOWN) shown.removeAt(0)
             }
         }
@@ -423,6 +453,27 @@ internal class FullArtState {
             onPage(index)
         }
         return movesOn(now, still, playing, pans, fading)
+    }
+
+    /**
+     * [next] while [current] is still sweeping in: it takes that page's place and the movement carries on, or, being
+     * the page under it, the sweep turns round from where it is. False when no sweep is under way.
+     */
+    private fun sweepAgain(next: FullArtPage, current: Shown?, now: Long): Boolean {
+        val sweep = current?.sweep ?: return false
+        val done = now - current.bornMs
+        if (done >= current.fadeMs || shown.size < 2) return false
+        val under = shown[shown.size - 2]
+        shown.removeAt(shown.size - 1)
+        if (under.page.key == next.key) {
+            shown.removeAt(shown.size - 1)
+            // The page that was coming in is the one that leaves now, whole from the start.
+            shown.add(Shown(current.page, now - PAGE_FADE_MS, current.atPlayMs, current.direction))
+            shown.add(Shown(next, now - (current.fadeMs - done), under.atPlayMs, under.direction, current.fadeMs, sweep.copy(on = !sweep.on)))
+        } else {
+            shown.add(Shown(next, current.bornMs, playMs, direction(), current.fadeMs, sweep))
+        }
+        return true
     }
 
     /**
@@ -496,6 +547,8 @@ internal fun FullArtTheme(on: Boolean, content: @Composable () -> Unit) {
  * @param startPage The page the square art shows: full art opens on it.
  * @param cycle Settings' Cycle album art: off, the pages don't turn by themselves (a swipe still turns them).
  * @param trackKey The playing song: a new one starts on its front.
+ * @param place The playing song's place in the queue: which way a new song's front comes in.
+ * @param transition Settings' Cover animation, for a new song's front; null fades to it.
  * @param origin The square art in window coordinates: full art grows from it and back into it.
  * @param originCornerPx The square art's corner radius.
  * @param onPage Told the index of the page on screen when it changes.
@@ -516,6 +569,8 @@ internal fun FullArtLayer(
     startPage: Int,
     cycle: Boolean,
     trackKey: Any?,
+    place: Int,
+    transition: CoverTransition?,
     positionMs: () -> Long,
     durationMs: Long,
     isPlaying: Boolean,
@@ -588,10 +643,14 @@ internal fun FullArtLayer(
     }
     // Another song: its album's front.
     var lastTrack by remember { mutableStateOf(trackKey) }
+    var lastPlace by remember { mutableStateOf(place) }
     LaunchedEffect(trackKey) {
         if (trackKey != lastTrack) {
+            // Under the lyrics only the blend is seen, which fades.
+            val sweep = transition?.takeIf { artShown }?.let { ArtSweep(it, goesOn(lastPlace, place)) }
             lastTrack = trackKey
-            state.newSong(withFrameMillis { it })
+            lastPlace = place
+            state.newSong(withFrameMillis { it }, sweep)
         }
     }
     // The frame loop: while it's out and in sight. It ticks every frame only while the art moves
@@ -674,6 +733,9 @@ internal fun FullArtLayer(
         )
 
         // The art: from the square to the full width, its foot melting into the blend.
+        val lowerCover = rememberGraphicsLayer()
+        val upperCover = rememberGraphicsLayer()
+        val windows = remember { Path() }
         val artDescription = topPage?.description ?: stringResource(R.string.np_cd_album_art)
         val nextPageLabel = stringResource(R.string.np_a11y_next_page)
         val prevPageLabel = stringResource(R.string.np_a11y_prev_page)
@@ -701,23 +763,44 @@ internal fun FullArtLayer(
                     val corner = originCornerPx * (1f - t)
                     val now = state.frameMs
                     val clip = Path().apply { addRoundRect(RoundRect(stage, CornerRadius(corner))) }
+                    val drawShown: DrawScope.(Shown, Float) -> Unit = draw@{ shown, alpha ->
+                        val page = loaded[shown.page.key] ?: return@draw
+                        if (alpha <= 0f) return@draw
+                        val w = page.image.width.toFloat()
+                        val h = page.image.height.toFloat()
+                        val square = coverCrop(w, h, from.width, from.height).translate(from.topLeft)
+                        val panned = panCrop(
+                            w, h, full.width, full.height,
+                            elapsedS = if (loopsStill) 0f else (state.playMs - shown.atPlayMs) / 1000f,
+                            direction = shown.direction,
+                            holdS = state.schedule.holdMs / 1000f,
+                            speedPxPerS = if (loopsStill) 0f else panSpeedPx,
+                            zoom = extraZoom,
+                        )
+                        drawPage(page.image, lerpRect(square, panned, t), alpha)
+                    }
                     clipPath(clip) {
-                        state.shown.forEachIndexed { index, shown ->
-                            val page = loaded[shown.page.key] ?: return@forEachIndexed
-                            val alpha = fadeAlpha(index, now, shown, loopsStill)
-                            if (alpha <= 0f) return@forEachIndexed
-                            val w = page.image.width.toFloat()
-                            val h = page.image.height.toFloat()
-                            val square = coverCrop(w, h, from.width, from.height).translate(from.topLeft)
-                            val panned = panCrop(
-                                w, h, full.width, full.height,
-                                elapsedS = if (loopsStill) 0f else (state.playMs - shown.atPlayMs) / 1000f,
-                                direction = shown.direction,
-                                holdS = state.schedule.holdMs / 1000f,
-                                speedPxPerS = if (loopsStill) 0f else panSpeedPx,
-                                zoom = extraZoom,
+                        val top = state.shown.lastOrNull()
+                        val sweep = top?.sweep
+                        val came = if (top == null) 1f else (now - top.bornMs).toFloat() / top.fadeMs
+                        if (top == null || sweep == null || came >= 1f || loopsStill || state.shown.size < 2) {
+                            state.shown.forEachIndexed { index, shown -> drawShown(shown, fadeAlpha(index, now, shown, loopsStill)) }
+                        } else {
+                            val p = CoverSwapEasing.transform(came.coerceIn(0f, 1f))
+                            val leaving: DrawScope.() -> Unit = {
+                                state.shown.dropLast(1).forEachIndexed { index, shown -> drawShown(shown, fadeAlpha(index, now, shown, loopsStill)) }
+                            }
+                            val arriving: DrawScope.() -> Unit = { drawShown(top, 1f) }
+                            drawSweep(
+                                type = sweep.type,
+                                q = if (sweep.on) p else 1f - p,
+                                stage = stage,
+                                lower = lowerCover,
+                                upper = upperCover,
+                                windows = windows,
+                                drawLower = if (sweep.on) leaving else arriving,
+                                drawUpper = if (sweep.on) arriving else leaving,
                             )
-                            drawPage(page.image, lerpRect(square, panned, t), alpha)
                         }
                     }
                     // The foot melts away (none in the square).
@@ -817,9 +900,39 @@ internal fun FullArtSwipe(state: FullArtState, modifier: Modifier = Modifier) {
 /** The Discogs page the credit links to: the newest on screen with a picture from there, else null. */
 internal fun discogsOnScreen(shown: List<Shown>): String? = shown.lastOrNull { it.page.discogsPage != null }?.page?.discogsPage
 
+/**
+ * A new song's front and the page before it, [q] of the way from the lower to the upper one ([CoverFace.pair]), on
+ * [stage]. Each is recorded first, so it moves and turns as one picture, the pan going on inside it.
+ */
+private fun DrawScope.drawSweep(
+    type: CoverTransition,
+    q: Float,
+    stage: Rect,
+    lower: GraphicsLayer,
+    upper: GraphicsLayer,
+    windows: Path,
+    drawLower: DrawScope.() -> Unit,
+    drawUpper: DrawScope.() -> Unit,
+) {
+    val pixels = IntSize(ceil(stage.width).toInt(), ceil(stage.height).toInt())
+    if (pixels.width <= 0 || pixels.height <= 0) return
+    val (lowerFace, upperFace) = CoverFace.pair(type, q)
+    listOf(Triple(lower, lowerFace, drawLower), Triple(upper, upperFace, drawUpper)).forEach { (layer, face, draw) ->
+        layer.record(size = pixels) { translate(-stage.left, -stage.top) { draw() } }
+        layer.clip = true
+        layer.show(face, stage.size, density)
+    }
+    translate(stage.left, stage.top) {
+        drawLayer(lower)
+        drawThroughWindows(type, q, windows, stage.size) { drawLayer(upper) }
+    }
+}
+
 private fun fadeAlpha(index: Int, now: Long, shown: Shown, still: Boolean): Float {
     if (index == 0 || still) return 1f
     val t = ((now - shown.bornMs).toFloat() / shown.fadeMs).coerceIn(0f, 1f)
+    // Under an animation the blend turns with it, at its pace.
+    if (shown.sweep != null) return CoverSwapEasing.transform(t)
     // A new song's front lands fast and settles (ease-out); pages taking turns breathe in and out.
     return if (shown.fadeMs < PAGE_FADE_MS) 1f - (1f - t) * (1f - t) * (1f - t) else easeInOutSine(t)
 }

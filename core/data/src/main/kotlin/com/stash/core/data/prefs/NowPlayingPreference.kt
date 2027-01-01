@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.stash.core.model.CoverTransition
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
@@ -242,6 +243,17 @@ class NowPlayingPreference @Inject constructor(@ApplicationContext private val c
 
     suspend fun setFullArtZoom(zoom: Float) {
         context.nowPlayingDataStore.edit { it[fullArtZoomKey] = zoom.coerceIn(FULL_ART_ZOOM_MIN, FULL_ART_ZOOM_MAX) }
+    }
+
+    private val coverTransitionKey = stringPreferencesKey("cover_transition")
+
+    /** Settings > Appearance > Cover animation: how a new song's cover takes over. Null is off, as unset or unknown. */
+    val coverTransition = context.nowPlayingDataStore.data.map { CoverTransition.named(it[coverTransitionKey]) }
+
+    suspend fun setCoverTransition(transition: CoverTransition?) {
+        context.nowPlayingDataStore.edit {
+            if (transition == null) it.remove(coverTransitionKey) else it[coverTransitionKey] = transition.name
+        }
     }
 
     private val fullArtPanKey = stringPreferencesKey("full_art_pan")
