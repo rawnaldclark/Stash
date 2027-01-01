@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.media.output.HiResOutputController
 import com.stash.core.model.DownloadMode
+import com.stash.data.download.files.LibrarySizeHolder
 import com.stash.data.download.lossless.LosslessQualityTier
 import com.stash.data.download.lossless.LosslessSourcePreferences
 import com.stash.data.download.shrink.LibraryShrinker
@@ -19,9 +20,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 /** What is on screen: the levels to pick from, or the run. */
@@ -53,6 +56,7 @@ class ShrinkLibraryViewModel @Inject constructor(
     private val shrinker: LibraryShrinker,
     private val trackDao: TrackDao,
     private val prefs: LosslessSourcePreferences,
+    private val sizes: LibrarySizeHolder,
     private val saved: SavedStateHandle,
     output: HiResOutputController,
 ) : ViewModel() {
@@ -76,7 +80,9 @@ class ShrinkLibraryViewModel @Inject constructor(
     }
 
     val state: StateFlow<ShrinkUiState> = combine(
-        combine(plans, picked, output.dacRates, ::Triple),
+        // What is on the disk, as "Storage used" says it; the rows alone know less of an old library.
+        combine(plans, sizes.size) { plans, size -> plans?.run { copy(libraryBytes = maxOf(libraryBytes, size.totalBytes)) } }
+            .let { combine(it, picked, output.dacRates, ::Triple) },
         shrinker.run,
         shrinker.now.map { id -> id?.let { trackDao.getById(it)?.title } },
         newDownloads,
@@ -91,7 +97,11 @@ class ShrinkLibraryViewModel @Inject constructor(
         viewModelScope.launch {
             // Read again whenever a run is over or put away: the songs are other sizes then.
             shrinker.run.map { it?.phase }.distinctUntilChanged().collect { phase ->
-                if (phase == null || phase == ShrinkRun.Phase.DONE) plans.value = shrinker.plans()
+                if (phase != null && phase != ShrinkRun.Phase.DONE) return@collect
+                val read = shrinker.plans()
+                // So that the total doesn't change under the listener's eyes a moment after the page opened.
+                withTimeoutOrNull(WALK_MS) { sizes.size.first { it.totalBytes > 0 } }
+                plans.value = read
             }
         }
         viewModelScope.launch {
@@ -123,6 +133,7 @@ class ShrinkLibraryViewModel @Inject constructor(
 
     companion object {
         private const val PICKED = "level"
+        private const val WALK_MS = 1_500L
 
         /** What is picked before the listener does: what their DAC asks for, else 48 kHz, where that gives something back. */
         internal fun firstLevel(plans: ShrinkPlans?, dac: ShrinkLevel?): ShrinkLevel {

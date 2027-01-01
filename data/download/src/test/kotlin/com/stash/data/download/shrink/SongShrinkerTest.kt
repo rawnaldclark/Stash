@@ -3,6 +3,7 @@ package com.stash.data.download.shrink
 import android.content.Context
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.audio.FFmpegBridge
+import com.stash.core.data.db.dao.ShrinkableTrack
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.files.LocalFileOps
@@ -268,6 +269,18 @@ class SongShrinkerTest {
         assertThat(shrink()).isEqualTo(Outcome.Kept)
         assertThat(ffmpeg.runs).isEmpty()
         coVerify { dao.recordShrunkFile(old.absolutePath, old.absolutePath, old.length(), "flac", any(), 44_100, 16, null) }
+    }
+
+    @Test fun `what a row doesn't say is read from the file, once`() = runBlocking {
+        val bare = ShrinkableTrack(1, "Song", "Artist", "Album", null, null, old.absolutePath, 0, 2_000, null, null, null)
+        val known = shrinker().known(bare)
+        assertThat(known).isEqualTo(bare.copy(fileSizeBytes = old.length(), sampleRateHz = 96_000, bitsPerSample = 24))
+        coVerify { dao.recordShrunkFile(old.absolutePath, old.absolutePath, old.length(), "flac", any(), 96_000, 24, null) }
+        assertThat(shrinker().known(known)).isSameInstanceAs(known)
+        // A file that is gone, or is no FLAC, leaves the row as it is.
+        assertThat(shrinker().known(bare.copy(filePath = "/gone.flac"))).isEqualTo(bare.copy(filePath = "/gone.flac"))
+        old.writeText("not a FLAC at all, though it is called one and is long enough to be read")
+        assertThat(shrinker().known(bare)).isEqualTo(bare)
     }
 
     @Test fun `what a killed app left behind is cleared`() {

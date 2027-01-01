@@ -18,6 +18,7 @@ import com.stash.core.data.sync.DownloadSlots
 import com.stash.core.data.sync.SyncNotificationManager
 import com.stash.core.data.R
 import com.stash.data.download.files.LibraryRewriteGate
+import com.stash.data.download.files.LibrarySizeHolder
 import com.stash.data.download.lossless.LosslessSourcePreferences
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -86,6 +87,7 @@ class ShrinkLibraryWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val shrinker: LibraryShrinker,
     private val notifications: SyncNotificationManager,
+    private val sizes: LibrarySizeHolder,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun getForegroundInfo(): ForegroundInfo = info(0, 0)
@@ -96,6 +98,8 @@ class ShrinkLibraryWorker @AssistedInject constructor(
     } catch (e: CancellationException) {
         shrinker.onStopped()
         throw e
+    } finally {
+        sizes.refresh() // the songs are as many as before, so nothing else tells "Storage used"
     }
 
     private suspend fun show(run: ShrinkRun) {
@@ -142,6 +146,7 @@ class ShrinkNewSongsWorker @AssistedInject constructor(
     private val library: LibraryShrinker,
     private val slots: DownloadSlots,
     private val gate: LibraryRewriteGate,
+    private val sizes: LibrarySizeHolder,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -168,6 +173,7 @@ class ShrinkNewSongsWorker @AssistedInject constructor(
             return if (waiting) Result.retry() else Result.success()
         } finally {
             gate.release(OWNER)
+            sizes.refresh()
         }
     }
 

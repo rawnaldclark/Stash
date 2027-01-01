@@ -7,6 +7,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.stash.core.data.audio.FFmpegBridge
+import com.stash.core.data.db.dao.ShrinkableTrack
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.files.LocalFileOps
@@ -27,6 +28,7 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -106,6 +108,29 @@ class SongShrinker @Inject constructor(
             }
         } finally {
             work.clear()
+        }
+    }
+
+    /**
+     * [song] with the size, rate and depth its row lacks read from its file, and written to the row: downloads into a
+     * picked folder were saved without a size up to 0.9.130, and older ones without a rate. As it was where the file
+     * can't be read.
+     */
+    suspend fun known(song: ShrinkableTrack): ShrinkableTrack {
+        if (song.fileSizeBytes > 0 && song.sampleRateHz != null && song.bitsPerSample != null) return song
+        return withContext(Dispatchers.IO) {
+            try {
+                val stamp = stampOf(song.filePath)
+                val head = stamp?.let { openOf(song.filePath) }?.buffered()?.use(FlacHead::read)
+                if (stamp == null || head == null) return@withContext song
+                record(song.filePath, song.filePath, stamp.bytes, "flac", head.format, song.durationMs, song.shrunkTo)
+                song.copy(fileSizeBytes = stamp.bytes, sampleRateHz = head.format.rateHz, bitsPerSample = head.format.bits)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "song ${song.id}'s file doesn't say what it is: ${e.message}")
+                song
+            }
         }
     }
 
@@ -296,8 +321,11 @@ class SongShrinker @Inject constructor(
         return stamp?.takeIf { it.bytes > 0 }
     }
 
+    private fun openOf(path: String): InputStream? =
+        if (path.startsWith("content://")) context.contentResolver.openInputStream(Uri.parse(path)) else File(path.removePrefix("file://")).inputStream()
+
     private fun copyIn(path: String, to: File, bytes: Long) {
-        context.contentResolver.openInputStream(Uri.parse(path))?.use { from -> to.outputStream().use { from.copyTo(it) } }
+        openOf(path)?.use { from -> to.outputStream().use { from.copyTo(it) } }
         if (to.length() != bytes) throw IOException("it couldn't be read whole: ${to.length()} of $bytes bytes")
     }
 

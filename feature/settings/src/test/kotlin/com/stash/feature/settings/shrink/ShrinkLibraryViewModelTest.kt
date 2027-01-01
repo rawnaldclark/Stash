@@ -7,6 +7,8 @@ import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.media.output.DacRates
 import com.stash.core.media.output.HiResOutputController
 import com.stash.core.model.DownloadMode
+import com.stash.data.download.files.LibrarySizeBreakdown
+import com.stash.data.download.files.LibrarySizeHolder
 import com.stash.data.download.lossless.LosslessQualityTier
 import com.stash.data.download.lossless.LosslessSourcePreferences
 import com.stash.data.download.lossless.LosslessSourcePreferences.SmallerDownloads
@@ -40,6 +42,7 @@ class ShrinkLibraryViewModelTest {
     private val mode = MutableStateFlow(DownloadMode.LOSSLESS)
     private val ceiling = MutableStateFlow(LosslessQualityTier.MAX)
     private val smaller = MutableStateFlow<SmallerDownloads?>(null)
+    private val onDisk = MutableStateFlow(LibrarySizeBreakdown(1_000, 0, 0))
     private var plans = plans(ShrinkLevel.KHZ_48 to 2, ShrinkLevel.CD to 3, ShrinkLevel.LIGHT to 5, ShrinkLevel.OPUS to 5)
 
     private val shrinker = mockk<LibraryShrinker>(relaxed = true) {
@@ -66,7 +69,7 @@ class ShrinkLibraryViewModelTest {
         level, (1L..songs).map { ShrinkableTrack(it, "Song $it", "", "", null, null, "/$it", 100, 1, 96_000, 24, null) }, songs * 100L, songs * 50L,
     )
 
-    private fun TestScope.open() = ShrinkLibraryViewModel(shrinker, dao, prefs, SavedStateHandle(), output).also { model ->
+    private fun TestScope.open() = ShrinkLibraryViewModel(shrinker, dao, prefs, mockk<LibrarySizeHolder> { every { size } returns onDisk }, SavedStateHandle(), output).also { model ->
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect {} }
     }
 
@@ -133,6 +136,14 @@ class ShrinkLibraryViewModelTest {
         assertThat(model.state.value.plans!![ShrinkLevel.KHZ_48].songs).hasSize(2)
         run.value = run.value!!.copy(done = 2, phase = ShrinkRun.Phase.DONE)
         assertThat(model.state.value.plans!![ShrinkLevel.KHZ_48].songs).isEmpty()
+    }
+
+    @Test fun `the library's size is what Storage used says, when the rows know less`() = runTest {
+        onDisk.value = LibrarySizeBreakdown(5_000, 0, 0)
+        val model = open()
+        assertThat(model.state.value.plans!!.libraryBytes).isEqualTo(5_000)
+        onDisk.value = LibrarySizeBreakdown(700, 0, 0) // not walked since
+        assertThat(model.state.value.plans!!.libraryBytes).isEqualTo(1_000)
     }
 
     @Test fun `a big run's wall shows every so many-th song, from the first to near the last`() {

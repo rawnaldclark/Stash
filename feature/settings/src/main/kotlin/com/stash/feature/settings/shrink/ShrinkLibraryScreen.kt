@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -153,6 +154,8 @@ internal fun ShrinkLibraryPage(
             when {
                 run != null -> RunPart(run, state.now, runCovers, onPause, onCarryOn, onStop, onDone)
                 state.plans != null -> PickPart(state, onPick, onAsk = { asking = true })
+                // A big library on a card takes a moment to read.
+                else -> Box(Modifier.fillMaxSize().padding(bottom = bottomChromePadding()), Alignment.Center) { CircularProgressIndicator() }
             }
         }
     }

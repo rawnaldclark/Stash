@@ -34,7 +34,7 @@ data class ShrinkPlan(
 }
 
 /**
- * @property libraryBytes all the music in the library, whatever its format.
+ * @property libraryBytes all the music in the library, whatever its format, as its rows say.
  * @property songs how many songs that is.
  */
 data class ShrinkPlans(val libraryBytes: Long, val songs: Int, val levels: List<ShrinkPlan>) {
@@ -93,7 +93,7 @@ class LibraryShrinker internal constructor(
     }
 
     suspend fun plans(): ShrinkPlans = withContext(Dispatchers.Default) {
-        val songs = trackDao.getShrinkable()
+        val songs = trackDao.getShrinkable().map { shrinker.known(it) }
         ShrinkPlans(
             libraryBytes = trackDao.downloadedBytesTotal(),
             songs = trackDao.downloadedCount(),
