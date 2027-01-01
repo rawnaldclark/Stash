@@ -61,6 +61,19 @@ object VersionWords {
             .toSet()
 
     /**
+     * A recording in a named language: "English Ver.", "Japanese Version", "Korean ver". Different
+     * lyrics, so a different song to keep, unlike an "Album Version".
+     */
+    private val LANGUAGE_VERSION = Regex(
+        "\\b(english|japanese|korean|chinese|mandarin|cantonese|spanish|french|german|italian|" +
+            "portuguese|thai|indonesian)\\s+ver(?:sion\\b|\\.|\\b)",
+    )
+
+    /** [of] plus language versions, for the library's same-song rule. */
+    fun forLibrary(text: String): Set<String> =
+        of(text) + LANGUAGE_VERSION.findAll(text.lowercase()).map { "${it.groupValues[1]} version" }
+
+    /**
      * Words only the lossless matcher reads as versions, on top of [of]: "Re-recording", "Outtake",
      * "Performance", "Concert", "A COLORS SHOW", "Rework". They name another take of a song as surely as
      * "Live" does, so a catalog lookup must not trade one for the studio cut (or the reverse). They
@@ -86,7 +99,9 @@ object VersionWords {
                 else -> "live"
             }
         }
-        return of(text) + extra + namedVersions(text)
+        // "Ver." spelled out, so both spellings of a language version compare equal.
+        val spelled = LANGUAGE_VERSION.replace(text.lowercase()) { "${it.groupValues[1]} version" }
+        return of(text) + extra + namedVersions(spelled)
     }
 
     /**
