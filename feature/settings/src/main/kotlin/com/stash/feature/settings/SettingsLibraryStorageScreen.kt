@@ -209,6 +209,8 @@ fun SettingsLibraryStorageScreen(
     onBack: () -> Unit,
     onNavigateToLibraryHealth: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Shrink my library: the downloads converted to smaller files. */
+    onNavigateToShrinkLibrary: () -> Unit = {},
     /**
      * Your Stash, the link's page (spec 2026-10-10 link-sync §2.1, where it was "Link Stash on the web"; owner decision D21);
      * null while the link is switched off in this build.
@@ -667,6 +669,15 @@ fun SettingsLibraryStorageScreen(
                 title = stringResource(R.string.settings_storage_used_label),
                 value = pluralStringResource(R.plurals.settings_storage_tracks, uiState.totalTracks, uiState.totalTracks) +
                     " · " + libStorageFormatBytes(uiState.totalStorageBytes),
+            )
+        }
+        storageRows += {
+            val run by hiltViewModel<com.stash.feature.settings.shrink.ShrinkRowViewModel>().run.collectAsStateWithLifecycle()
+            SettingsNavRow(
+                title = stringResource(R.string.shrink_title),
+                modifier = Modifier.settingsTarget(SettingsKey.SHRINK_LIBRARY),
+                subtitle = com.stash.feature.settings.shrink.shrinkRowSubtitle(run),
+                onClick = onNavigateToShrinkLibrary,
             )
         }
         storageRows += {

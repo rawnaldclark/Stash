@@ -94,6 +94,7 @@ class AdoptExistingFilesUseCase @Inject constructor(
             trackId = c.id,
             filePath = match.uri.toString(),
             fileSizeBytes = match.length(),
+            keepShrunk = true,
         )
 
         // Best-effort format stamp from the file extension — quality_kbps

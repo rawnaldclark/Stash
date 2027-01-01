@@ -243,6 +243,30 @@ data class TrackBackfillRow(
     val filePath: String,
 )
 
+/** What Shrink my library needs to know of a song ([TrackDao.getShrinkable]). */
+data class ShrinkableTrack(
+    val id: Long,
+    val title: String,
+    val artist: String,
+    val album: String,
+    @androidx.room.ColumnInfo(name = "album_art_url")
+    val albumArtUrl: String?,
+    @androidx.room.ColumnInfo(name = "album_art_path")
+    val albumArtPath: String?,
+    @androidx.room.ColumnInfo(name = "file_path")
+    val filePath: String,
+    @androidx.room.ColumnInfo(name = "file_size_bytes")
+    val fileSizeBytes: Long,
+    @androidx.room.ColumnInfo(name = "duration_ms")
+    val durationMs: Long,
+    @androidx.room.ColumnInfo(name = "sample_rate_hz")
+    val sampleRateHz: Int?,
+    @androidx.room.ColumnInfo(name = "bits_per_sample")
+    val bitsPerSample: Int?,
+    @androidx.room.ColumnInfo(name = "shrunk_to")
+    val shrunkTo: String?,
+)
+
 /**
  * Minimal row projection for the art-backfill pipeline. Returned by
  * [TrackDao.findArtBackfillCandidates] — only the fields needed to
@@ -503,6 +527,9 @@ interface TrackDao {
     * most likely what chose the wrong recording in the first place, and
     * would write that FLAC over the user's pick.
     *
+    * Leaves out songs the listener shrank (`shrunk_to`): the small file is
+    * what they asked for, and the upgrade would fetch the big one again.
+    *
     * Leaves out tracks whose last lookup found no lossless version after
     * [retryBefore] ([TrackEntity.flacNoMatchAt]), and lists never-tried tracks
     * first, then the oldest misses. Within each, the newest songs (highest id)
@@ -519,6 +546,7 @@ interface TrackDao {
         AND t.file_path IS NOT NULL
         AND LOWER(t.file_format) != 'flac'
         AND t.match_picked_at IS NULL
+        AND t.shrunk_to IS NULL
         -- A cloud song's audio is the user's own file: never looked up or replaced online.
         AND t.source NOT IN ('CLOUD', 'SOUNDCLOUD', 'DEVICE')
         AND t.soundcloud_id IS NULL
@@ -528,6 +556,90 @@ interface TrackDao {
         """
     )
     suspend fun getLosslessUpgradeCandidates(retryBefore: Long): List<TrackEntity>
+
+    // ── Shrink my library ───────────────────────────────────────────────
+
+    /**
+     * The FLACs Stash downloaded: what Shrink my library may make smaller. Never the listener's own music (imported
+     * files, device folders, cloud storage), which stays as it is.
+     */
+    @Query(
+        """
+        SELECT id, title, artist, album, album_art_url, album_art_path, file_path, file_size_bytes, duration_ms,
+               sample_rate_hz, bits_per_sample, shrunk_to
+        FROM tracks
+        WHERE is_downloaded = 1
+          AND file_path IS NOT NULL AND file_path != ''
+          AND LOWER(file_format) = 'flac'
+          AND source NOT IN ('LOCAL', 'CLOUD', 'DEVICE')
+        ORDER BY id
+        """
+    )
+    suspend fun getShrinkable(): List<ShrinkableTrack>
+
+    /** The covers of the library's [limit] biggest songs, whatever their format, one to a cover. */
+    @Query(
+        """
+        SELECT COALESCE(NULLIF(album_art_path, ''), album_art_url) AS cover FROM tracks
+        WHERE is_downloaded = 1 AND COALESCE(NULLIF(album_art_path, ''), album_art_url, '') != ''
+        GROUP BY cover
+        ORDER BY MAX(file_size_bytes) DESC, cover
+        LIMIT :limit
+        """
+    )
+    suspend fun biggestCovers(limit: Int): List<String>
+
+    /** [getShrinkable]'s songs that came in at or after [since] and that nothing has shrunk, or been told to leave, yet. */
+    @Query(
+        """
+        SELECT id FROM tracks
+        WHERE is_downloaded = 1
+          AND file_path IS NOT NULL AND file_path != ''
+          AND LOWER(file_format) = 'flac'
+          AND source NOT IN ('LOCAL', 'CLOUD', 'DEVICE')
+          AND shrunk_to IS NULL
+          AND date_added >= :since
+        ORDER BY id
+        """
+    )
+    suspend fun getNewToShrink(since: Long): List<Long>
+
+    /** Every song that plays from [filePath]: usually one, but two rows can share a file. */
+    @Query("SELECT id FROM tracks WHERE file_path = :filePath")
+    suspend fun idsWithFilePath(filePath: String): List<Long>
+
+    /**
+     * Records the smaller file that took [oldPath]'s place, for every song that played from it, in one write. The
+     * quality columns are set outright, NULL too: an Opus file has no bit depth. The song is the same recording at the
+     * same loudness and length, so those stay, and so does the day it was added.
+     */
+    @Query(
+        """
+        UPDATE tracks
+        SET file_path = :newPath,
+            file_size_bytes = :sizeBytes,
+            file_format = :fileFormat,
+            quality_kbps = :qualityKbps,
+            sample_rate_hz = :sampleRateHz,
+            bits_per_sample = :bitsPerSample,
+            shrunk_to = :shrunkTo
+        WHERE file_path = :oldPath
+        """
+    )
+    suspend fun recordShrunkFile(
+        oldPath: String,
+        newPath: String,
+        sizeBytes: Long,
+        fileFormat: String,
+        qualityKbps: Int,
+        sampleRateHz: Int?,
+        bitsPerSample: Int?,
+        shrunkTo: String?,
+    ): Int
+
+    /** Sets [TrackEntity.shrunkTo] alone. */
+    @Query("UPDATE tracks SET shrunk_to = :shrunkTo WHERE id = :trackId")
+    suspend fun setShrunkTo(trackId: Long, shrunkTo: String?)
 
     /** Stamps (or clears with null) the last time a lossless lookup found no match for this track. */
     @Query("UPDATE tracks SET flac_no_match_at = :ts WHERE id = :trackId")
@@ -1365,6 +1477,8 @@ interface TrackDao {
      * @param downloadedAt  Wall-clock millis the row was marked complete.
      * @param sampleRateHz  Audio sample rate in Hz, or null to preserve existing.
      * @param bitsPerSample Audio bit-depth, or null to preserve existing.
+     * @param keepShrunk    True when the file is the one the track had, moved or found again: what Shrink my library
+     *                      made of it still holds ([TrackEntity.shrunkTo]). A new download clears that.
      * @return Number of rows updated (expected to be exactly one).
      */
     @Query(
@@ -1376,7 +1490,8 @@ interface TrackDao {
             date_added = :downloadedAt,
             download_missing_at = NULL,
             sample_rate_hz = COALESCE(:sampleRateHz, sample_rate_hz),
-            bits_per_sample = COALESCE(:bitsPerSample, bits_per_sample)
+            bits_per_sample = COALESCE(:bitsPerSample, bits_per_sample),
+            shrunk_to = CASE WHEN :keepShrunk THEN shrunk_to ELSE NULL END
         WHERE id = :trackId
         """
     )
@@ -1387,6 +1502,7 @@ interface TrackDao {
         downloadedAt: Long = System.currentTimeMillis(),
         sampleRateHz: Int? = null,
         bitsPerSample: Int? = null,
+        keepShrunk: Boolean = false,
     ): Int
 
     /**
@@ -1423,6 +1539,7 @@ interface TrackDao {
             tuning_measured_at = NULL,
             match_flagged = 0,
             match_picked_at = :pickedAt,
+            shrunk_to = NULL,
             youtube_id = :youtubeId,
             file_format = :fileFormat,
             quality_kbps = :qualityKbps,

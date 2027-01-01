@@ -57,6 +57,8 @@ class MetadataBackfillWorkerTest {
         tempFiles.clear()
     }
 
+    private val gate = com.stash.data.download.files.LibraryRewriteGate()
+
     private fun buildSubject(): MetadataBackfillWorker = MetadataBackfillWorker(
         appContext = context,
         params = workerParams,
@@ -64,6 +66,7 @@ class MetadataBackfillWorkerTest {
         metadataEmbedder = metadataEmbedder,
         albumArtCache = albumArtCache,
         backfillState = backfillState,
+        gate = gate,
     )
 
     private fun newTempAudio(): File =
@@ -189,5 +192,16 @@ class MetadataBackfillWorkerTest {
         coVerify { trackDao.setMetadataEmbeddedAt(eq(9L), eq(0L)) }
         coVerify(exactly = 0) { backfillState.incrementSafSkipped() }
         coVerify(exactly = 0) { metadataEmbedder.embedMetadata(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `while the library is being shrunk or moved it writes to no file and tries again later`() = runTest {
+        every { trackDao.observeTracksNeedingEmbedCount() } returns flowOf(1)
+        coEvery { trackDao.getTracksNeedingEmbed(any(), any()) } returns listOf(stubEntity(id = 1, filePath = newTempAudio().absolutePath))
+        gate.tryAcquire("Shrink my library")
+
+        assertEquals(ListenableWorker.Result.retry(), buildSubject().doWork())
+        coVerify(exactly = 0) { metadataEmbedder.embedMetadata(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { backfillState.markFinished() }
     }
 }

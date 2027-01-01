@@ -624,6 +624,7 @@ private fun StashNavGraph(
             com.stash.feature.settings.SettingsLibraryStorageScreen(
                 onBack = { navController.popBackStack() },
                 onNavigateToLibraryHealth = { navController.navigate(LibraryHealthRoute) },
+                onNavigateToShrinkLibrary = { navController.navigate(ShrinkLibraryRoute) },
                 viewModel = viewModel,
                 onNavigateToYourStash = if (com.stash.app.BuildConfig.WEB_LINK_ENABLED) {
                     { navController.navigate(WebLinkRoute()) }
@@ -714,6 +715,11 @@ private fun StashNavGraph(
                     onOpenPossibleDuplicates = { navController.navigate(PossibleDuplicatesRoute) },
                 )
             }
+        }
+
+        // Laid out under the glass chrome itself: its button floats above the mini player.
+        composable<ShrinkLibraryRoute> {
+            com.stash.feature.settings.shrink.ShrinkLibraryScreen(onBack = { navController.popBackStack() })
         }
 
         composable<PossibleDuplicatesRoute> {

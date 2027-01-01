@@ -84,6 +84,11 @@ class LosslessUpgraderImpl @Inject constructor(
         when (result) {
             is TrackDownloadResult.Success -> {
                 persistUpgrade(track, result.filePath, oldPath)
+                // Asked for by hand (Now Playing): this song stays full when new downloads are made smaller.
+                if (!sweep) {
+                    runCatching { trackDao.setShrunkTo(track.id, com.stash.core.data.db.entity.TrackEntity.SHRUNK_KEEP_FULL) }
+                        .onFailure { e -> Log.w(TAG, "setShrunkTo failed for ${track.id}", e) }
+                }
                 UpgradeResult.Upgraded
             }
             null -> when {

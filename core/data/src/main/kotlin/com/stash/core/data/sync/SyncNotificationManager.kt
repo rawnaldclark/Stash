@@ -84,6 +84,9 @@ class SyncNotificationManager @Inject constructor(
         const val NOTIFICATION_ID_BOT_MAKING = 9014
         const val NOTIFICATION_ID_BOT_DONE = 9015
 
+        /** Shrink my library at work. */
+        const val NOTIFICATION_ID_SHRINK = 9016
+
         /** Channel ID for a playlist Stash Bot finished while the listener was elsewhere. */
         const val CHANNEL_STASH_BOT = "stash_bot"
 

@@ -28,6 +28,8 @@ import com.stash.core.media.radio.broadcastInfo
 import com.stash.core.media.radio.isBroadcast
 import com.stash.core.media.radio.mediaItem
 import com.stash.core.media.service.StashPlaybackService
+import com.stash.core.media.streaming.localPlaybackUri
+import com.stash.core.media.streaming.usableDownload
 import com.stash.core.media.streaming.ConnectivityMonitor
 import com.stash.core.media.streaming.PlayingAs
 import com.stash.core.media.streaming.StreamSourceRegistry
@@ -1422,7 +1424,9 @@ class PlayerRepositoryImpl @Inject constructor(
         // The queue's copy is as old as the queue: a download that finished since is only
         // in the row. Read it, so the next song plays its new file instead of a stream.
         val row = withContext(Dispatchers.IO) { trackDao.getById(nextId) }
-        val next = if (row != null && row.isDownloaded && !queued.isDownloaded) {
+        // So is a file that was replaced since under another name (made smaller, or its better copy).
+        val moved = row != null && row.isDownloaded && queued.isDownloaded && row.filePath != queued.filePath
+        val next = if (row != null && row.isDownloaded && (!queued.isDownloaded || moved)) {
             queued.copy(
                 isDownloaded = true,
                 filePath = row.filePath,
@@ -5213,6 +5217,39 @@ class PlayerRepositoryImpl @Inject constructor(
     }
 
     /**
+     * A queued song whose file has another name now (Shrink my library made it smaller, or its better copy came): the
+     * queue still holds the old address. Plays the file the library has for it instead, which needs no connection, and says
+     * so with true. False when the library's file is the one that failed, or is gone too.
+     */
+    private suspend fun playFromItsNewFile(
+        controller: MediaController,
+        failedItem: MediaItem,
+        failedIndex: Int,
+        failedId: Long,
+        resume: Boolean,
+    ): Boolean {
+        if (failedId <= 0L) return false
+        val failed = failedItem.localConfiguration?.uri ?: return false
+        val row = trackDao.getById(failedId) ?: return false
+        val path = row.filePath
+        if (!row.isDownloaded || path.isNullOrBlank() || localPlaybackUri(path) == failed) return false
+        val file = withContext(Dispatchers.IO) { row.usableDownload(context) } ?: return false
+        val track = row.toDomain()
+        val active = controller.currentMediaItem ?: return false
+        if (controller.currentMediaItemIndex != failedIndex || active.mediaId != failedItem.mediaId || active.localConfiguration?.uri != failed) return false
+        Log.i(TAG, "id=$failedId has another file than when it was queued; playing that one")
+        replaceMediaItemKeepingShuffle(
+            controller,
+            failedIndex,
+            failedItem.playedFrom(uri = file, requestMetadata = track.toMediaItem().requestMetadata),
+        )
+        currentQueueTracks = currentQueueTracks.map { if (it.id == failedId) track else it }
+        controller.prepare()
+        if (resume) controller.play()
+        return true
+    }
+
+    /**
      * Retry a failed local queue item as a lazy stream. This listener-level
      * fallback covers auto-advance and transport commands issued directly by
      * notification, Bluetooth, or Android Auto controllers, which do not pass
@@ -5233,6 +5270,7 @@ class PlayerRepositoryImpl @Inject constructor(
         // The listener's own file: the song streams from now on.
         val fromOwnFile = failedItem.mediaMetadata.extras?.getString(EXTRA_STREAM_ORIGIN) == OwnFiles.ORIGIN
         if (fromOwnFile) failedItem.localConfiguration?.uri?.let { ownFiles?.markFailed(it.toString()) }
+        if (!fromOwnFile && playFromItsNewFile(controller, failedItem, failedIndex, failedId, resume)) return true
         // Download mode never streams: a broken download is skipped, not swapped for a stream.
         if (!streamAllowed()) return false
         if (!connectivity.isConnected()) return false

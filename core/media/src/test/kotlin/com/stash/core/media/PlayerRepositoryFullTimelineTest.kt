@@ -1261,4 +1261,66 @@ class PlayerRepositoryFullTimelineTest {
             controller.setMediaItems(match<List<MediaItem>> { items -> items.map { it.mediaId } == listOf("1", "2", "1", "3") }, 2, 0L)
         }
     }
+
+    /** A queued download, playing or next, whose row records another file than the queue: it was made smaller since. */
+    private fun movedSong(row: String?): MediaItem {
+        val queued = Track(
+            id = 90L, title = "Shrunk", artist = "Artist", filePath = "/storage/music/shrunk.flac", fileSizeBytes = 30_000_000L,
+            isDownloaded = true, fileFormat = "flac",
+        )
+        val item = MediaItem.Builder().setMediaId("90").setUri("file:///storage/music/shrunk.flac").setMediaMetadata(
+            androidx.media3.common.MediaMetadata.Builder().setTitle("Shrunk").setExtras(
+                android.os.Bundle().apply { putLong(EXTRA_TRACK_ID, 90L) },
+            ).build(),
+        ).build()
+        coEvery { trackDao.getById(90L) } returns queued.copy(filePath = row ?: queued.filePath, fileFormat = "opus", fileSizeBytes = 6_000_000L).toEntity()
+        every { controller.currentMediaItemIndex } returns 1
+        every { controller.nextMediaItemIndex } returns 1
+        every { controller.currentMediaItem } returns item
+        every { controller.mediaItemCount } returns 2
+        every { controller.getMediaItemAt(1) } returns item
+        repo.currentQueueTracks = listOf(Track(id = 89L, title = "Before", artist = "Artist"), queued)
+        return item
+    }
+
+    @Test
+    fun `a queued song whose file has another name now plays from that file, offline too`() = runTest {
+        every { connectivity.isConnected() } returns false
+        val file = java.io.File.createTempFile("shrunk", ".opus").apply { writeBytes(ByteArray(200_000)) }
+        val item = movedSong(file.absolutePath)
+        val replacement = slot<MediaItem>()
+        every { controller.replaceMediaItem(1, capture(replacement)) } returns Unit
+
+        assertThat(repo.recoverLocalFailureAsStream(controller, item, failedIndex = 1)).isTrue()
+
+        assertThat(replacement.captured.localConfiguration?.uri?.path).isEqualTo(android.net.Uri.fromFile(file).path)
+        assertThat(replacement.captured.mediaMetadata.title.toString()).isEqualTo("Shrunk")
+        assertThat(repo.currentQueueTracks[1].filePath).isEqualTo(file.absolutePath)
+        verify { controller.prepare() }
+        verify { controller.play() }
+        file.delete()
+    }
+
+    @Test
+    fun `a file that is simply broken is not played again and again from the same place`() = runTest {
+        every { connectivity.isConnected() } returns false
+        val item = movedSong(row = null)
+
+        assertThat(repo.recoverLocalFailureAsStream(controller, item, failedIndex = 1)).isFalse()
+        verify(exactly = 0) { controller.replaceMediaItem(any(), any()) }
+    }
+
+    @Test
+    fun `the next song is queued from its new file before it is reached`() = runTest {
+        repo.filePathExistsOnDisk = { it == "/storage/music/shrunk.opus" }
+        movedSong("/storage/music/shrunk.opus")
+        every { controller.currentMediaItemIndex } returns 0
+        val replacement = slot<MediaItem>()
+        every { controller.replaceMediaItem(1, capture(replacement)) } returns Unit
+
+        repo.prefetchNextTrack()
+
+        assertThat(replacement.captured.localConfiguration?.uri?.path).isEqualTo("/storage/music/shrunk.opus")
+        coVerify(exactly = 0) { streamResolver.resolve(any(), any(), any(), any()) }
+    }
 }

@@ -11,6 +11,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.stash.data.download.files.LibraryRewriteGate
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.mapper.toDomain
 import com.stash.core.data.prefs.CatalogueTagsPreference
@@ -62,6 +63,7 @@ class TagLookupPassWorker @AssistedInject constructor(
     private val preference: CatalogueTagsPreference,
     private val downloadSlots: DownloadSlots,
     private val guard: TagPassGuard,
+    private val gate: LibraryRewriteGate,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -71,6 +73,8 @@ class TagLookupPassWorker @AssistedInject constructor(
             // Switched off: nothing is sent, and the debt waits for the switch to come back on.
             if (!preference.current()) return Result.success()
             if (!downloadsIdle()) return Result.retry()
+            // A pass that moves or shrinks the files has the library: both writing one file would lose one's work.
+            if (gate.heldBy != null) return Result.retry()
             val id = resolve(entry) ?: continue
             when (settle(id)) {
                 Settled.DONE -> Unit

@@ -186,6 +186,22 @@ class TrackFinalizerTest {
         coEvery { audioExtractor.extract(any()) } returns null
     }
 
+    @Test fun `a saved song is offered to be made smaller by its real extension, and trouble there loses no song`() = runTest {
+        committing()
+        coEvery { albumArtCache.resolveArt(any()) } returns null
+        coEvery { metadataEmbedder.embedMetadataReporting(any(), any(), any(), any()) } answers {
+            com.stash.data.download.files.EmbedReport(firstArg(), false)
+        }
+        val offered = mutableListOf<String>()
+        val smaller = io.mockk.mockk<com.stash.data.download.shrink.ShrinkNewSongs> {
+            coEvery { onSaved(any()) } answers { offered += firstArg<String>(); error("WorkManager is not there") }
+        }
+        val subject = TrackFinalizer(metadataEmbedder, fileOrganizer, audioExtractor, albumArtCache, shrinkNew = smaller)
+        val saved = subject.finalizeFile(File.createTempFile("src", ".opus"), stubTrack(), AudioFormat(codec = "flac", bitrateKbps = 0)) as TrackFinalizer.FinalizeResult.Success
+        assertEquals("/library/Drake/x.opus", saved.committed.filePath)
+        assertEquals(listOf("opus"), offered)
+    }
+
     @Test fun `the embedded cover is kept and handed back, with the tag pass marked done`() = runTest {
         val (subject, recorder) = keepingCovers()
         val art = File.createTempFile("art", ".jpg")

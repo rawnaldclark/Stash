@@ -130,7 +130,7 @@ import kotlinx.serialization.json.Json
         com.stash.core.data.db.entity.SpotifyAccountEntity::class,
         com.stash.core.data.db.entity.ArtistFamilyEntity::class,
     ],
-    version = 84,
+    version = 85,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -2098,6 +2098,15 @@ abstract class StashDatabase : RoomDatabase() {
             }
         }
 
+        /** v84 -> v85, Shrink my library: `tracks.shrunk_to`, nullable. Nothing has been shrunk yet, so every row keeps NULL. */
+        val MIGRATION_84_85 = object : Migration(84, 85) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!db.hasColumn("tracks", "shrunk_to")) {
+                    db.execSQL("ALTER TABLE `tracks` ADD COLUMN `shrunk_to` TEXT")
+                }
+            }
+        }
+
         /** v83 -> v84: `lyrics.credit_provider`, nullable; added only when missing. */
         val MIGRATION_83_84 = object : Migration(83, 84) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -2314,6 +2323,7 @@ abstract class StashDatabase : RoomDatabase() {
                 MIGRATION_81_82,
                 MIGRATION_82_83,
                 MIGRATION_83_84,
+                MIGRATION_84_85,
             )
         }
     }

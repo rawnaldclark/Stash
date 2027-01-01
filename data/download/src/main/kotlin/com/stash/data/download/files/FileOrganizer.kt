@@ -638,6 +638,8 @@ class FileOrganizer @Inject constructor(
         // Names a SAF document written to replace one: `<name>.stash-part.<ext>`.
         // The real extension stays last, so providers keep the name as given.
         private const val STAGING_INFIX = ".stash-part"
+        // Android's own storage as documents (the phone's, an SD card's, a USB stick's): a document's id is its path.
+        private const val LOCAL_STORAGE_PROVIDER = "com.android.externalstorage.documents"
     }
 
     /**
@@ -727,6 +729,89 @@ class FileOrganizer @Inject constructor(
             tempFile.delete()
             CommittedTrack(safUriString, size)
         }
+    }
+
+    /**
+     * Puts [tempFile] where the song's file at [oldPath] is: same folder, same name, [format]'s extension. Unlike
+     * [commitDownload] it doesn't ask where a download would go today, so a library filed another way, or in a folder
+     * Stash has since left, keeps its files where they are, and a lyrics file beside the song stays beside it.
+     *
+     * With the same extension the old file is replaced once the new one is whole beside it. With another, the new file
+     * is written next to the old one, which stays: the caller deletes it once the row records the new one. A name that
+     * is taken, or that a track records, is never written over ([newFileSuffixes]).
+     *
+     * A document whose folder can't be told from its address (a provider other than Android's own storage) goes where a
+     * download would, as an upgrade's does; [artist], [album], [title] and [trackId] are for that.
+     */
+    suspend fun putInPlaceOf(
+        tempFile: File,
+        oldPath: String,
+        format: String,
+        artist: String,
+        album: String?,
+        title: String,
+        trackId: Long,
+    ): CommittedTrack {
+        requireSafeFormat(format)
+        val size = tempFile.length()
+        val path = if (oldPath.startsWith("content://")) {
+            val old = Uri.parse(oldPath)
+            val folder = folderOf(old) ?: return commitDownload(tempFile, artist, album, title, format, trackId)
+            putInFolder(tempFile, old, folder, format)
+        } else {
+            val old = File(oldPath.removePrefix("file://"))
+            if (old.extension.equals(format, ignoreCase = true)) {
+                writeInternalFile(tempFile, old, replace = true)
+                oldPath
+            } else {
+                val file = claimInternalFile(trackId) { claimed ->
+                    newFileSuffixes(null)
+                        .map { File(old.parentFile, listOfNotNull(old.nameWithoutExtension, it).joinToString("-") + ".$format") }
+                        .first { !claimed(it) && !it.exists() && trackDao.idsWithFilePath(it.absolutePath).isEmpty() }
+                }
+                var written = false
+                try {
+                    writeInternalFile(tempFile, file, replace = false)
+                    written = true
+                } finally {
+                    releaseInternalFile(file, written)
+                }
+                file.absolutePath
+            }
+        }
+        tempFile.delete()
+        return CommittedTrack(path, size)
+    }
+
+    /** The folder [document] is in, where its address says so: Android's own storage, whose ids are paths. */
+    private fun folderOf(document: Uri): DocumentFile? = runCatching {
+        if (document.authority != LOCAL_STORAGE_PROVIDER) return null
+        val id = android.provider.DocumentsContract.getDocumentId(document)
+        val parent = if ('/' in id) id.substringBeforeLast('/') else id.substringBefore(':') + ":"
+        DocumentFile.fromTreeUri(context, android.provider.DocumentsContract.buildDocumentUriUsingTree(document, parent))
+            ?.takeIf { it.isDirectory }
+    }.getOrNull()
+
+    private suspend fun putInFolder(tempFile: File, old: Uri, folder: DocumentFile, format: String): String {
+        val name = android.provider.DocumentsContract.getDocumentId(old).substringAfterLast('/').substringAfterLast(':')
+        if (name.substringAfterLast('.', "").equals(format, ignoreCase = true)) {
+            val existing = DocumentFile.fromSingleUri(context, old) ?: error("Not a document: $old")
+            return replaceSafDocument(tempFile, folder, existing, name, format)
+        }
+        val taken = folder.listFiles().mapNotNullTo(HashSet()) { it.name }
+        for (suffix in newFileSuffixes(null)) {
+            val filename = listOfNotNull(name.substringBeforeLast('.'), suffix).joinToString("-") + ".$format"
+            if (filename in taken) continue
+            val target = folder.createFile(mimeTypeFor(format), filename)
+                ?: error("Could not create SAF file '$filename' under ${folder.uri}")
+            if (trackDao.idsWithFilePath(target.uri.toString()).isNotEmpty()) {
+                target.delete()
+                continue
+            }
+            copyIntoNewDocument(tempFile, target, filename)
+            return target.uri.toString()
+        }
+        error("No free file name for '$name' under ${folder.uri}")
     }
 
     /**

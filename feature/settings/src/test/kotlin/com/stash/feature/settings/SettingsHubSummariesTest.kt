@@ -8,6 +8,7 @@ import com.stash.core.auth.model.UserInfo
 import com.stash.core.model.QualityTier
 import com.stash.core.model.ThemeMode
 import com.stash.data.download.lossless.LosslessQualityTier
+import com.stash.data.download.shrink.ShrinkLevel
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,7 +35,16 @@ class SettingsHubSummariesTest {
         streamingEnabled: Boolean = true,
         streamOnCellular: Boolean = false,
         otherAccounts: List<String> = emptyList(),
-    ) = settingsHubSummaries(state, versionName, streamingEnabled, streamOnCellular, otherAccounts, res)
+        smallerDownloads: ShrinkLevel? = null,
+    ) = settingsHubSummaries(state, versionName, streamingEnabled, streamOnCellular, otherAccounts, res, smallerDownloads)
+
+    @Test fun `audio quality names what new songs are turned into, not the FLAC quality they aren't saved in`() {
+        val lossless = SettingsUiState(downloadMode = com.stash.core.model.DownloadMode.LOSSLESS)
+        fun line(smaller: ShrinkLevel?, state: SettingsUiState = lossless) = summaries(state, "1", smallerDownloads = smaller).audioQuality
+        assertEquals("Opus 192", line(ShrinkLevel.OPUS))
+        assertEquals("Light FLAC", line(ShrinkLevel.LIGHT))
+        assertEquals("AAC 320", line(ShrinkLevel.OPUS, lossless.copy(downloadMode = com.stash.core.model.DownloadMode.AAC)))
+    }
 
     // --- playback ---------------------------------------------------------
 
