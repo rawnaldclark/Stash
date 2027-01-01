@@ -660,13 +660,7 @@ class StashPlaybackService : MediaLibraryService() {
      */
     private val resumePlayGate = ResumePlayGate()
 
-    /**
-     * The per-track / transport listener. Extracted to a field (not inline) so
-     * it can be moved from the old master to the new one when the crossfade
-     * engine swaps players. Always references the CURRENT master via
-     * [crossfadeEngine].masterPlayer rather than a captured instance.
-     */
-    @OptIn(UnstableApi::class)
+    /** The sung line on a car's player, while a car is connected. */
     private val carLyrics by lazy {
         CarLyrics(
             context = this,
@@ -678,6 +672,13 @@ class StashPlaybackService : MediaLibraryService() {
         )
     }
 
+    /**
+     * The per-track / transport listener. Extracted to a field (not inline) so
+     * it can be moved from the old master to the new one when the crossfade
+     * engine swaps players. Always references the CURRENT master via
+     * [crossfadeEngine].masterPlayer rather than a captured instance.
+     */
+    @OptIn(UnstableApi::class)
     private val playerListener = object : Player.Listener {
         // After every batch of events (a transition, a seek, play/pause, a speed or length change):
         // where the song is, for the next song's look-ahead.
@@ -687,9 +688,11 @@ class StashPlaybackService : MediaLibraryService() {
             // against what its audio is. A comparison, so its own write ends here.
             playingAsKeeper.onEvents(player, events)
             // The same song now shown with other words (the keeper's write, or tags read from the file):
-            // Discord is otherwise told only at a transition, a pause or a seek.
+            // Discord is otherwise told only at a transition, a pause or a seek. A new lyric line on a
+            // car's player ([carLyrics]) is such an event too, but Discord already has that song.
             if (events.contains(Player.EVENT_MEDIA_METADATA_CHANGED) &&
-                !events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) && !isCasting && !carLyrics.writing
+                !events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) && !isCasting &&
+                discordWords(player.currentMediaItem) != discordTold
             ) {
                 updateDiscordPresence(player.currentMediaItem, player.isPlaying)
             }
@@ -2432,6 +2435,9 @@ class StashPlaybackService : MediaLibraryService() {
         }
     }
 
+    /** The song as Discord was last told it ([discordWords]). */
+    private var discordTold: List<String?>? = null
+
     /**
      * Pushes now-playing state to Discord (no-op if not connected). Only
      * uses artwork already served over http(s) — Stash has no local-art
@@ -2441,6 +2447,7 @@ class StashPlaybackService : MediaLibraryService() {
      * falls back to the app icon.
      */
     private fun updateDiscordPresence(mediaItem: MediaItem?, isPlaying: Boolean) {
+        discordTold = discordWords(mediaItem)
         val metadata = mediaItem?.mediaMetadata
         val title = metadata?.title?.toString().orEmpty()
         if (title.isBlank()) {
