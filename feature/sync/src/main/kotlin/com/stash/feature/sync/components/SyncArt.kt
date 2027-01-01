@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -43,6 +45,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +55,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 
 /**
@@ -140,7 +145,7 @@ internal fun CoverFan(
                     .shadow(20.dp, RoundedCornerShape(10.dp))
                     .then(
                         if (onTap != null) {
-                            Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { onTap(i) }
+                            Modifier.clip(RoundedCornerShape(10.dp)).tvFocusRing(RoundedCornerShape(10.dp)).clickable(role = Role.Button) { onTap(i) }
                         } else {
                             Modifier
                         },
@@ -179,20 +184,27 @@ internal fun AccountCard(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
             .background(StashTheme.extendedColors.glassBackground)
+            .tvFocusRing(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick, role = Role.Button)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         CoverMosaic(arts = arts, size = 72.dp)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(brandColor))
+            // Half a phone's width is too little for "YouTube Music" and its counts on one line with large text: they go on
+            // to the next line, and the dot stays at the name's first.
+            val nameStyle = MaterialTheme.typography.titleSmall
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.height(with(LocalDensity.current) { nameStyle.lineHeight.toDp() }), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(brandColor))
+                }
                 Text(
                     text = name,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = nameStyle,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    // An other account's name is its owner's to choose, as long as they like.
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -200,8 +212,6 @@ internal fun AccountCard(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -219,6 +229,7 @@ internal fun AttentionRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .tvFocusRingAround(corner = 14.dp, above = 0.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick, role = Role.Button)
             .padding(horizontal = 4.dp, vertical = 10.dp),
@@ -256,29 +267,52 @@ internal fun SyncLinkRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
+                .tvFocusRingAround(above = 0.dp)
                 .clickable(onClick = onClick, role = Role.Button)
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            if (trailing != null) {
-                Text(
-                    text = trailing,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
+            TitleAndTrailing(title = title, trailing = trailing, modifier = Modifier.weight(1f))
+            if (trailing == null) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+/**
+ * A row's [title] and, at its right, what it says ([trailing]). Where the two don't fit on one line, with large text or a
+ * long sentence, [trailing] goes under the title. Side by side the title got what was left, and "Downloads" broke in two.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TitleAndTrailing(
+    title: String,
+    trailing: String?,
+    modifier: Modifier = Modifier,
+    trailingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    FlowRow(
+        modifier = modifier.padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.align(Alignment.CenterVertically).padding(end = 12.dp),
+        )
+        if (trailing != null) {
+            Text(
+                text = trailing,
+                style = MaterialTheme.typography.bodySmall,
+                color = trailingColor,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            )
         }
     }
 }
@@ -334,6 +368,7 @@ internal fun ConnectButton(
         modifier = modifier
             .fillMaxWidth()
             .height(64.dp)
+            .tvFocusRing(RoundedCornerShape(32.dp))
             .clip(RoundedCornerShape(32.dp))
             .background(StashTheme.extendedColors.glassBackground)
             .border(1.dp, StashTheme.extendedColors.glassBorder, RoundedCornerShape(32.dp))
@@ -484,7 +519,7 @@ internal fun LandedCoverTile(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.clickable(onClick = onClick, role = Role.Button),
+        modifier = modifier.tvFocusRingAround().clickable(onClick = onClick, role = Role.Button),
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         CoverTile(

@@ -57,6 +57,8 @@ enum class InnerTubeVariant(
     val sendsApiKey: Boolean = false,
     /** Web-family clients take a per-video PO token in `serviceIntegrityDimensions`. */
     val acceptsPoToken: Boolean = false,
+    /** Whether its audio includes Opus, YouTube's best free one. A client without it serves the one song and isn't remembered. */
+    val servesOpus: Boolean = true,
 ) {
     /**
      * Oculus Quest 3 VR browser. Returns direct, unciphered audio URLs with no PO
@@ -69,6 +71,8 @@ enum class InnerTubeVariant(
      * as "no longer unciphered" while still pointing at the YT-Music host with a
      * blank client-name id — the identical misconfiguration that made IOS look
      * broken until it was moved to www/keyless/numeric.
+     *
+     * 2026-12-22: it answers most label music with "Sign in to confirm you're not a bot".
      */
     ANDROID_VR(
         clientName = "ANDROID_VR",
@@ -91,8 +95,10 @@ enum class InnerTubeVariant(
     /**
      * iOS YouTube app. Returns direct, unciphered audio URLs in <1 s when hit
      * on the `www.youtube.com` host, keyless, with the numeric client-name
-     * header (`5`) and a current app version. This is the fast lane; the
+     * header (`5`) and a current app version. This was the fast lane; the
      * config below was proven on-device against a no-rebuild spike.
+     *
+     * 2026-12-22: without a PO token of its own, its URLs stop after about a megabyte.
      */
     IOS(
         clientName = "IOS",
@@ -110,38 +116,49 @@ enum class InnerTubeVariant(
         sendsApiKey = false,
     ),
     /**
-     * Apple Vision Pro client. Anonymous, no PO token, direct URLs: the one
+     * Apple Vision Pro client. Anonymous, no PO token, direct URLs, Opus: the one
      * client that served on 2026-09-06 while every ANDROID_VR build and the
-     * Music clients were blocked. Pinned from YumaPlayer's client table.
+     * Music clients were blocked. As yt-dlp asks (its default without a JavaScript
+     * runtime). "Made for kids" videos it doesn't have.
+     *
+     * The older version, 0.1, is refused with HTTP 400 for about one visitor id in
+     * ten: every video, for as long as that id is kept (measured 2026-12-22). This
+     * one served those too.
      */
     VISIONOS(
         clientName = "VISIONOS",
-        clientVersion = "0.1",
-        userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        clientVersion = "1.02",
+        userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
         extraClientFields = mapOf(
             "deviceMake" to "Apple",
-            "deviceModel" to "RealityDevice14,1",
+            "deviceModel" to "RealityDevice17,1",
             "osName" to "visionOS",
-            "osVersion" to "1.3.21O771",
+            "osVersion" to "26.5.23O471",
         ),
         apiBase = "https://www.youtube.com/youtubei/v1",
         clientNameId = "101",
         sendsApiKey = false,
     ),
-    /** The iPad build of the iOS client: a second identity when [IOS] is blocked. */
-    IPADOS(
-        clientName = "IOS",
-        clientVersion = "19.22.3",
-        userAgent = "com.google.ios.youtube/19.22.3 (iPad7,6; U; CPU iPadOS 17_7_10 like Mac OS X; en-US)",
+    /**
+     * `com.google.ios.youtubeproducer`, as yt-dlp asks. Direct URLs of whole files
+     * for every visitor id and video tried on 2026-12-22, "made for kids" ones too,
+     * but AAC only. It took the place of an old iPad build of [IOS], which YouTube
+     * refuses by now (HTTP 400, "Precondition check failed").
+     */
+    IOS_PRODUCER(
+        clientName = "IOS_PRODUCER",
+        clientVersion = "0.147.945",
+        userAgent = "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
         extraClientFields = mapOf(
             "deviceMake" to "Apple",
-            "deviceModel" to "iPad7,6",
-            "osName" to "iPadOS",
-            "osVersion" to "17.7.10.21H450",
+            "deviceModel" to "iPhone16,2",
+            "osName" to "iPhone",
+            "osVersion" to "18.3.2.22D82",
         ),
         apiBase = "https://www.youtube.com/youtubei/v1",
-        clientNameId = "5",
+        clientNameId = "92",
         sendsApiKey = false,
+        servesOpus = false,
     ),
 
     /** Standard web YouTube Music client. URLs are typically ciphered. */
@@ -191,9 +208,17 @@ enum class InnerTubeVariant(
  */
 /**
  * A canonical song match: the resolved [videoId] plus, when present, the
- * song's square YT Music album-art thumbnail (high-res lh3).
+ * song's square YT Music album-art thumbnail (high-res lh3). [title], [artist]
+ * and [durationSeconds] are the search row's own (blank and 0 when it wasn't
+ * found by a search), for a caller that checks it is the song it asked for.
  */
-data class CanonicalMatch(val videoId: String, val thumbnailUrl: String?)
+data class CanonicalMatch(
+    val videoId: String,
+    val thumbnailUrl: String?,
+    val title: String = "",
+    val artist: String = "",
+    val durationSeconds: Double = 0.0,
+)
 
 /** What [InnerTubeClient.searchCanonicalLookup] learned. */
 sealed interface CanonicalLookup {
@@ -218,6 +243,8 @@ class InnerTubeClient @Inject constructor(
     private val tokenManager: TokenManager,
     private val cookieHelper: YouTubeCookieHelper,
     private val poTokenMinter: PoTokenMinter = PoTokenMinter.None,
+    /** Told how each search went; read by whoever shouldn't ask while YouTube refuses them. */
+    val searchGate: YouTubeSearchGate = YouTubeSearchGate(),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val jsonMediaType = "application/json".toMediaType()
@@ -263,16 +290,16 @@ class InnerTubeClient @Inject constructor(
         private const val API_KEY = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30"
 
         /**
-         * Ordered attempt list for audio URL extraction.
+         * Ordered attempt list for audio URL extraction, by what each served on
+         * 2026-12-22 (signed out, no PO token, nine kinds of videos, ten visitor ids).
          *
-         * ANDROID_VR first: it is the client yt-dlp pins to get a direct itag-251
-         * URL with no PO token, no m3u8 manifest and no QuickJS signature solve.
-         * It was removed from this list once as "no longer unciphered", but it had
-         * never been given the www-host / numeric-client-id / keyless transport
-         * that the same change applied to IOS — so it was judged on a
-         * misconfiguration rather than on merit.
+         * VISIONOS first: whole files, Opus included, for most visitor ids.
          *
-         * IOS second: the proven fast lane, kept as the backstop.
+         * IOS_PRODUCER second: whole files for all of them, AAC only.
+         *
+         * ANDROID_VR and IOS last: the first asks most label music's listeners whether
+         * they are a bot, the second's URLs stop after a megabyte. Each was the one that
+         * served once, and YouTube changes this one client at a time.
          *
          * WEB_REMIX is deliberately absent: it wraps URLs in `signatureCipher`,
          * which forces the yt-dlp path anyway, so trying it only adds latency.
@@ -281,10 +308,10 @@ class InnerTubeClient @Inject constructor(
          * the public API.
          */
         internal val AUDIO_VARIANT_ORDER = listOf(
+            InnerTubeVariant.VISIONOS,
+            InnerTubeVariant.IOS_PRODUCER,
             InnerTubeVariant.ANDROID_VR,
             InnerTubeVariant.IOS,
-            InnerTubeVariant.VISIONOS,
-            InnerTubeVariant.IPADOS,
         )
     }
 
@@ -355,7 +382,13 @@ class InnerTubeClient @Inject constructor(
      * @param browseId The InnerTube browse ID.
      * @return The parsed JSON response, or null on failure.
      */
-    suspend fun browse(browseId: String, params: String? = null): JsonObject? = withContext(Dispatchers.IO) {
+    suspend fun browse(browseId: String, params: String? = null): JsonObject? = browseOutcome(browseId, params).body
+
+    /**
+     * [browse] with the HTTP status kept, for [YTMusicApiClient.isSignInExpired]: a refused sign-in
+     * (401) is not the same as no answer.
+     */
+    internal suspend fun browseOutcome(browseId: String, params: String? = null): RequestOutcome = withContext(Dispatchers.IO) {
         val variant = InnerTubeVariant.WEB_REMIX
         val body = buildJsonObject {
             put("context", buildContext(variant))
@@ -364,7 +397,7 @@ class InnerTubeClient @Inject constructor(
             // to albums-only vs singles-only). Omitted → unfiltered/default view.
             if (!params.isNullOrBlank()) put("params", params)
         }
-        executeRequest(musicApi("browse"), body, null, variant)
+        executeRequestWithStatus(musicApi("browse"), body, null, variant)
     }
 
     /**
@@ -502,7 +535,9 @@ class InnerTubeClient @Inject constructor(
                 put("query", query)
                 if (params != null) put("params", params)
             }
-            executeRequestWithStatus(musicApi("search"), body, cookie = null, variant = variant, sendLogin = false)
+            executeRequestWithStatus(
+                musicApi("search"), body, cookie = null, variant = variant, sendLogin = false, onAnswer = searchGate::note,
+            )
         }
 
     /**
@@ -601,6 +636,85 @@ class InnerTubeClient @Inject constructor(
         RequestOutcome(body = null, statusCode = RequestOutcome.STATUS_NETWORK_ERROR)
     }
 
+    /** Whether a YouTube sign-in is stored: the cookie and its SAPISID, which every write to the account needs. */
+    suspend fun isSignedIn(): Boolean {
+        val (cookie, sapiSid, authHeader) = resolveAuth(null, InnerTubeVariant.WEB_REMIX)
+        return cookie != null && sapiSid != null && authHeader != null
+    }
+
+    /**
+     * Makes a playlist in the signed-in profile's library (issue #1111), as YouTube Music's own "New playlist" does
+     * (`playlist/create`, the call ytmusicapi's create_playlist makes), holding [videoIds] in order. Its [privacyStatus] is
+     * PRIVATE, UNLISTED or PUBLIC. Never sent signed out, where it could only fail.
+     */
+    suspend fun createPlaylist(
+        title: String,
+        description: String,
+        videoIds: List<String>,
+        privacyStatus: String = "PRIVATE",
+    ): PlaylistEdit = runCatching {
+        if (!isSignedIn()) return@runCatching PlaylistEdit.Failed
+        val variant = InnerTubeVariant.WEB_REMIX
+        val body = buildJsonObject {
+            put("context", buildContext(variant))
+            put("title", title)
+            put("description", description)
+            put("privacyStatus", privacyStatus)
+            // An empty playlist is asked for without the list, as ytmusicapi does.
+            if (videoIds.isNotEmpty()) put("videoIds", JsonArray(videoIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        }
+        val outcome = executeRequestWithStatus(musicApi("playlist/create"), body, null, variant)
+        val id = outcome.body?.get("playlistId")?.jsonPrimitive?.contentOrNullSafe()?.takeIf { it.isNotBlank() }
+        editOf(id, outcome.statusCode)
+    }.getOrElse { e ->
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        Log.w(TAG, "playlist/create failed: ${e.javaClass.simpleName}")
+        PlaylistEdit.Failed
+    }
+
+    /**
+     * Adds [videoIds] to the end of playlist [playlistId] (`browse/edit_playlist`, ACTION_ADD_VIDEO), a song already in it
+     * skipped. Done when YouTube answers STATUS_SUCCEEDED.
+     */
+    suspend fun addToPlaylist(playlistId: String, videoIds: List<String>): PlaylistEdit = runCatching {
+        if (videoIds.isEmpty()) return@runCatching PlaylistEdit.Done(playlistId)
+        if (!isSignedIn()) return@runCatching PlaylistEdit.Failed
+        val variant = InnerTubeVariant.WEB_REMIX
+        val body = buildJsonObject {
+            put("context", buildContext(variant))
+            put("playlistId", playlistId.removePrefix("VL"))
+            put(
+                "actions",
+                JsonArray(
+                    videoIds.map { id ->
+                        buildJsonObject {
+                            put("action", "ACTION_ADD_VIDEO")
+                            put("addedVideoId", id)
+                            put("dedupeOption", "DEDUPE_OPTION_SKIP")
+                        }
+                    },
+                ),
+            )
+        }
+        val outcome = executeRequestWithStatus(musicApi("browse/edit_playlist"), body, null, variant)
+        val added = outcome.body?.get("status")?.jsonPrimitive?.contentOrNullSafe() == "STATUS_SUCCEEDED"
+        editOf(playlistId.takeIf { added }, outcome.statusCode)
+    }.getOrElse { e ->
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        Log.w(TAG, "browse/edit_playlist failed: ${e.javaClass.simpleName}")
+        PlaylistEdit.Failed
+    }
+
+    /** What came of a change to a playlist: done on [playlistId], or null and the HTTP status it failed with. */
+    private fun editOf(playlistId: String?, statusCode: Int): PlaylistEdit = when {
+        playlistId != null -> PlaylistEdit.Done(playlistId)
+        statusCode == 400 -> PlaylistEdit.Refused
+        else -> PlaylistEdit.Failed
+    }
+
+    /** A JSON string's text; null for a JSON null or a non-string. */
+    private fun kotlinx.serialization.json.JsonPrimitive.contentOrNullSafe(): String? = if (isString) content else null
+
     /** Test-only seam mirroring [executeRequestWithStatusForTest] — lets a test
      * point the like action at a MockWebServer URL. */
     internal suspend fun sendLikeActionForTest(url: String, videoId: String): Boolean =
@@ -652,7 +766,8 @@ class InnerTubeClient @Inject constructor(
                 continue
             }
             Log.d(TAG, "playerForAudio videoId=$videoId won with variant=$variant pot=${poTokens != null}")
-            lastAudioWinner = variant
+            // One song only an AAC client has must not turn the next ones into AAC.
+            if (variant.servesOpus) lastAudioWinner = variant
             return AudioStream(url, response, variant)
         }
         return null
@@ -933,8 +1048,10 @@ class InnerTubeClient @Inject constructor(
             Log.d(TAG, "searchCanonical('$query'): resolved → ${best.videoId} (${best.type}, " +
                 "badged=${best.twinKey.explicitBadge}, wanted explicit=$explicit)")
         }
-        return best?.let { CanonicalLookup.Found(CanonicalMatch(it.videoId, it.thumbnailUrl)) }
-            ?: CanonicalLookup.NoMatch
+        return best?.let {
+            val song = it.twinKey
+            CanonicalLookup.Found(CanonicalMatch(it.videoId, it.thumbnailUrl, song.title, song.artist, song.durationSeconds))
+        } ?: CanonicalLookup.NoMatch
     }
 
     /**
@@ -996,6 +1113,11 @@ class InnerTubeClient @Inject constructor(
         asProfile: Boolean = true,
         /** False sends no login at all (see the function doc). */
         sendLogin: Boolean = true,
+        /**
+         * Told the HTTP status as it comes, before anything is returned: a caller that stopped waiting (the player gives a
+         * search 3 seconds, a refusal takes longer) gets no result, but what YouTube said still counts.
+         */
+        onAnswer: (statusCode: Int) -> Unit = {},
     ): RequestOutcome = withContext(Dispatchers.IO) {
         val (effectiveCookie, sapiSid, authHeader) =
             if (sendLogin) resolveAuth(cookie, variant) else Triple(null, null, null)
@@ -1042,6 +1164,7 @@ class InnerTubeClient @Inject constructor(
 
         try {
             okHttpClient.newCall(requestBuilder.build()).execute().use { resp ->
+                onAnswer(resp.code)
                 // A 401 to a signed-out request says nothing about the stored login.
                 if (resp.code == 401 && sendLogin) invalidateAuthCache()
                 if (!resp.isSuccessful) {
@@ -1160,11 +1283,46 @@ class InnerTubeClient @Inject constructor(
         }
 }
 
+/** What came of making or changing a playlist ([InnerTubeClient.createPlaylist], [InnerTubeClient.addToPlaylist]). */
+sealed interface PlaylistEdit {
+    data class Done(val playlistId: String) : PlaylistEdit
+
+    /**
+     * HTTP 400: YouTube won't take what was sent, and sending the same again won't help. One deleted or private video among
+     * many is enough ("Precondition check failed").
+     */
+    data object Refused : PlaylistEdit
+
+    /** Anything else (offline, signed out, too many requests, trouble at YouTube): it says nothing about what was sent. */
+    data object Failed : PlaylistEdit
+}
+
 /** [body] with `context.user.onBehalfOfUser` = [pageId]: the request acts as that Brand Account profile. */
 internal fun withOnBehalfOf(body: JsonObject, pageId: String): JsonObject {
     val context = body["context"] as? JsonObject ?: return body
     val user = (context["user"] as? JsonObject).orEmpty() + ("onBehalfOfUser" to kotlinx.serialization.json.JsonPrimitive(pageId))
     return JsonObject(body + ("context" to JsonObject(context + ("user" to JsonObject(user)))))
+}
+
+/**
+ * Whether YouTube took the request behind [response] as signed in: the `logged_in` mark it puts in its answers
+ * (`responseContext.serviceTrackingParams[].params[]`, "1" or "0"). Null when the answer carries no mark.
+ *
+ * A sign-in that no longer works isn't refused. It gets an ordinary 200 with what a visitor would see, and this
+ * mark is what tells (checked live 2026-12-25).
+ */
+internal fun signedInMark(response: JsonObject): Boolean? {
+    val services = (response["responseContext"] as? JsonObject)?.get("serviceTrackingParams") as? JsonArray ?: return null
+    val mark = services.firstNotNullOfOrNull { service ->
+        ((service as? JsonObject)?.get("params") as? JsonArray)?.firstNotNullOfOrNull { param ->
+            (param as? JsonObject)?.takeIf { it["key"]?.asString() == "logged_in" }?.get("value")?.asString()
+        }
+    }
+    return when (mark) {
+        "1" -> true
+        "0" -> false
+        else -> null
+    }
 }
 
 /**

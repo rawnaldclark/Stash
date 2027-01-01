@@ -1,5 +1,6 @@
 package com.stash.feature.nowplaying.listen
 
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -32,12 +33,10 @@ import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,17 +46,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.media.listen.ListenTogetherState
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.OutlinedButton
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.ui.components.personColor
+import com.stash.feature.nowplaying.R
 
 /** Where an invite link lands: who's hosting, what's playing, your name, and one big Join (spec §5–§6). */
 @Composable
@@ -74,7 +77,7 @@ fun JoinSessionScreen(onBack: () -> Unit, onJoined: () -> Unit, viewModel: JoinS
             .padding(horizontal = 24.dp),
     ) {
         IconButton(onClick = onBack, modifier = Modifier.padding(top = 4.dp)) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.listen_back))
         }
         AnimatedContent(targetState = state, transitionSpec = { fadeIn(androidx.compose.animation.core.tween(com.stash.core.ui.theme.StashMotion.SCREEN_SWAP_MS)) togetherWith fadeOut(androidx.compose.animation.core.tween(com.stash.core.ui.theme.StashMotion.SCREEN_SWAP_MS)) }, label = "join") { s ->
             when (s) {
@@ -83,20 +86,36 @@ fun JoinSessionScreen(onBack: () -> Unit, onJoined: () -> Unit, viewModel: JoinS
                 }
                 is JoinSessionViewModel.UiState.Ready -> Ready(s, viewModel, current, onJoined)
                 JoinSessionViewModel.UiState.Full -> Problem(
-                    Icons.Default.Groups, "This session is full", "Up to 10 people can listen together. Try again when someone leaves.",
-                    action = "Close", onAction = onBack,
+                    Icons.Default.Groups,
+                    stringResource(R.string.listen_session_full_title),
+                    stringResource(R.string.listen_session_full_body),
+                    action = stringResource(R.string.room_close),
+                    onAction = onBack,
                 )
                 JoinSessionViewModel.UiState.Ended -> Problem(
-                    Icons.Default.EventBusy, "This session has ended", "Ask your friend for a new invite.",
-                    action = "Close", onAction = onBack,
+                    Icons.Default.EventBusy,
+                    stringResource(R.string.listen_session_ended_title),
+                    stringResource(R.string.listen_session_ended_body),
+                    action = stringResource(R.string.room_close),
+                    onAction = onBack,
+                )
+                JoinSessionViewModel.UiState.NoSuchCode -> Problem(
+                    Icons.Default.SearchOff, stringResource(R.string.join_no_such_code), stringResource(R.string.join_no_such_code_body),
+                    action = stringResource(R.string.room_close), onAction = onBack,
                 )
                 JoinSessionViewModel.UiState.RateLimited -> Problem(
-                    Icons.Default.HourglassTop, "Too many tries", "Wait a minute, then try again.",
-                    action = "Try again", onAction = viewModel::retry,
+                    Icons.Default.HourglassTop,
+                    stringResource(R.string.listen_session_rate_limited_title),
+                    stringResource(R.string.listen_session_rate_limited_body),
+                    action = stringResource(R.string.listen_try_again),
+                    onAction = viewModel::retry,
                 )
                 JoinSessionViewModel.UiState.Failed -> Problem(
-                    Icons.Default.CloudOff, "Couldn't reach the session", "Check your connection and try again.",
-                    action = "Try again", onAction = viewModel::retry,
+                    Icons.Default.CloudOff,
+                    stringResource(R.string.listen_session_failed_title),
+                    stringResource(R.string.listen_session_failed_body),
+                    action = stringResource(R.string.listen_try_again),
+                    onAction = viewModel::retry,
                 )
             }
         }
@@ -111,7 +130,7 @@ private fun Ready(
     onJoined: () -> Unit,
 ) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val host = s.hostName ?: "a friend"
+    val host = s.hostName ?: stringResource(R.string.listen_friend)
     // Not while joining: the room lets us in a moment before Now Playing opens, and the form shouldn't jump.
     val here = viewModel.alreadyHere && !viewModel.joining
     Column(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -120,11 +139,18 @@ private fun Ready(
             Modifier.size(84.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).border(3.dp, HOST_RING, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Text(initials(s.hostName), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 32.sp)
+            Text(
+                initials(s.hostName),
+                color = MaterialTheme.colorScheme.onPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 32.dp.asLetters(),
+                lineHeight = 38.dp.asLetters(),
+                maxLines = 1,
+            )
         }
         Spacer(Modifier.height(20.dp))
         Text(
-            if (here) "You're in $host's session" else "Join $host's session",
+            stringResource(if (here) R.string.listen_you_are_in_session else R.string.listen_join_session, host),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
@@ -133,7 +159,7 @@ private fun Ready(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(StashTheme.extendedColors.success, CircleShape))
             Spacer(Modifier.width(6.dp))
-            Text(if (s.memberCount == 1) "1 listening now" else "${s.memberCount} listening now", style = MaterialTheme.typography.bodyMedium, color = muted)
+            Text(pluralStringResource(R.plurals.listen_listening_now, s.memberCount, s.memberCount), style = MaterialTheme.typography.bodyMedium, color = muted)
         }
         s.track?.let { t ->
             Spacer(Modifier.height(24.dp))
@@ -153,7 +179,7 @@ private fun Ready(
                 ) { Icon(Icons.Default.MusicNote, contentDescription = null, tint = Color(0xFF0D0D18).copy(alpha = 0.6f)) }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("NOW PLAYING", style = MaterialTheme.typography.labelSmall, color = muted, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.listen_now_playing_label), style = MaterialTheme.typography.labelSmall, color = muted, fontWeight = FontWeight.Bold)
                     Text(t.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(t.artist, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -164,7 +190,7 @@ private fun Ready(
             OutlinedTextField(
                 value = viewModel.name,
                 onValueChange = viewModel::onNameChange,
-                label = { Text("Show my name as") },
+                label = { Text(stringResource(R.string.listen_show_my_name_as)) },
                 singleLine = true,
                 enabled = !viewModel.joining,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
@@ -186,17 +212,17 @@ private fun Ready(
                     color = androidx.compose.material3.LocalContentColor.current,
                 )
                 Spacer(Modifier.width(10.dp))
-                Text("Joining…")
+                Text(stringResource(R.string.listen_joining))
             } else {
-                Text(if (here) "Open the session" else "Join")
+                Text(stringResource(if (here) R.string.listen_open_session else R.string.listen_join))
             }
         }
         val note = when {
             here -> null
             current is ListenTogetherState.InRoom && (current as ListenTogetherState.InRoom).isHost ->
-                "You're hosting another session. Joining this one hands yours to someone else."
-            current !is ListenTogetherState.Idle -> "You'll leave your current session."
-            else -> "Your own queue is set aside and comes back when you leave."
+                stringResource(R.string.listen_join_note_hosting)
+            current !is ListenTogetherState.Idle -> stringResource(R.string.listen_join_note_in_other)
+            else -> stringResource(R.string.listen_join_note_queue)
         }
         if (note != null) {
             Spacer(Modifier.height(12.dp))

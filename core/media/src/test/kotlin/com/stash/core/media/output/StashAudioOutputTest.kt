@@ -6,13 +6,19 @@ import androidx.media3.exoplayer.audio.AudioOutput
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.media.equalizer.EqState
 import com.stash.core.media.equalizer.LoudnessState
+import com.stash.core.media.equalizer.MeasuredLevel
+import com.stash.core.media.equalizer.SongLevelBook
 import com.stash.core.media.equalizer.plansOf
 import com.stash.core.media.equalizer.dsp.FloatDspChain
+import com.stash.core.media.equalizer.dsp.dspActivation
+import com.stash.core.model.StatedLevel
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -28,13 +34,14 @@ class StashAudioOutputTest {
         val bytes = ByteArrayOutputStream()
         var lastBuffer: ByteBuffer? = null
         var lastVolume = -1f
+        var plays = 0
         override fun write(buffer: ByteBuffer, encodedAccessUnitCount: Int, presentationTimeUs: Long): Boolean {
             lastBuffer = buffer
             val n = minOf(capacity, buffer.remaining())
             repeat(n) { bytes.write(buffer.get().toInt()) }
             return !buffer.hasRemaining()
         }
-        override fun play() = Unit
+        override fun play() { plays++ }
         override fun pause() = Unit
         override fun flush() = Unit
         override fun stop() = Unit
@@ -57,7 +64,9 @@ class StashAudioOutputTest {
         override fun setPreferredDevice(preferredDevice: AudioDeviceInfo?) = Unit
     }
 
-    private val controller = mockk<HiResOutputController>(relaxed = true)
+    private val controller = mockk<HiResOutputController>(relaxed = true) {
+        every { activate(any()) } returns true
+    }
     private var eq = EqState()
     /** Off: with loudness on, the limiter's delay is in every stream (the EQ tests below bring it themselves). */
     private var loudness = LoudnessState(enabled = false)
@@ -76,6 +85,7 @@ class StashAudioOutputTest {
         plan: OutputPlan,
         speed: Float = 1f,
         dsp: FloatDspChain = FloatDspChain(plansOf { eq }, { loudness }),
+        session: OutputSession = OutputSession(mainPlayback = true),
     ) = StashAudioOutput(
         inner = inner,
         inFormat = inFormat,
@@ -85,7 +95,7 @@ class StashAudioOutputTest {
         plan = plan,
         dsp = dsp,
         controller = controller,
-        session = OutputSession(mainPlayback = true).also { it.speed = speed },
+        session = session.also { it.speed = speed },
         platformAttributes = mockk(relaxed = true),
         bufferTier = TrackBufferSizing.tierFor(speed),
     )
@@ -193,6 +203,78 @@ class StashAudioOutputTest {
         assertThat(inner.bytes.size()).isEqualTo((110 * 480 + dsp.latencyFrames) * 8)
     }
 
+    // --- a streamed song, with streams left as they are (LoudnessState.streams off, everyone's default) ---
+
+    /** What services say of their streams: YouTube (no peak), a loud and a quiet Qobuz or Tidal song. */
+    private val saidOfStreams = listOf(StatedLevel(-7f), StatedLevel(-8f, peakDbfs = 0.4f), StatedLevel(-24f, peakDbfs = -12f))
+
+    /** A player whose song streams: nobody measured it, and its service says it is [said] loud. */
+    private fun streaming(said: StatedLevel) = OutputSession(mainPlayback = true).apply {
+        trackGainDb = 0f // what the service sets for a song without a measurement
+        level.levels = SongLevelBook { MeasuredLevel(lufs = null, peakDbfs = null) }.also {
+            runBlocking { it.read(1) }
+            it.heard(1, said)
+        }
+        songs.onFlush()
+        songs.onStreamRead(1_000, "1", fresh = true)
+        songs.onOutputStream(1_000)
+    }
+
+    /** Loud music up to full scale, where a gain or a limiter at work would show. */
+    private val music = FloatArray(20 * 480 * 2).also { val random = java.util.Random(7); for (i in it.indices) it[i] = random.nextFloat() * 2f - 1f }
+
+    /** What reaches the "AudioTrack" of [music], played through a chain that goes by [loudnessNow]. */
+    private fun heard(session: OutputSession, loudnessNow: () -> LoudnessState): ByteArray {
+        val inner = FakeOutput()
+        val out = output(inner, SampleFormat.FLOAT, sharedPlan(), dsp = FloatDspChain(plansOf { eq }, loudnessNow), session = session)
+        for (at in music.indices step 960) assertThat(out.write(floats(*music.copyOfRange(at, at + 960)), 1, 0L)).isTrue()
+        out.stop()
+        return inner.bytes.toByteArray()
+    }
+
+    @Test fun `a streamed song reaches the AudioTrack to the bit as in 0_9_129, whatever its service says`() {
+        val settings = LoudnessState() // as everyone has them
+        assertThat(settings.streams).isFalse()
+        // 0.9.129 knew nothing of what a service says: no gain, and the limiter's delay, since normalization is on.
+        val before = heard(OutputSession(mainPlayback = true)) { settings }
+        val lag = before.size / 8 - music.size / 2
+        val samples = ByteBuffer.wrap(before).order(ByteOrder.nativeOrder())
+        for (i in music.indices) assertThat(samples.getFloat((lag * 2 + i) * 4)).isEqualTo(music[i]) // late, never changed
+        for (said in saidOfStreams) {
+            val session = streaming(said)
+            assertThat(session.loudness(settings)).isSameInstanceAs(settings)
+            assertThat(dspActivation(eq, session.loudness(settings))).isEqualTo(dspActivation(eq, settings))
+            assertThat(dspActivation(eq, session.loudness(settings)).any).isFalse()
+            assertThat(heard(session) { session.loudness(settings) }).isEqualTo(before)
+        }
+    }
+
+    @Test fun `with normalization off no stage touches a streamed song, even with the switch for streams on`() {
+        for (settings in listOf(LoudnessState(enabled = false), LoudnessState(enabled = false, streams = true))) {
+            for (said in saidOfStreams) {
+                val session = streaming(said)
+                val inner = FakeOutput()
+                val dsp = FloatDspChain(plansOf { eq }, { session.loudness(settings) })
+                val out = output(inner, SampleFormat.FLOAT, sharedPlan(), dsp = dsp, session = session)
+                val buf = floats(0.1f, -0.2f, 1f, -1f)
+                assertThat(out.write(buf, 1, 0L)).isTrue()
+                assertThat(inner.lastBuffer).isSameInstanceAs(buf)
+                assertThat(dsp.latencyFrames).isEqualTo(0)
+            }
+        }
+    }
+
+    @Test fun `with the switch on the same streams are evened out`() {
+        val settings = LoudnessState(streams = true)
+        val gains = saidOfStreams.map { streaming(it).loudness(settings).currentTrackGainDb }
+        assertThat(gains).containsExactly(-7f, -6f, 10f).inOrder()
+        val asItIs = heard(OutputSession(mainPlayback = true)) { settings }
+        for (said in saidOfStreams) {
+            val session = streaming(said)
+            assertThat(heard(session) { session.loudness(settings) }).isNotEqualTo(asItIs)
+        }
+    }
+
     @Test fun `bit-perfect applies the player's volume itself, keeping the track at unity`() {
         val inner = FakeOutput()
         val out = output(inner, SampleFormat.FLOAT, bitPerfectPlan(SampleFormat.INT32))
@@ -237,7 +319,46 @@ class StashAudioOutputTest {
         repeat(3) { assertThat(out.write(floats(0f, 0f), 1, 0L)).isTrue() } // pre-filling: no rebuild
         out.play()
         assertThrows(AudioOutput.WriteException::class.java) { out.write(floats(0f, 0f), 1, 0L) }
-        assertThat(out.write(floats(0f, 0f), 1, 0L)).isTrue() // once
+        assertThat(out.write(floats(0f, 0f), 1, 0L)).isFalse() // once
+    }
+
+    @Test fun `a paused stream that is to be rebuilt isn't heard first`() {
+        // It would be a moment of the song on the output it leaves, at that one's volume.
+        val inner = FakeOutput()
+        val out = output(inner, SampleFormat.FLOAT, sharedPlan())
+        out.write(floats(0f, 0f), 1, 0L)
+        out.requestReplan()
+        out.play()
+        out.positionUs
+        assertThrows(AudioOutput.WriteException::class.java) { out.write(floats(0f, 0f), 1, 0L) }
+        out.positionUs
+        assertThat(inner.plays).isEqualTo(0)
+        verify(exactly = 0) { controller.activate(out) }
+    }
+
+    @Test fun `it plays what it has where no write follows - its source dried up, or all of the song is in it`() {
+        var now = 0L
+        val inner = FakeOutput()
+        val out = output(inner, SampleFormat.FLOAT, sharedPlan(), session = OutputSession(mainPlayback = true, nowMs = { now }))
+        out.write(floats(0f, 0f), 1, 0L)
+        out.requestReplan()
+        out.play()
+        now = 1_000
+        out.positionUs
+        assertThat(inner.plays).isEqualTo(0)
+        now = 1_001
+        out.positionUs
+        assertThat(inner.plays).isEqualTo(1)
+        assertThrows(AudioOutput.WriteException::class.java) { out.write(floats(0f, 0f), 1, 0L) } // now it can be
+
+        val short = FakeOutput()
+        val end = output(short, SampleFormat.FLOAT, sharedPlan())
+        end.write(floats(0f, 0f), 1, 0L)
+        end.requestReplan()
+        end.play()
+        end.stop()
+        end.positionUs
+        assertThat(short.plays).isEqualTo(1)
     }
 
     @Test fun `play activates the stream with the controller`() {

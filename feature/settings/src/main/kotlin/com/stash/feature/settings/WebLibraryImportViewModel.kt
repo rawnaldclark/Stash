@@ -105,7 +105,12 @@ class WebLibraryImportViewModel @Inject constructor(
                 if (r.playsAdded > 0) add(res.getQuantityString(R.plurals.web_library_import_plays, r.playsAdded, r.playsAdded))
             }
             if (added.isEmpty()) return res.getString(R.string.web_library_import_result_nothing_new)
-            val list = if (added.size == 1) added[0] else added.dropLast(1).joinToString(", ") + " and " + added.last()
+            val locale = if (res.configuration.locales.isEmpty) {
+                java.util.Locale.getDefault()
+            } else {
+                res.configuration.locales[0]
+            }
+            val list = android.icu.text.ListFormatter.getInstance(locale).format(added)
             return res.getString(R.string.web_library_import_result_added, list)
         }
     }

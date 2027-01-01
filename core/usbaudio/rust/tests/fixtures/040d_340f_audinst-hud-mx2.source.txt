@@ -1,0 +1,8 @@
+Page URL:      https://gist.github.com/puleglot/040bcef2899a84d813f39379f0b28ef8  (gist "Audinst HUD-mx2 lsusb -v", file lsusb-HUDmx2.txt)
+Downloaded:    https://gist.githubusercontent.com/puleglot/040bcef2899a84d813f39379f0b28ef8/raw/4a7a28ca49388be596bf1c140797464106b3026f/lsusb-HUDmx2.txt
+Fetched:       2026-12-21
+Posted by:     GitHub user "puleglot", gist created 2020-02-05T23:04:15Z
+Device name:   gist "Audinst HUD-mx2"; lsusb idVendor 0x040d VIA Technologies, idProduct 0x340f "Audinst HUD-mx2"
+Cut:           the whole raw file, lines 1-286. It starts at "Device Descriptor:" (no Bus line was published).
+               The published file has no final newline; the saved copy adds one LF at the end (only change).
+Licence:       none stated (GitHub gist; GitHub ToS applies)

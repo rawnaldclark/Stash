@@ -56,6 +56,20 @@ class DownloadedArtRecorderTest {
         assertThat(recorded[7]).isEqualTo(path)
     }
 
+    @Test fun `a cover the listener chose stays when the song is downloaded again`() = runTest {
+        val edits = com.stash.core.data.library.SongEdits(com.stash.data.download.lossless.tidal.MemoryPreferencesStore())
+        val recorder = DownloadedArtRecorder(store, scaler, trackDao, albumArtCache, edits)
+        val words = com.stash.core.data.library.SongEdit("T", "A", "", "")
+        edits.put(7, words.copy(cover = "/kept/chosen.jpg"))
+        edits.put(8, words)
+
+        recorder.keepFor(7, art("cover@1200"))
+        recorder.keepFor(8, art("cover@1200"))
+
+        // Only the words of 8 were changed: its cover is a download's as ever.
+        assertThat(recorded.keys).containsExactly(8L)
+    }
+
     @Test fun `the songs of one album share one kept file`() = runTest {
         val a = recorder.keepFor(1, art("album@1200"))
         val b = recorder.keepFor(2, art("album@1200"))

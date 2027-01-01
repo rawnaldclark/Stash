@@ -1,5 +1,12 @@
 package com.stash.feature.nowplaying.ui
 
+import androidx.compose.foundation.shape.CircleShape
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.core.ui.components.tvOkKeys
+import com.stash.core.ui.components.tvSliderNavigation
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -25,6 +32,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SyncAlt
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -38,18 +46,17 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +91,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.size.Precision
+import com.stash.core.ui.components.isTv
 import com.stash.core.ui.theme.SpaceGrotesk
 import com.stash.feature.nowplaying.R
 import java.util.Locale
@@ -119,11 +127,20 @@ internal fun LyricsPane(
     accent: () -> Color,
     light: Boolean,
     modifier: Modifier = Modifier,
+    /** A TV: takes the highlight out of the lyrics, so they can follow the song again. */
+    onRemoteIdle: () -> Unit = {},
+    /** The lines' translations, by the line ([translatedLines]). */
+    translated: Map<String, String> = emptyMap(),
+    /** The translation's own line at the foot of the page, above the lyrics' credit. */
+    translationFoot: (@Composable () -> Unit)? = null,
 ) {
     // Hold the screen on while lyrics are on screen. Restore the previous value rather than
     // forcing false, so we never clear a keep-screen-on set by something else.
     // Only while playing: paused with the phone set down, the screen never timed out (battery,
     // and static lyrics burning into an AMOLED panel).
+    val tv = isTv()
+    val leaveLyrics by rememberUpdatedState(onRemoteIdle)
+    val remote = remember(tv) { if (tv) LyricsRemote { leaveLyrics() } else null }
     val view = LocalView.current
     DisposableEffect(view, isPlaying) {
         if (!isPlaying) return@DisposableEffect onDispose { }
@@ -141,10 +158,10 @@ internal fun LyricsPane(
     val selection = remember(body, canCopy) { if (canCopy) LyricsSelection(lyricsRows(body)) else null }
     androidx.activity.compose.BackHandler(enabled = selection?.active == true) { selection?.clear() }
 
-    Box(modifier = modifier) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize().lyricsEdgeFade()) {
+    Box(modifier = modifier.watchedBy(remote)) {
+        BoxWithConstraints(modifier = if (tv) Modifier.fillMaxSize() else Modifier.fillMaxSize().lyricsEdgeFade()) {
             val density = LocalDensity.current
-            val fontSp = lyricFontSizeSp(maxWidth.value)
+            val fontSp = if (tv) (maxWidth.value / 20f).coerceIn(24f, 40f) else lyricFontSizeSp(maxWidth.value)
             val viewportHeight = maxHeight
             val look = remember(fontSp, viewportHeight, ink, light, density) {
                 with(density) {
@@ -164,7 +181,7 @@ internal fun LyricsPane(
             }
             Crossfade(targetState = body, animationSpec = tween(250), label = "lyrics-body") { b ->
                 when (b) {
-                    LyricsBody.Loading -> LyricsMessage("Looking for lyrics", look, quiet = true)
+                    LyricsBody.Loading -> LyricsMessage(stringResource(R.string.np_lyrics_looking), look, quiet = true)
                     is LyricsBody.Words -> LyricsSyllableRenderer(
                         lyrics = b.lyrics,
                         currentPositionMs = currentPositionMs(),
@@ -173,16 +190,20 @@ internal fun LyricsPane(
                         isPlaying = isPlaying,
                         playbackSpeed = playbackSpeed,
                         selection = selection,
+                        remote = remote,
+                        translated = translated,
                     )
                     is LyricsBody.Lines -> LyricsLineRenderer(
                         b.lines, currentPositionMs(), onSeek, look,
                         isPlaying = isPlaying,
                         playbackSpeed = playbackSpeed,
                         selection = selection,
+                        remote = remote,
+                        translated = translated,
                     )
-                    is LyricsBody.Plain -> LyricsPlainRenderer(b.text, look, selection = selection)
+                    is LyricsBody.Plain -> LyricsPlainRenderer(b.text, look, selection = selection, translated = translated)
                     is LyricsBody.Message -> LyricsMessage(
-                        text = b.text,
+                        text = stringResource(b.text),
                         look = look,
                         accent = accent,
                         onRetry = if (b.canRetry) onRetry else null,
@@ -190,8 +211,9 @@ internal fun LyricsPane(
                 }
             }
         }
-        if (attribution != null) {
-            LyricsAttributionFooter(attribution, ink, Modifier.align(Alignment.BottomStart))
+        Column(modifier = Modifier.align(Alignment.BottomStart)) {
+            translationFoot?.invoke()
+            if (attribution != null) LyricsAttributionFooter(attribution, ink)
         }
         if (selection != null && selection.active) {
             LyricsSelectionBar(selection, Modifier.align(Alignment.BottomCenter))
@@ -209,7 +231,10 @@ private fun LyricsAttributionFooter(
     val uriHandler = LocalUriHandler.current
     val uploadedBy = stringResource(R.string.lyrics_credit_uploaded_by)
     val madeBy = stringResource(R.string.lyrics_credit_made_by)
-    val text = remember(attribution, uploadedBy, madeBy, uriHandler) {
+    val submittedBy = stringResource(R.string.lyrics_credit_submitted_by)
+    val providerFrom = attribution.provider?.let { stringResource(R.string.np_lyrics_from_provider, it) }
+        ?: stringResource(R.string.np_lyrics_source_unknown)
+    val text = remember(attribution, uploadedBy, madeBy, submittedBy, providerFrom, uriHandler) {
         // As the Discogs credit does: a phone with no browser for the link does nothing, not crash.
         val openLink = LinkInteractionListener { link ->
             (link as? LinkAnnotation.Url)?.let { runCatching { uriHandler.openUri(it.url) } }
@@ -217,9 +242,18 @@ private fun LyricsAttributionFooter(
         buildAnnotatedString {
             // Spicy Lyrics' attribution, which its terms ask for: kept in English, like the
             // Discogs credit ("Data provided by Discogs"), with the provider's own name.
-            append(attribution.provider?.let { "Lyrics from $it" } ?: "Lyrics source unknown")
+            val providerText = providerFrom
+            val providerUrl = attribution.providerUrl
+            if (providerUrl != null) {
+                // Unison: the provider itself is the link (to the song's page), so a wrong line can be reported there.
+                val style = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))
+                withLink(LinkAnnotation.Url(providerUrl, style, openLink)) { append(providerText) }
+            } else {
+                append(providerText)
+            }
             attribution.credits?.let {
-                person(uploadedBy, it.uploaderName, it.uploaderUrl, openLink)
+                // Unison words its submitter "Submitted by"; Spicy's uploader stays "Uploaded by".
+                person(if (providerUrl != null) submittedBy else uploadedBy, it.uploaderName, it.uploaderUrl, openLink)
                 person(madeBy, it.makerName, it.makerUrl, openLink)
             }
         }
@@ -284,8 +318,12 @@ private fun LyricsMessage(
             color = look.ink.copy(alpha = if (quiet) 0.5f else 0.72f),
         )
         if (onRetry != null) {
-            TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) {
-                Text("Try again", style = MaterialTheme.typography.labelLarge, color = accent())
+            TextButton(
+                onClick = onRetry,
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                modifier = Modifier.tvFocusRingAround(corner = 20.dp, above = 0.dp, color = look.ink),
+            ) {
+                Text(stringResource(R.string.listen_try_again), style = MaterialTheme.typography.labelLarge, color = accent())
             }
         }
     }
@@ -431,13 +469,14 @@ internal fun CompactCover(
     val request = rememberNpArtRequest(artModel)
     AsyncImage(
         model = request,
-        contentDescription = "Album art, back to the cover",
+        contentDescription = stringResource(R.string.np_cd_back_to_cover),
         contentScale = ContentScale.Crop,
         error = missingArt,
         fallback = missingArt,
         modifier = modifier
             .size(CompactCoverSize)
             .clip(RoundedCornerShape(8.dp))
+            .tvFocusRing(RoundedCornerShape(8.dp), npInk())
             .clickable(onClick = onClick),
     )
 }
@@ -465,6 +504,9 @@ internal fun LyricsMenuButton(
     onGetWordSynced: () -> Unit = {},
     /** The whole lyrics as plain text for "Copy lyrics"; null when there is nothing to copy or the provider's terms bar it. */
     copyText: String? = null,
+    /** "Translate lyrics" and whether it is on; null where there is nothing to translate or the phone can't. */
+    translating: Boolean? = null,
+    onTranslate: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
@@ -481,19 +523,20 @@ internal fun LyricsMenuButton(
     // What the lyrics actually run on: the song's offset plus the output's.
     val heardOffsetMs = effectiveLyricsOffsetMs(offsetMs, outputOffset?.offsetMs)
     Box {
-        IconButton(onClick = { open = true }) {
+        IconButton(onClick = { open = true }, modifier = Modifier.tvFocusRing(CircleShape, npInk())) {
             // Tune, not a second "more": this is the lyrics' own settings, beside the row's ⋮.
-            Icon(Icons.Default.Tune, contentDescription = "Lyrics options", tint = ink, modifier = Modifier.size(24.dp))
+            Icon(Icons.Default.Tune, contentDescription = stringResource(R.string.np_cd_lyrics_options), tint = ink, modifier = Modifier.size(24.dp))
         }
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
+            modifier = Modifier.tvOkKeys(),
             shape = RoundedCornerShape(14.dp),
             containerColor = com.stash.core.ui.theme.StashTheme.extendedColors.elevatedSurface,
         ) {
             if (items.offset) {
                 DropdownMenuItem(
-                    text = { Text("Sync offset") },
+                    text = { Text(stringResource(R.string.np_lyrics_sync_offset)) },
                     leadingIcon = { Icon(Icons.Default.SyncAlt, contentDescription = null) },
                     trailingIcon = {
                         if (heardOffsetMs != 0L) {
@@ -509,7 +552,7 @@ internal fun LyricsMenuButton(
             }
             // The cover view's lyrics bar: the live line, or a quiet "View lyrics" when off.
             DropdownMenuItem(
-                text = { Text("Live line on cover") },
+                text = { Text(stringResource(R.string.np_lyrics_live_line)) },
                 leadingIcon = { Icon(Icons.Default.Subtitles, contentDescription = null) },
                 trailingIcon = {
                     com.stash.core.ui.components.StashSwitch(checked = liveEnabled, onCheckedChange = null)
@@ -521,9 +564,24 @@ internal fun LyricsMenuButton(
                     toggleableState = ToggleableState(liveEnabled)
                 },
             )
+            if (translating != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.np_translate_menu)) },
+                    leadingIcon = { Icon(Icons.Default.Translate, contentDescription = null) },
+                    trailingIcon = {
+                        com.stash.core.ui.components.StashSwitch(checked = translating, onCheckedChange = null)
+                    },
+                    // Closes: what comes of it shows on the page.
+                    onClick = { open = false; onTranslate(!translating) },
+                    modifier = Modifier.semantics {
+                        role = Role.Switch
+                        toggleableState = ToggleableState(translating)
+                    },
+                )
+            }
             if (items.wordSynced) {
                 DropdownMenuItem(
-                    text = { Text(if (gettingWordSynced) "Looking\u2026" else "Get word-synced lyrics") },
+                    text = { Text(stringResource(if (gettingWordSynced) R.string.np_lyrics_getting_word_synced else R.string.np_lyrics_get_word_synced)) },
                     leadingIcon = { Icon(Icons.Default.AutoAwesome, contentDescription = null) },
                     enabled = !gettingWordSynced,
                     onClick = { open = false; onGetWordSynced() },
@@ -551,7 +609,7 @@ internal fun LyricsMenuButton(
             }
             if (items.saveToFile) {
                 DropdownMenuItem(
-                    text = { Text(if (savingToFile) "Saving…" else "Save with song file") },
+                    text = { Text(stringResource(if (savingToFile) R.string.np_lyrics_saving_file else R.string.np_lyrics_save_file)) },
                     leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
                     enabled = !savingToFile,
                     onClick = { open = false; onSaveToFile() },
@@ -606,11 +664,11 @@ private fun OffsetAdjustDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Adjust sync") },
+        title = { Text(stringResource(R.string.np_lyrics_adjust_sync_title)) },
         text = {
             Column {
                 Text(
-                    text = "Positive delays lyrics, negative shows them earlier.",
+                    text = stringResource(R.string.np_lyrics_adjust_sync_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -622,11 +680,12 @@ private fun OffsetAdjustDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .tvFocusRingAround(above = 0.dp)
                                 .toggleable(value = applyToOutput, role = Role.Switch, onValueChange = { applyToOutput = it })
                                 .padding(vertical = 8.dp),
                         ) {
                             Text(
-                                text = "Apply to all songs on ${output.output.name}",
+                                text = stringResource(R.string.np_lyrics_apply_all_output, output.output.name),
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
                             )
@@ -635,7 +694,7 @@ private fun OffsetAdjustDialog(
                         }
                     } else {
                         Text(
-                            text = "For all songs on ${output.output.name}",
+                            text = stringResource(R.string.np_lyrics_for_all_output, output.output.name),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(vertical = 8.dp),
                         )
@@ -656,14 +715,15 @@ private fun OffsetAdjustDialog(
                     onValueChangeFinished = { apply(sliderSeconds) },
                     valueRange = -OFFSET_SLIDER_RANGE_S..OFFSET_SLIDER_RANGE_S,
                     steps = OFFSET_SLIDER_STEPS,
+                    modifier = Modifier.tvSliderNavigation(),
                 )
                 // The other offset, when it shifts these lyrics too, so the total never surprises.
                 // (The device name is never a format string: it can hold a "%".)
                 val otherNote = when {
                     toOutput -> currentOffsetMs?.takeIf { it != 0L }
-                        ?.let { "This song adds ${signedSeconds(it)} of its own." }
+                        ?.let { stringResource(R.string.np_lyrics_song_adds_offset, signedSeconds(it)) }
                     output != null && output.offsetMs != 0L ->
-                        "${output.output.name} adds ${signedSeconds(output.offsetMs)} to every song."
+                        stringResource(R.string.np_lyrics_output_adds_offset, output.output.name, signedSeconds(output.offsetMs))
                     else -> null
                 }
                 if (otherNote != null) {
@@ -675,7 +735,7 @@ private fun OffsetAdjustDialog(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Further out:",
+                    text = stringResource(R.string.np_lyrics_further_out),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -685,7 +745,7 @@ private fun OffsetAdjustDialog(
                         onValueChange = { customText = it },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        label = { Text("Seconds") },
+                        label = { Text(stringResource(R.string.np_lyrics_seconds_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
                     Spacer(Modifier.width(8.dp))
@@ -697,16 +757,16 @@ private fun OffsetAdjustDialog(
                         val v = customText.replace(',', '.').toFloatOrNull() ?: return@TextButton
                         sliderSeconds = v.coerceIn(-OFFSET_SLIDER_RANGE_S, OFFSET_SLIDER_RANGE_S)
                         apply(v)
-                    }) { Text("Set") }
+                    }) { Text(stringResource(R.string.np_tuning_set)) }
                 }
                 TextButton(onClick = {
                     sliderSeconds = 0f
                     customText = "0.0"
                     apply(0f)
-                }) { Text("Reset to 0") }
+                }) { Text(stringResource(R.string.np_lyrics_reset_zero)) }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.np_done)) } },
     )
 }
 

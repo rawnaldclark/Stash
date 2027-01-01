@@ -12,6 +12,7 @@ import com.stash.core.addons.AddonFailure
 import com.stash.core.addons.AddonResult
 import com.stash.core.addons.HttpAddonClient
 import com.stash.core.addons.InstalledAddon
+import com.stash.core.model.StatedLevel
 import com.stash.data.download.lossless.quota.LosslessQuota
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.concurrent.atomic.AtomicInteger
@@ -157,7 +158,7 @@ class AddonV1Wire @Inject constructor(
             is AddonFailure.Refused -> refused(f, cdAsk)
             AddonFailure.Timeout, AddonFailure.Network -> WireReply.Unreachable
             is AddonFailure.InvalidResponse -> WireReply.Error(0)
-            AddonFailure.Paused, AddonFailure.NotOffered, AddonFailure.SteppedAside -> WireReply.Error(0)
+            AddonFailure.Paused, AddonFailure.NotOffered, AddonFailure.SteppedAside, AddonFailure.NotReadyYet -> WireReply.Error(0)
         }
 
         private fun refused(f: AddonFailure.Refused, cdAsk: Boolean): WireReply<Nothing> {
@@ -253,6 +254,7 @@ class AddonV1Wire @Inject constructor(
                 sampleRate = sampleRate ?: 0,
                 bitrateKbps = (bitrate ?: 0) / 1000,
                 expiresAtSec = if (dash && linkExpiry) null else expiresAt,
+                level = StatedLevel.ofReplayGain(replayGain?.toFloat(), peakAmplitude?.toFloat()),
             )
         }
     }

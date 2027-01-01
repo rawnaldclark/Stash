@@ -11,6 +11,7 @@ import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.model.CloudProvider
 import com.stash.core.model.MusicSource
 import com.stash.data.cloud.auth.CloudTokenManager
+import com.stash.data.cloud.unrestoredLibrary
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -36,7 +37,7 @@ class GoogleDrivePicksTest {
             .allowMainThreadQueries().build()
         dao = db.cloudDao()
         val auth = GoogleDriveAuth(FakeAuthorizer(), drive.client)
-        val tokens = CloudTokenManager(store, mapOf(CloudProvider.GOOGLE_DRIVE to auth))
+        val tokens = CloudTokenManager(store, mapOf(CloudProvider.GOOGLE_DRIVE to auth), dao, unrestoredLibrary())
         picks = GoogleDrivePicks(dao, tokens, auth, pickStore, scanNow = { scans += it }, clock = { 42 })
     }
 
@@ -57,6 +58,8 @@ class GoogleDrivePicksTest {
         val token = store.map.getValue(CloudTokenManager.keyFor(CloudProvider.GOOGLE_DRIVE, account.id))
         assertThat(token.accessToken).isEqualTo("tok1")
         assertThat(token.refreshToken).isEqualTo("ron@example.com")
+        // And whose it is, for when a restored backup has another account under this number.
+        assertThat(store.owners[CloudTokenManager.keyFor(CloudProvider.GOOGLE_DRIVE, account.id)]).isEqualTo("perm-123")
         val folder = dao.getFolders(account.id).single { it.itemId == GoogleDriveProvider.PICKS_ITEM_ID }
         // The account's second row: songs Stash saved to this Drive, from any phone, scanned too.
         val saved = dao.getFolders(account.id).single { it.itemId == GoogleDriveProvider.UPLOADS_ITEM_ID }

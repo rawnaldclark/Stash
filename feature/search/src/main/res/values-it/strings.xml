@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_track_view_album">Visualizza l\'album</string>
+    <string name="mood_song_card">%1$s - %2$s</string>
+    <string name="mood_load_failed">Impossibile avviare la diretta. Verifica la connessione e riprova.</string>
+    <string name="mood_retry">Prova di nuovo</string>
+    <string name="search_section_songs">Brano</string>
+    <string name="search_section_artists">Artista</string>
+</resources>

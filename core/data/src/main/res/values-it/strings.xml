@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_downloads_preparing">Preparazione…</string>
+    <string name="notif_downloads_progress">%1$d di %2$d</string>
+    <string name="update_notification_tap_to_see">Tocca per vedere le novità.</string>
+    <string name="notif_downloads_title">Scarica brani</string>
+    <plurals name="notif_summary_downloaded">
+        <item quantity="one">%d brano scaricato</item>
+        <item quantity="many">%d brani scaricati</item>
+        <item quantity="other">%d brani scaricati</item>
+    </plurals>
+    <string name="update_notification_tap_to_download">Tocca per scaricarlo da GitHub.</string>
+    <string name="notif_downloads_progress_waiting">%1$d di %2$d · %3$d in attesa del formato lossless</string>
+    <string name="notif_rate_limited_text">YouTube ha chiesto di attendere. Nuovo tentativo intorno alle %1$s.</string>
+    <string name="notif_summary_paused">%1$d in pausa</string>
+    <string name="notif_summary_failed">%1$d non riuscito</string>
+    <string name="update_ready_notification_title">Stash %1$s è pronto per l\'installazione</string>
+    <string name="notif_storage_full_title">Download sospesi</string>
+    <string name="notif_storage_full_text">Lo spazio sul tuo telefono è esaurito. Libera spazio, quindi tocca Riprendi.</string>
+    <string name="update_ready_notification_text">Tocca per installarlo.</string>
+    <string name="notif_rate_limited_title">I download sono rallentati</string>
+    <string name="notif_summary_try_later">%1$d riproverà più tardi</string>
+    <string name="notif_summary_no_space">%1$d in attesa di spazio</string>
+    <string name="notif_action_resume">Riprendi</string>
+    <string name="notif_action_pause">In pausa</string>
+    <string name="update_notification_title">Stash %1$s è pronto</string>
+</resources>

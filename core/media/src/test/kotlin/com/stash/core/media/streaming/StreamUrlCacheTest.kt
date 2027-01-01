@@ -284,6 +284,29 @@ class StreamUrlCacheTest {
     }
 
     @Test
+    fun standInsForThisPlayOnly_marksWhatStandsInForALosslessSourceAndNothingElse() {
+        fun link(origin: String?, busyUntil: Long? = null) =
+            StreamUrl("https://cdn/$origin", expiresAtMs = 9_000_000L, codec = "opus", origin = origin, losslessBusyUntilMs = busyUntil)
+        val kept = listOf(link("qbdlx"), link("tidal"), link("addon:mornye.tidal"), link("soundcloud"), link(null), link("youtube", busyUntil = 5L))
+        cache.put(1L, link("youtube"))
+        cache.put(2L, link("jiosaavn"))
+        kept.forEachIndexed { i, url -> cache.put(10L + i, url) }
+        wall = 1_000L
+
+        cache.standInsForThisPlayOnly()
+
+        // For the play it has now it is the same link, for as long as before; a new play asks again.
+        val until = 1_000L + 10 * 60_000L
+        assertThat(cache.get(1L)).isEqualTo(link("youtube", busyUntil = until))
+        assertThat(cache.get(2L)).isEqualTo(link("jiosaavn", busyUntil = until))
+        kept.forEachIndexed { i, url -> assertThat(cache.get(10L + i)).isEqualTo(url) }
+        // A stall in the song playing does not swap it for the lossless file within that time.
+        assertThat(cache.get(1L)!!.busyTimeOverAt(until - 1)).isFalse()
+        mono = 9_000_000L
+        assertThat(cache.get(1L)).isNull()
+    }
+
+    @Test
     fun get_servesLosslessLinksWhenDataSaverIsOff() {
         val unguarded = StreamUrlCache(DataSaver(switchOn = { false }, metered = { true })).apply {
             nowMsProvider = { wall }

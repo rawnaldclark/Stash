@@ -10,13 +10,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The JioSaavn variant the Download quality picker asks for. JioSaavn's CDN
- * holds every song as AAC at 96, 160 and 320 kbps (see [jioSaavnVariantUrl]).
+ * The JioSaavn variant the YouTube quality picker asks for. JioSaavn's CDN
+ * holds every song as AAC at 96, 160 and 320 kbps (see [jioSaavnVariantUrl]):
+ * one for each step, as with YouTube's files.
  */
 fun QualityTier.toJioSaavnKbps(): Int = when (this) {
-    QualityTier.LOW, QualityTier.NORMAL -> 96
-    QualityTier.HIGH -> 160
-    QualityTier.BEST, QualityTier.MAX -> 320
+    QualityTier.LOW -> 96
+    QualityTier.NORMAL -> 160
+    QualityTier.MAX -> 320
 }
 
 @Singleton

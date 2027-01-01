@@ -10,6 +10,7 @@ import com.stash.core.data.prefs.AutoplayRadioPreference
 import com.stash.core.data.prefs.CrossfadePreference
 import com.stash.core.media.equalizer.EqStore
 import com.stash.core.media.equalizer.LoudnessStore
+import com.stash.core.media.equalizer.SongVolumes
 import com.stash.core.media.equalizer.EqLooks
 import com.stash.core.media.output.HiResOutputController
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -45,6 +46,7 @@ class PlaybackDiagnosticsContributor @Inject constructor(
     private val eqStore: EqStore,
     private val loudnessStore: LoudnessStore,
     private val log: PlaybackDiagnosticsLog,
+    private val songVolumes: SongVolumes,
     private val hiRes: dagger.Lazy<HiResOutputController>,
 ) : DiagnosticsContributor {
 
@@ -75,10 +77,13 @@ class PlaybackDiagnosticsContributor @Inject constructor(
 
     private suspend fun settingsBlock(): String {
         val eq = eqStore.read()
+        val loudness = loudnessStore.read()
         return buildString {
             appendLine("Crossfade:              " + if (crossfade.enabled.first()) "on · ${crossfade.durationMs.first() / 1000} s" else "off")
             appendLine("Equalizer:              " + if (eq.on) "on · ${lookName(eq.look)}" else "off")
-            appendLine("Loudness normalization: " + onOff(loudnessStore.read().enabled))
+            appendLine("Loudness normalization: " + onOff(loudness.enabled) + if (loudness.streams) " · streamed songs too" else "")
+            appendLine("Volume boost:           " + if (loudness.boostDb > 0f) "+${loudness.boostDb.toInt()} dB" else "off")
+            appendLine("This song's volume:     " + songVolumes.playing.value.toInt().let { if (it > 0) "+$it dB" else "$it dB" })
             append("Autoplay radio:         " + onOff(autoplayRadio.enabled.first()))
         }
     }

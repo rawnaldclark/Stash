@@ -7,6 +7,7 @@ import com.stash.core.model.YouTubeVideoId
 import com.stash.data.download.preview.PreviewUrlExtractor
 import com.stash.data.ytmusic.ExplicitTwinKey
 import com.stash.data.ytmusic.YTMusicApiClient
+import com.stash.data.ytmusic.YouTubeSearchGate
 import com.stash.data.ytmusic.model.SearchResultSection
 import com.stash.data.ytmusic.model.TopResultItem
 import com.stash.data.ytmusic.preferExplicitTwin
@@ -62,7 +63,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * that would otherwise drop.
  *
  * **Returns null when:**
- * - Neither path produces a videoId (search returned no Songs hits).
+ * - Neither path produces a videoId (search returned no Songs hits, or
+ *   YouTube refuses this phone's searches just now: [YouTubeSearchGate]).
  * - The extractor returns no URL (video deleted, region-blocked,
  *   private, age-gated, etc).
  * - Either step times out.
@@ -83,6 +85,8 @@ class YouTubeStreamResolver @Inject constructor(
     private val urlExtractor: PreviewUrlExtractor,
     private val ytMusicApiClient: YTMusicApiClient,
     private val qualityPolicy: StreamQualityPolicy,
+    /** Whether YouTube's search refuses this phone just now. Of its own in tests: it never does. */
+    private val searchGate: YouTubeSearchGate = YouTubeSearchGate(),
 ) {
     /**
      * @param allowYtDlp when `false`, resolve via the fast InnerTube engine
@@ -168,6 +172,7 @@ class YouTubeStreamResolver @Inject constructor(
             // Built only from an id with the YouTube video-id shape.
             coverArtUrl = videoId.takeIf(YouTubeVideoId::isValid)?.let(ArtUrlUpgrader::youTubeThumbnail),
             origin = ORIGIN,
+            level = urlExtractor.statedLevel(videoId),
         )
     }
 
@@ -191,6 +196,11 @@ class YouTubeStreamResolver @Inject constructor(
         val artist = track.artist.trim()
         val title = track.title.trim()
         if (artist.isBlank() && title.isBlank()) return null
+        // YouTube refused a search a moment ago: it would refuse this one too, seconds from now, while nothing plays.
+        if (searchGate.refuses) {
+            Log.i(TAG, "YouTube refuses searches just now; not asked for track ${track.id}")
+            return null
+        }
 
         // Primary: the songs-FILTERED canonical matcher the download path uses.
         // It returns a single predictable Songs shelf, is title-agnostic, and
@@ -213,6 +223,8 @@ class YouTubeStreamResolver @Inject constructor(
             Log.d(TAG, "canonical search hit '$artist $title' -> $canonical")
             return canonical
         }
+        // Refused: the search below asks the same place.
+        if (searchGate.refuses) return null
 
         // Backstop: the legacy tabbed searchAll — covers anything the canonical
         // (ATV/OMV-preferring) matcher skips, e.g. UGC-only uploads.

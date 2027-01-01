@@ -3,4 +3,35 @@
     <string name="like_mirror_signed_out">Hindi makarating sa %1$s ang mga like mo. Mag-sign in ulit dito sa Settings.</string>
     <string name="resume_playback_short">Resume</string>
     <string name="app_name">Stash</string>
+    <string name="music_page_artist_not_found">Hindi mahanap ang artistang ito</string>
+    <string name="music_page_album_not_found">Hindi mahanap ang album na ito</string>
+    <string name="music_page_looking_artist">Hinahanap ang artista…</string>
+    <string name="music_page_looking_album">Hinahanap ang album…</string>
+    <string name="nav_sync">Sync</string>
+    <string name="widget_now_playing_label">Widget ng home screen</string>
+    <string name="widget_next">Susunod na song</string>
+    <string name="widget_preview_title">Pamagat ng kanta</string>
+    <string name="widget_preview_artist">Artista</string>
+    <string name="widget_pause">Pause</string>
+    <string name="resume_playback_long">Ipagpatuloy ang pag-playback</string>
+    <string name="cast_speaker_failing">Hindi ma-play ng speaker ang mga kantang ito. Tiyaking nakakonekta ito at ang teleponong ito sa iisang Wi-Fi, pagkatapos ay subukan muli.</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_library">Aklatan</string>
+    <string name="nav_search">Maghanap</string>
+    <string name="widget_play">Play</string>
+    <string name="nav_settings">Settings</string>
+    <string name="widget_now_playing_square_description">Ang cover ng kantang pinapatugtog, kasama ang play/pause at next</string>
+    <plurals name="clips_downloading_again">
+        <item quantity="one">I-download muli ang %d na kanta: na-save ito bilang isang maikling clip</item>
+        <item quantity="other">I-download muli ang %d na kanta: na-save ito bilang isang maikling clips</item>
+    </plurals>
+    <string name="widget_nothing_playing">Walang tumutugtog</string>
+    <string name="cast_connect_failed">Hindi makakonekta sa %1$s</string>
+    <string name="widget_now_playing_square_label">Pinapatugtog ngayon (cover)</string>
+    <string name="widget_open_stash">Buksan ang Stash</string>
+    <string name="widget_now_playing_description">Ang kantang tumutugtog, kasama ang play/pause at next</string>
+    <plurals name="tidied_duplicates">
+        <item quantity="one">Inayos ang %d na dobleng kanta</item>
+        <item quantity="other">Inayos ang %d na dobleng kanta</item>
+    </plurals>
 </resources>

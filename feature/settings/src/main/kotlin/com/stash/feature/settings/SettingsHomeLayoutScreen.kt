@@ -1,5 +1,6 @@
 package com.stash.feature.settings
 
+import com.stash.core.ui.components.tvFollow
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.background
@@ -143,6 +144,8 @@ fun SettingsHomeLayoutScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .reorderableRow(reorder, section)
+                                        // Community goes to the top of the list the first time it's switched on.
+                                        .tvFollow(i)
                                         // The queue's held row: opaque, so the rows it passes over don't show through.
                                         .then(
                                             if (held) Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
@@ -262,17 +265,20 @@ private fun HomeSection.displayLabel(): String = when (this) {
     HomeSection.RECORD_MIXES -> stringResource(R.string.settings_home_section_record_mixes)
     HomeSection.NEW_FROM_ARTISTS -> stringResource(R.string.settings_home_section_new_from_artists)
     HomeSection.BECAUSE_YOU_LIKE -> stringResource(R.string.settings_home_section_because_you_like)
+    HomeSection.LIVE_RADIO -> stringResource(R.string.settings_home_section_live_radio)
 }
 
 /** The line under a section's name, for the sections that need one. */
 @Composable
 private fun HomeSection.subtitle(): String? = when (this) {
+    HomeSection.DISCOVER -> stringResource(R.string.settings_home_section_discover_desc)
     HomeSection.COMMUNITY -> stringResource(R.string.settings_home_section_community_desc)
     HomeSection.YOUR_LISTENING -> stringResource(R.string.settings_home_section_listening_desc)
     HomeSection.YOUR_RECORD -> stringResource(R.string.settings_home_section_record_desc)
     HomeSection.RECORD_MIXES -> stringResource(R.string.settings_home_section_record_mixes_desc)
     HomeSection.NEW_FROM_ARTISTS -> stringResource(R.string.settings_home_section_new_from_artists_desc)
     HomeSection.BECAUSE_YOU_LIKE -> stringResource(R.string.settings_home_section_because_you_like_desc)
+    HomeSection.LIVE_RADIO -> stringResource(R.string.settings_home_section_live_radio_desc)
     else -> null
 }
 

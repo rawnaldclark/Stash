@@ -4,19 +4,27 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.common.constants.StashConstants
+import com.stash.core.data.db.dao.OwnFile
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.data.library.OwnFiles
+import com.stash.core.data.mapper.toDomain
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.sync.TrackIdentityEvents
 import com.stash.core.data.repository.MusicRepository
+import com.stash.core.media.service.StashPlaybackService
+import com.stash.core.media.service.toAutoMediaItem
 import com.stash.core.media.streaming.ConnectivityMonitor
+import com.stash.core.media.streaming.STASH_RESOLVE_SCHEME
 import com.stash.core.media.streaming.StreamSourceRegistry
 import com.stash.core.media.streaming.StreamUrl
 import com.stash.core.media.streaming.StreamUrlCache
 import com.stash.core.media.streaming.forThisPlayOnly
+import com.stash.core.media.streaming.withRowOverride
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
+import io.mockk.justRun
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -314,6 +322,88 @@ class PlayerRepositoryStreamingTest {
         // Downloaded track: file:// and NO stream origin → not streaming.
         assertThat(repo.computeIsStreaming(scheme = "file", streamOrigin = null)).isFalse()
         assertThat(repo.computeIsStreaming(scheme = null, streamOrigin = null)).isFalse()
+        // The listener's own file in place of a stream says so by its origin, and is no stream.
+        assertThat(repo.computeIsStreaming(scheme = "content", streamOrigin = OwnFiles.ORIGIN)).isFalse()
+    }
+
+    // ── "Play my own files first" ──
+
+    private val ownFile = OwnFile("content://own/1", "Streamable Song", "Streamable Artist", 200_000L, "flac", 20_000_000L)
+
+    private fun repoWithOwnFile(ownFiles: OwnFiles) = PlayerRepositoryImpl(
+        context = ApplicationProvider.getApplicationContext(),
+        playbackStateStore = playbackStateStore,
+        musicRepository = musicRepository,
+        streamingPreference = streamingPreference,
+        streamResolver = streamResolver,
+        streamUrlCache = streamUrlCache,
+        connectivity = connectivity,
+        trackDao = trackDao,
+        playbackResumer = PlaybackResumer(playbackStateStore, trackDao),
+        radioEngines = radioEngines(mockk(relaxed = true)),
+        trackIdentityEvents = trackIdentityEvents,
+        playbackSessionBus = PlaybackSessionBus(),
+        ownFiles = ownFiles,
+    )
+
+    @Test
+    fun `a song the listener has a file of plays that file, with no connection and in Download mode`() = runTest {
+        val ownFiles = mockk<OwnFiles> { every { standInFor(match { it.id == 2L }) } returns ownFile }
+        val repo = repoWithOwnFile(ownFiles).also { it.filePathExistsOnDisk = { path -> path == ownFile.uri } }
+
+        val result = repo.buildMediaItemForTrack(streamable(id = 2L))
+
+        val item = (result as StreamRoutingResult.Item).mediaItem
+        assertThat(item.localConfiguration?.uri?.toString()).isEqualTo("content://own/1")
+        // Still the playlist's song: its likes, plays and lyrics are this id's.
+        assertThat(item.mediaId).isEqualTo("2")
+        assertThat(item.mediaMetadata.title.toString()).isEqualTo("Streamable Song")
+        val extras = item.mediaMetadata.extras!!
+        assertThat(extras.getString(StashPlaybackService.EXTRA_STREAM_ORIGIN)).isEqualTo(OwnFiles.ORIGIN)
+        assertThat(extras.getString(StashPlaybackService.EXTRA_STREAM_CODEC)).isEqualTo("flac")
+        assertThat(extras.getBoolean(StashPlaybackService.EXTRA_TRACK_IS_STREAMABLE, false)).isFalse()
+    }
+
+    @Test
+    fun `an own file that has gone is not offered again, and the song streams`() = runTest {
+        val ownFiles = mockk<OwnFiles> {
+            every { standInFor(any()) } returns ownFile
+            justRun { markFailed(any()) }
+        }
+        val repo = repoWithOwnFile(ownFiles).also { it.filePathExistsOnDisk = { false } }
+        coEvery { streamingPreference.current() } returns true
+        every { streamingPreference.streamOnCellular } returns flowOf(true)
+        every { connectivity.isConnected() } returns true
+        every { connectivity.isCellular() } returns false
+        every { streamUrlCache.get(2L) } returns StreamUrl(url = "https://cdn.example/cached?etsp=9", expiresAtMs = 999_999L)
+
+        val result = repo.buildMediaItemForTrack(streamable(id = 2L))
+
+        assertThat((result as StreamRoutingResult.Item).mediaItem.localConfiguration?.uri?.toString())
+            .isEqualTo("https://cdn.example/cached?etsp=9")
+        verify { ownFiles.markFailed("content://own/1") }
+    }
+
+    /** A session and a car queue the song as a placeholder; its data source opens the listener's file. The badge read "OPUS". */
+    @Test
+    fun `a session's song that plays from the listener's own file says so`() {
+        val ownFiles = mockk<OwnFiles> { every { standInFor(match { it.id == 2L }) } returns ownFile }
+        val repo = repoWithOwnFile(ownFiles)
+        // A link from an earlier play, before the switch was on: the file plays, not the link.
+        every { streamUrlCache.get(2L) } returns StreamUrl(url = "https://cdn.example/x", expiresAtMs = 999_999L, codec = "aac", origin = "youtube")
+        val song = streamable(id = 2L)
+        val track = song.toDomain()
+        assertThat(track.fileFormat).isEqualTo("opus") // what the row says of a song never downloaded
+
+        val item = song.toAutoMediaItem()
+        assertThat(item.localConfiguration?.uri?.scheme).isEqualTo(STASH_RESOLVE_SCHEME)
+        val shown = repo.withLiveStreamQuality(track, item)
+        assertThat(shown.fileFormat).isEqualTo("flac")
+        assertThat(shown.streamOrigin).isEqualTo(OwnFiles.ORIGIN)
+
+        // The host's other recording streams, whatever file the listener has.
+        val hosts = item.buildUpon().setUri(item.localConfiguration!!.uri.withRowOverride()).build()
+        assertThat(repo.withLiveStreamQuality(track, hosts).streamOrigin).isEqualTo("youtube")
     }
 
     @Test

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_storage_full_text">Seu telefone está sem espaço. Libere espaço e toque em Retomar.</string>
+    <string name="notif_summary_failed">%1$d falhou</string>
+    <string name="notif_summary_paused">%1$d pausado</string>
+    <string name="notif_summary_no_space">%1$d aguardando espaço</string>
+    <string name="update_ready_notification_title">Stash %1$s pronto para instalar</string>
+    <string name="update_ready_notification_text">Toque para instalar.</string>
+    <string name="notif_downloads_title">Baixando músicas</string>
+    <string name="notif_downloads_preparing">Preparando…</string>
+    <string name="notif_downloads_progress">%1$d de %2$d</string>
+    <string name="notif_downloads_progress_waiting">%1$d de %2$d · %3$d aguardando lossless</string>
+    <string name="notif_action_pause">Pausar</string>
+    <string name="notif_action_resume">Retomar</string>
+    <string name="notif_storage_full_title">Downloads pausados</string>
+    <string name="notif_summary_try_later">%1$d tentará de novo mais tarde</string>
+    <string name="update_notification_tap_to_download">Toque para pegar no GitHub.</string>
+    <string name="update_notification_title">Stash %1$s está pronto</string>
+    <string name="update_notification_tap_to_see">Toque para ver as novidades.</string>
+    <string name="notif_rate_limited_title">Downloads desacelerados</string>
+    <string name="notif_rate_limited_text">O YouTube pediu para esperar. Tentando de novo por volta de %1$s.</string>
+    <plurals name="notif_summary_downloaded">
+        <item quantity="one">%d música baixada</item>
+        <item quantity="many">%d músicas baixadas</item>
+        <item quantity="other">%d músicas baixadas</item>
+    </plurals>
+    <string name="auto_backup_channel">Backups automáticos</string>
+    <string name="auto_backup_problem_title">Seu backup não foi salvo</string>
+    <string name="auto_backup_folder_gone_text">O Stash não consegue abrir a pasta de backup. Escolha-a novamente em Configurações, em Biblioteca &amp; armazenamento.</string>
+    <string name="auto_backup_not_saved_text">Verifique se há espaço na pasta de backup. O Stash tenta de novo quando chegar a hora do próximo.</string>
+</resources>

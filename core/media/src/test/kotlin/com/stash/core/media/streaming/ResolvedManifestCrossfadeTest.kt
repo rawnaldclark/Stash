@@ -21,6 +21,7 @@ import androidx.media3.test.utils.robolectric.TestPlayerRunHelper
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.media.playTo
 import com.stash.core.media.service.CrossfadeEngine
 import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_STREAM_DASH
 import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_STREAM_ORIGIN
@@ -138,7 +139,7 @@ class ResolvedManifestCrossfadeTest {
     private fun nextSongResolvedAhead(master: ExoPlayer, manifest: String): MediaItem {
         master.setMediaItems((1L..3L).map(::song))
         master.prepare()
-        TestPlayerRunHelper.playUntilPosition(master, 0, 14_000)
+        playTo(master, 14_000)
         RobolectricUtil.runMainLooperUntil { master.getMediaItemAt(1).localConfiguration?.uri?.toString() == manifest }
         return master.getMediaItemAt(master.nextMediaItemIndex)
     }

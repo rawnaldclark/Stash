@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mode_cd_change">Mudar de modo</string>
+    <string name="track_options_view_album">Ver álbum</string>
+    <string name="made_playlist_delete_text">As músicas que você baixou ou curtiu continuam. Se você compartilhou a playlist, o link dela deixa de funcionar. Isso não pode ser desfeito.</string>
+    <string name="made_playlist_delete_everywhere">Ela é excluída em todos os seus dispositivos.</string>
+    <string name="made_playlist_delete_confirm">Eliminar</string>
+    <string name="made_playlist_delete">Eliminar playlist</string>
+    <string name="made_playlist_delete_title">Eliminar “%1$s”?</string>
+    <string name="listen_request">Pedir</string>
+    <string name="vote_up">Votar a favor</string>
+    <string name="listen_suggest_to">Sugerir para %1$s</string>
+    <string name="listen_suggest_to_host">Sugerir para o anfitrião</string>
+    <string name="vote_down">Votar contra</string>
+    <plurals name="votes">
+        <item quantity="one">%d voto</item>
+        <item quantity="many">%d votos</item>
+        <item quantity="other">%d votos</item>
+    </plurals>
+    <string name="mode_offline_caption">Somente downloads</string>
+    <string name="vote_listen_first">Ouvir primeiro</string>
+    <string name="mode_online_caption">Transmite e reproduz downloads</string>
+    <string name="mode_online">Online</string>
+    <string name="mode_offline">Offline</string>
+    <string name="mode_cd_online">Online. As músicas não baixadas são transmitidas</string>
+    <string name="mode_cd_offline">Offline. Só tocam as músicas baixadas</string>
+    <string name="track_options_view_artist">Ver artista</string>
+</resources>

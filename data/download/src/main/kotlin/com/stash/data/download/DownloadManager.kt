@@ -199,6 +199,8 @@ class DownloadManager @Inject constructor(
     private val soundCloudDownloads: SoundCloudDownloads? = null,
     /** Keeps the cover a download embeds as the song's cover on the phone, with its file. */
     private val downloadedArt: com.stash.data.download.files.DownloadedArtRecorder? = null,
+    /** The names an edited song came with: every source below is asked by them, and the file gets the listener's. */
+    private val songEdits: com.stash.core.data.library.SongEdits? = null,
 ) {
 
     // The extra buffer keeps intermediate tryEmit()s from being dropped whenever the
@@ -317,7 +319,9 @@ class DownloadManager @Inject constructor(
     /**
      * Executes the download pipeline for a single track.
      */
-    private suspend fun executeDownload(track: Track, preResolvedUrl: String?): TrackDownloadResult {
+    private suspend fun executeDownload(row: Track, preResolvedUrl: String?): TrackDownloadResult {
+        // From here on the song is looked for by the names it came with; what goes into its file is read from its row again.
+        val track = asItCame(row)
         if (track.soundCloudId != null || track.source == com.stash.core.model.MusicSource.SOUNDCLOUD) {
             val result = soundCloudDownloads?.download(track) { progress ->
                 emitProgress(track.id, progress, DownloadStatus.DOWNLOADING)
@@ -365,7 +369,7 @@ class DownloadManager @Inject constructor(
             DownloadMode.LOSSLESS -> downloadLossless(track, preResolvedUrl, fallbackOn)
             DownloadMode.AAC -> downloadAac(track, preResolvedUrl, fallbackOn)
             // Opus (smallest): YouTube only, and always Opus: the YouTube quality picks the Opus
-            // bitrate, never an AAC/m4a stream (Best and Max would otherwise prefer one).
+            // bitrate, never an AAC/m4a stream (Max would otherwise prefer one).
             // No lossless, Tidal or JioSaavn lookup.
             DownloadMode.OPUS -> {
                 Log.i(TAG, "Opus mode: YouTube for '${track.artist} - ${track.title}'")
@@ -933,7 +937,10 @@ class DownloadManager @Inject constructor(
         }
     }
 
-    internal suspend fun tryLosslessDownload(track: Track, forced: Boolean = false): TrackDownloadResult? {
+    private suspend fun asItCame(track: Track): Track = songEdits?.asItCame(track) ?: track
+
+    internal suspend fun tryLosslessDownload(row: Track, forced: Boolean = false): TrackDownloadResult? {
+        val track = asItCame(row) // "Find in FLAC" comes straight here.
         val query = TrackQuery(
             artist = track.artist,
             title = track.title,

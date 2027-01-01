@@ -39,10 +39,12 @@ class NoLastFmSessionException : Exception("Last.fm is not connected")
  * Every case stamps the row's `*_saved_at` (a second heart neither asks nor
  * sends again), the ownership record always written first. An unlike fires only
  * on a row stamped at or after [LikeOwnership.stampEpoch] that isn't recorded as
- * the service's own; anything else is left on the service, its stamp cleared so
- * a later heart asks again. Builds before the epoch stamped every like they sent,
- * also songs already in the listener's Spotify Liked Songs, and un-hearting one
- * deleted their own years-old like.
+ * the service's own, and only in the account it was made in ([LikeAccounts]: in
+ * another the same song may be liked by the listener); anything else is left on the
+ * service, its stamp cleared so a later heart asks again. Builds before the epoch
+ * stamped every like they sent, also songs already in the listener's Spotify Liked
+ * Songs, and un-hearting one deleted their own years-old like. Once a restore has
+ * swapped the library, nothing more is sent or written down ([sameLibrary]).
  *
  * Parallelism: three destinations fire concurrently. Total time =
  * slowest single-destination time, not sum.
@@ -57,6 +59,7 @@ class LikeDestinationDispatcher internal constructor(
     private val lastFmSessionPreference: com.stash.core.data.lastfm.LastFmSessionPreference,
     private val likedThere: LikedThereCheck,
     private val ownership: LikeOwnership,
+    private val accounts: LikeAccounts,
 ) {
     @Inject constructor(
         spotifyLibraryClient: SpotifyLibraryApiClient,
@@ -67,6 +70,7 @@ class LikeDestinationDispatcher internal constructor(
         lastFmSessionPreference: com.stash.core.data.lastfm.LastFmSessionPreference,
         likedThere: ServiceLikedThereCheck,
         ownership: LikeOwnership,
+        accounts: ServiceLikeAccounts,
     ) : this(
         spotifyLibraryClient,
         ytMusicLibraryClient,
@@ -76,6 +80,7 @@ class LikeDestinationDispatcher internal constructor(
         lastFmSessionPreference,
         likedThere as LikedThereCheck,
         ownership,
+        accounts as LikeAccounts,
     )
 
     suspend fun like(
@@ -89,12 +94,11 @@ class LikeDestinationDispatcher internal constructor(
     }
 
     private suspend fun fireDestination(track: Track, dest: Destination): Result<Unit> {
-        if (alreadySaved(track, dest)) {
-            Log.d(TAG, "skip $dest for track ${track.id} — already saved")
-            return Result.success(Unit)
-        }
-
         return try {
+            if (alreadySaved(track, dest) && !savedInAnotherAccount(track, dest)) {
+                Log.d(TAG, "skip $dest for track ${track.id} — already saved")
+                return Result.success(Unit)
+            }
             when (dest) {
                 Destination.STASH -> {
                     stashLikedRepository.add(track.id)
@@ -175,6 +179,7 @@ class LikeDestinationDispatcher internal constructor(
         }
 
         return try {
+            sameLibrary()
             when (dest) {
                 Destination.STASH -> {
                     stashLikedRepository.remove(track.id)
@@ -182,14 +187,10 @@ class LikeDestinationDispatcher internal constructor(
                 Destination.SPOTIFY -> {
                     val uri = track.spotifyUri ?: throw NoSpotifyUriException()
                     spotifyLibraryClient.removeTracks(listOf(uri))
-                    runCatching { trackDao.clearSpotifySaved(track.id) }
-                        .onFailure { Log.w(TAG, "clearSpotifySaved failed for ${track.id}", it) }
                 }
                 Destination.YT_MUSIC -> {
                     val videoId = track.youtubeId ?: throw NoYouTubeIdException()
                     ytMusicLibraryClient.removeLike(videoId)
-                    runCatching { trackDao.clearYtMusicSaved(track.id) }
-                        .onFailure { Log.w(TAG, "clearYtMusicSaved failed for ${track.id}", it) }
                 }
                 Destination.LAST_FM -> {
                     // Only reached when lastFmLovedAt is set and the love isn't
@@ -204,10 +205,9 @@ class LikeDestinationDispatcher internal constructor(
                         track = track.title,
                         loved = false,
                     ).getOrThrow()
-                    runCatching { trackDao.clearLastFmLoved(track.id) }
-                        .onFailure { Log.w(TAG, "clearLastFmLoved failed for ${track.id}", it) }
                 }
             }
+            bookkeep("clear $dest stamp") { clearStamp(track.id, dest) }
             Result.success(Unit)
         } catch (ce: CancellationException) {
             throw ce
@@ -249,13 +249,15 @@ class LikeDestinationDispatcher internal constructor(
         send: suspend () -> Unit,
         stamp: suspend (Long) -> Unit,
     ) {
+        val whose = accountTold(dest)
         if (there == LikedThere.YES) {
             Log.d(TAG, "skip $dest for track ${track.id} — already liked there; it stays the listener's own")
         } else {
+            sameLibrary()
             send()
         }
         val now = System.currentTimeMillis()
-        if (there == LikedThere.NO) {
+        if (there == LikedThere.NO && whose) {
             bookkeep("stamp $dest like") {
                 ownership.stampEpoch(now)
                 stamp(now)
@@ -272,6 +274,7 @@ class LikeDestinationDispatcher internal constructor(
 
     private suspend fun bookkeep(what: String, block: suspend () -> Unit) {
         try {
+            sameLibrary()
             block()
         } catch (ce: CancellationException) {
             throw ce
@@ -279,6 +282,12 @@ class LikeDestinationDispatcher internal constructor(
             Log.w(TAG, "$what failed", t)
         }
     }
+
+    /**
+     * Asked right before a like or unlike goes out, and before its stamp is written: the song's row number and whose like it is
+     * ([LikeOwnership]) are another song's once a restore has swapped the library.
+     */
+    private fun sameLibrary() = check(!ownership.swapped()) { "The library was restored from a backup meanwhile." }
 
     /**
      * Why the like on [dest] stays on the service, or null when it is Stash's to take back: stamped at or after the epoch and
@@ -290,6 +299,8 @@ class LikeDestinationDispatcher internal constructor(
         when {
             stamp == null -> "never saved by Stash"
             epoch == null || stamp < epoch -> "stamped by a build that never asked the service first"
+            !accountTold(dest) -> "whose account it is there couldn't be told"
+            savedInAnotherAccount(track, dest) -> "it was liked in another account"
             ownership.isLikedByService(dest, track.id) -> "the like there is the listener's own"
             else -> null
         }
@@ -298,6 +309,18 @@ class LikeDestinationDispatcher internal constructor(
     } catch (t: Throwable) {
         Log.w(TAG, "couldn't read whose $dest like track ${track.id} is; leaving it alone", t)
         "whose it is couldn't be read"
+    }
+
+    /**
+     * False when it can't be told who hearts on [dest] go to, though it could before: maybe to another account, so no like there
+     * counts as Stash's until it can.
+     */
+    private suspend fun accountTold(dest: Destination): Boolean = accounts.current(dest) != null || ownership.account(dest) == null
+
+    /** [track]'s stamp for [dest] is from before hearts there went to another account ([LikeOwnership.accountSince]). */
+    private suspend fun savedInAnotherAccount(track: Track, dest: Destination): Boolean {
+        val stamp = stampOf(track, dest) ?: return false
+        return dest != Destination.STASH && stamp < (ownership.accountSince(dest) ?: 0L)
     }
 
     private fun stampOf(track: Track, dest: Destination): Long? = when (dest) {

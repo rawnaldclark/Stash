@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying.ui
 
 import android.app.Activity
+import androidx.compose.ui.res.stringResource
+import com.stash.feature.nowplaying.R
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
@@ -78,6 +80,7 @@ import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.toBitmap
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.LocalIsDarkTheme
 import com.stash.core.ui.theme.LocalStashColors
 import com.stash.core.ui.theme.StashDarkColorScheme
@@ -90,6 +93,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.stash.core.ui.theme.TvHighlight
 
 /** The crossfade from one page to the next. */
 private const val PAGE_FADE_MS = 2_200L
@@ -224,8 +228,14 @@ internal class FullArtState {
     /** The last tick found nothing moving: the loop rested, so this tick comes a still tick later. */
     private var resting = false
 
-    /** [pending] is a new song's front: it fades in over [SONG_FADE_MS]. */
+    /** [pending] is a new song's front, or this song's new cover: it fades in over [SONG_FADE_MS]. */
     private var pendingIsNewSong = false
+
+    /** Set from the layer on each composition: the song [pages] are of. */
+    internal var song: Any? = null
+
+    /** The song the page on screen was put there for: until [newSong], [pages] can be the next song's already. */
+    private var songShown: Any? = null
 
     /** Wakes a still frame loop ([awaitWake]) at once: a page is pending, or one just loaded. */
     private val wakeups = Channel<Unit>(Channel.CONFLATED)
@@ -245,6 +255,7 @@ internal class FullArtState {
     /** Opened on [start] (the page the square art was showing); the pages go on from there. */
     fun open(now: Long, position: Long, start: Int) {
         if (pages.isEmpty()) return
+        songShown = song
         songMs = position
         lastFrameMs = now
         openedMs = now
@@ -281,6 +292,7 @@ internal class FullArtState {
 
     /** A new song: its front, faded to over the page the last one ended on. */
     fun newSong(now: Long) {
+        songShown = song
         songMs = 0L
         settleUntilMs = now + NEW_SONG_SETTLE_MS
         offset = 0
@@ -360,6 +372,10 @@ internal class FullArtState {
             segment = at
             pending = pageFor(at)
             pendingIsNewSong = newSongFront
+        } else if (pending == null && song == songShown && shown.lastOrNull()?.let { top -> pages.none { it.key == top.page.key } } == true) {
+            // The song on screen has another cover now (the listener chose one): not at its next turn, which can be 20 s away.
+            pending = pageFor(at)
+            pendingIsNewSong = true
         }
         // A page that can't load is passed over for the one after it.
         var skips = 0
@@ -457,7 +473,7 @@ internal fun FullArtTheme(on: Boolean, content: @Composable () -> Unit) {
         LocalIsDarkTheme provides (on || LocalIsDarkTheme.current),
         LocalStashColors provides (if (on) StashExtendedColorsDark else LocalStashColors.current),
     ) {
-        MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes, content = content)
+        MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) { TvHighlight(content) }
     }
 }
 
@@ -544,6 +560,7 @@ internal fun FullArtLayer(
     val currentOnPage by rememberUpdatedState(onPage)
     SideEffect {
         state.pages = pages
+        state.song = trackKey
         state.schedule = schedule
         state.loaded = loaded
         state.onPage = { currentOnPage(it) }
@@ -553,6 +570,7 @@ internal fun FullArtLayer(
     val currentStart by rememberUpdatedState(startPage)
     // The open waits a frame: by then the song (and its pages) may have changed.
     val currentPages by rememberUpdatedState(pages)
+    val currentTrack by rememberUpdatedState(trackKey)
     val currentSchedule by rememberUpdatedState(schedule)
     // Nothing to pan with Full art pan off, or with lyrics up over the (invisible) art.
     val pans = panDpPerS > 0f && artShown
@@ -563,6 +581,7 @@ internal fun FullArtLayer(
         if (target) {
             val now = withFrameMillis { it }
             state.pages = currentPages
+            state.song = currentTrack
             state.schedule = currentSchedule
             state.open(now, currentPosition(), currentStart)
         }
@@ -655,15 +674,18 @@ internal fun FullArtLayer(
         )
 
         // The art: from the square to the full width, its foot melting into the blend.
+        val artDescription = topPage?.description ?: stringResource(R.string.np_cd_album_art)
+        val nextPageLabel = stringResource(R.string.np_a11y_next_page)
+        val prevPageLabel = stringResource(R.string.np_a11y_prev_page)
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
                 .semantics {
-                    contentDescription = topPage?.description ?: "Album art"
+                    contentDescription = artDescription
                     if (pages.size > 1) {
                         customActions = listOf(
-                            CustomAccessibilityAction("Next page") { state.turn(1); true },
-                            CustomAccessibilityAction("Previous page") { state.turn(-1); true },
+                            CustomAccessibilityAction(nextPageLabel) { state.turn(1); true },
+                            CustomAccessibilityAction(prevPageLabel) { state.turn(-1); true },
                         )
                     }
                 }
@@ -744,18 +766,20 @@ internal fun FullArtLayer(
         )
 
         // Discogs' API terms: "Data provided by Discogs." directly next to its data, linked to its
-        // page there (the exact words are theirs). Quiet, so it sits in the art.
-        val discogs = topPage?.discogsPage
+        // page there (the exact words are theirs). Quiet, so it sits in the art. A page still fading out
+        // under the next one shows its picture too, so its credit stays until it is covered.
+        val discogs = discogsOnScreen(state.shown)
         if (discogs != null) {
             val uriHandler = LocalUriHandler.current
             Text(
-                text = "Data provided by Discogs",
+                text = stringResource(R.string.np_discogs_credit),
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.5f),
                 modifier = Modifier
                     .windowInsetsPadding(WindowInsets.statusBars)
                     .padding(start = 24.dp, top = 60.dp)
                     .graphicsLayer { alpha = state.grow.value * artAlpha.value }
+                    .tvFocusRingAround()
                     .clickable(enabled = artShown) { runCatching { uriHandler.openUri(discogs) } },
             )
         }
@@ -789,6 +813,9 @@ internal fun FullArtSwipe(state: FullArtState, modifier: Modifier = Modifier) {
             },
     )
 }
+
+/** The Discogs page the credit links to: the newest on screen with a picture from there, else null. */
+internal fun discogsOnScreen(shown: List<Shown>): String? = shown.lastOrNull { it.page.discogsPage != null }?.page?.discogsPage
 
 private fun fadeAlpha(index: Int, now: Long, shown: Shown, still: Boolean): Float {
     if (index == 0 || still) return 1f

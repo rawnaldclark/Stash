@@ -12,6 +12,7 @@ import com.stash.core.model.MusicSource
 import com.stash.core.model.PlaylistType
 import com.stash.core.model.SyncMode
 import com.stash.core.model.Track
+import com.stash.data.spotify.SpotifyLibrary
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -42,6 +43,9 @@ class SpotifyLikedThereMainAccountTest {
     private val now = System.currentTimeMillis()
     private val hour = 60L * 60 * 1_000
     private var completeAt: Long? = null
+
+    /** What Spotify itself says; null: it doesn't, and the synced Liked Songs have to do. */
+    private var saved: Boolean? = null
 
     @Before fun setUp() {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), StashDatabase::class.java)
@@ -81,6 +85,7 @@ class SpotifyLikedThereMainAccountTest {
         lastFmApiClient = mockk(relaxed = true),
         lastFmSessionPreference = mockk(relaxed = true),
         likedSongsFetch = mockk<SpotifyLikedSongsFetch> { coEvery { completeAt() } answers { completeAt } },
+        spotifyLibrary = mockk<SpotifyLibrary> { coEvery { isInLibrary(any()) } answers { saved } },
     )
 
     private val extraLiked = SpotifyPlaylistIds.extraLikedSongs("sam")
@@ -122,6 +127,23 @@ class SpotifyLikedThereMainAccountTest {
         assertEquals(LikedThere.YES, check.onSpotify(Track(id = mainSong, title = "main", artist = "Artist", spotifyUri = "spotify:track:main")))
         // Not liked on the main account: Stash sends it there (and may take its own like back later).
         assertEquals(LikedThere.NO, check.onSpotify(Track(id = extraSong, title = "extra", artist = "Artist", spotifyUri = "spotify:track:extra")))
+    }
+
+    @Test fun `Spotify's own answer stands above the synced Liked Songs`() = runTest {
+        val inCopy = Track(id = song("main"), title = "main", artist = "Artist", spotifyUri = "spotify:track:main")
+        likedRow(SpotifyPlaylistIds.MAIN_LIKED_SONGS, now - hour, inCopy.id)
+
+        // Taken out on Spotify since the sync: the heart goes out, and is Stash's to take back.
+        saved = false
+        assertEquals(LikedThere.NO, check().onSpotify(inCopy))
+        saved = null
+        assertEquals(LikedThere.YES, check().onSpotify(inCopy))
+
+        // Never synced: only Spotify can say.
+        val other = Track(id = song("other"), title = "other", artist = "Artist", spotifyUri = "spotify:track:other")
+        assertEquals(LikedThere.UNKNOWN, check().onSpotify(other))
+        saved = true
+        assertEquals(LikedThere.YES, check().onSpotify(other))
     }
 
     @Test fun `a fresh extra Liked Songs doesn't make a stale main one answer`() = runTest {

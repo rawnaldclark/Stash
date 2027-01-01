@@ -6,6 +6,8 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.data.files.LocalFileOps
+import com.stash.core.data.library.SongEdits
 import com.stash.core.data.prefs.LibraryLayout
 import com.stash.core.data.prefs.StoragePreference
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -17,6 +19,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -48,6 +51,8 @@ class FileOrganizer @Inject constructor(
     @ApplicationContext private val context: Context,
     private val storagePreference: StoragePreference,
     private val trackDao: TrackDao,
+    private val songEdits: SongEdits? = null,
+    private val localFileOps: LocalFileOps = LocalFileOps(context),
 ) {
     /** Root directory for all internally-stored downloaded music files. */
     private val musicDir: File get() = File(context.filesDir, "music").also { it.mkdirs() }
@@ -271,7 +276,10 @@ class FileOrganizer @Inject constructor(
                     album = album,
                     title = title,
                     playlistName = playlistName,
-                ) ?: return com.stash.core.data.library.FileExistenceResult(exists = false)
+                ) ?: songEdits?.of(trackId)?.let { first ->
+                    // The listener renamed the song: its file still has the name the first words gave it.
+                    resolveInIndex(snap.index, snap.layout, first.artist, first.album, first.title, playlistName)
+                } ?: return com.stash.core.data.library.FileExistenceResult(exists = false)
                 val freshUri = match.uri.toString()
                 return com.stash.core.data.library.FileExistenceResult(
                     exists = true,
@@ -429,13 +437,13 @@ class FileOrganizer @Inject constructor(
         musicDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     /**
-     * Storage-mode-aware total music size on disk. Walks the right place
-     * based on the user's [StoragePreference]:
-     *  - Internal mode (default): walks `filesDir/music`
-     *  - SAF mode (user picked an external folder): walks the persisted
-     *    tree URI, one provider query per folder ([sumDocumentTree])
+     * What the downloads take up, wherever they are. The number of songs beside it counts them all, so the size does too:
+     *  - `filesDir/music`, always: songs saved before a folder was picked stay there until they are moved
+     *  - the picked folder, if there is one: its persisted tree URI, one provider query per folder ([sumDocumentTree])
+     *  - songs anywhere else (a folder picked before, an import), by the sizes on their rows ([TrackDao.getSizeOutside]):
+     *    Stash may no longer be allowed to look into that folder
      *
-     * Returns the sum of every file under that root regardless of DB state.
+     * The first two are the sum of every file under those roots regardless of DB state.
      * Used by Home to display Storage truthfully on legacy libraries where
      * `tracks.file_size_bytes` is unreliable (many older download paths
      * left it at 0 and the backfill couldn't recover it).
@@ -445,12 +453,37 @@ class FileOrganizer @Inject constructor(
      */
     suspend fun computeMusicLibrarySize(): LibrarySizeBreakdown {
         val externalUri = storagePreference.externalTreeUri.first()
-        return if (externalUri != null) {
-            walkSafTree(externalUri)
-        } else {
-            walkInternalDir()
-        }
+        val internal = walkInternalDir()
+        val folder = externalUri?.let(::walkSafTree)
+        val treeDocuments = externalUri?.let { "$it/document/" }
+        val folderDocuments = externalUri?.let { documentsUnder(rootDocumentId(it)) }
+        sizeSongsElsewhere(treeDocuments, folderDocuments)
+        val elsewhere = trackDao.getSizeOutside(treeDocuments, folderDocuments)
+        return LibrarySizeBreakdown(
+            totalBytes = internal.totalBytes + (folder?.totalBytes ?: 0) + elsewhere.totalBytes,
+            losslessBytes = internal.losslessBytes + (folder?.losslessBytes ?: 0) + elsewhere.losslessBytes,
+            losslessFileCount = internal.losslessFileCount + (folder?.losslessFileCount ?: 0) + elsewhere.losslessCount,
+            inStashBytes = internal.totalBytes,
+        )
     }
+
+    /**
+     * Saves the size of the songs elsewhere that have none: a sync's downloads into a picked folder were saved with 0 up to
+     * 0.9.130, so they vanished from "Storage used" once another place was picked. Stash keeps its leave to read a folder
+     * it was given, so the file still says it. One that doesn't (a card that's out, a file that's gone) is asked again
+     * after the next start, not at every walk.
+     */
+    private suspend fun sizeSongsElsewhere(treeDocuments: String?, folderDocuments: String?) {
+        val unsized = trackDao.getUnsizedOutside(treeDocuments, folderDocuments).filterNot { it.id in unsizable }
+        if (unsized.isEmpty()) return
+        val sizes = unsized.associate { it.id to localFileOps.sizeBytes(it.filePath) }
+        unsizable += sizes.filterValues { it <= 0 }.keys
+        val known = sizes.filterValues { it > 0 }
+        if (known.isNotEmpty()) trackDao.setFileSizes(known)
+    }
+
+    /** The songs whose file didn't say its size ([sizeSongsElsewhere]). */
+    private val unsizable: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
     private fun walkInternalDir(): LibrarySizeBreakdown {
         var total = 0L
@@ -467,6 +500,14 @@ class FileOrganizer @Inject constructor(
         return LibrarySizeBreakdown(total, lossless, losslessCount)
     }
 
+    /** The folder the user picked, read the way DocumentFile.fromTreeUri reads it. */
+    private fun rootDocumentId(treeUri: Uri): String =
+        if (DocumentsContract.isDocumentUri(context, treeUri)) {
+            DocumentsContract.getDocumentId(treeUri)
+        } else {
+            DocumentsContract.getTreeDocumentId(treeUri)
+        }
+
     /**
      * Walks a SAF tree URI counting/sizing every file recursively, with ONE
      * provider query per folder: its children, projected to id, MIME type,
@@ -482,13 +523,7 @@ class FileOrganizer @Inject constructor(
      */
     private fun walkSafTree(treeUri: Uri): LibrarySizeBreakdown {
         val resolver = context.contentResolver
-        // The folder the user picked, read the way DocumentFile.fromTreeUri reads it.
-        val rootId = if (DocumentsContract.isDocumentUri(context, treeUri)) {
-            DocumentsContract.getDocumentId(treeUri)
-        } else {
-            DocumentsContract.getTreeDocumentId(treeUri)
-        }
-        return sumDocumentTree(rootId) { folderId ->
+        return sumDocumentTree(rootDocumentId(treeUri)) { folderId ->
             resolver.query(
                 DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, folderId),
                 SAF_CHILD_PROJECTION,
@@ -524,6 +559,14 @@ class FileOrganizer @Inject constructor(
         private val LOSSLESS_EXTENSIONS = setOf(
             "flac", "alac", "wav", "ape", "tta", "wv", "aiff",
         )
+
+        /**
+         * How the address of a file under the folder [rootId] goes on after its tree, on a phone's own storage or a card:
+         * their document ids are paths ("primary:Music/Stash"). The same file can carry the address of a folder picked
+         * before, inside this one or around it, and it is measured with this one then.
+         */
+        internal fun documentsUnder(rootId: String): String =
+            "/document/" + Uri.encode(if (rootId.endsWith(":")) rootId else "$rootId/")
 
         /** The four columns the SAF size walk reads from each folder's children. */
         private val SAF_CHILD_PROJECTION = arrayOf(
@@ -1026,4 +1069,6 @@ data class LibrarySizeBreakdown(
     val totalBytes: Long,
     val losslessBytes: Long,
     val losslessFileCount: Int,
+    /** The part of [totalBytes] in Stash's own folder, which is on the phone's storage for certain: a picked folder may be on a card. */
+    val inStashBytes: Long = totalBytes,
 )

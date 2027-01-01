@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.data.lyrics.parser.LrcLine
 import com.stash.data.lyrics.parser.TtmlLine
 
@@ -119,10 +120,11 @@ internal fun CoverLyricsLine(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = twoLines)
+            .tvFocusRingAround(corner = 8.dp, color = Color.White)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClickLabel = "Open lyrics",
+                onClickLabel = androidx.compose.ui.res.stringResource(com.stash.feature.nowplaying.R.string.np_open_lyrics),
                 onClick = onTap,
             ),
         contentAlignment = align,

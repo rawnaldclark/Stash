@@ -1,0 +1,195 @@
+---
+/**
+ * The app's ten-band equalizer, drawn: a knob per band, moving through five of its six ready-made looks (the sixth is
+ * Flat). The numbers are the app's own, in dB, from EqLooks.kt and EqMath.BAND_HZ in core/media/.../equalizer; keep
+ * them in step. CSS only. For reduced motion it rests on Vocal.
+ */
+const BANDS = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
+const LOOKS: { name: string; bands: number[] }[] = [
+  { name: 'Bass', bands: [4.5, 4.5, 3.5, 1.5, 0, 0, 0, 0, 0, 0] },
+  { name: 'Warm', bands: [2, 2, 2, 1.5, 0.5, 0, -0.5, -1, -1.5, -2] },
+  { name: 'Bright', bands: [-0.5, -0.5, 0, 0, 0, 0, 1, 2, 3, 3.5] },
+  { name: 'Vocal', bands: [-2, -2, -1.5, -0.5, 1, 2.5, 3, 2, 0.5, 0] },
+  { name: 'Quiet listening', bands: [4, 3.5, 2, 0.5, 0, 0, 0, 1, 2, 2.5] },
+];
+/** Where it stands still. */
+const REST = LOOKS[3]!;
+---
+
+<div class="equalizer">
+  <div class="top">
+    <h3>Ten-band equalizer</h3>
+    <p class="looks" aria-hidden="true">
+      {LOOKS.map((look, index) => <span class:list={{ rest: look === REST }} style={`--turn: ${index}`}>{look.name}</span>)}
+    </p>
+  </div>
+  <div class="bands" aria-hidden="true">
+    {
+      BANDS.map((_, band) => (
+        <span class="band">
+          <span
+            class="knob"
+            style={[`--db: ${REST.bands[band]}`, ...LOOKS.map((look, index) => `--look-${index}: ${look.bands[band]}`)].join('; ')}
+          />
+        </span>
+      ))
+    }
+  </div>
+  <div class="hz" aria-hidden="true">
+    {BANDS.map((band) => <span>{band}</span>)}
+  </div>
+  <p>
+    Six ready-made looks, or drag your own and save it. Bass, Treble, crossfade and loudness normalization are there
+    too.
+  </p>
+</div>
+
+<style is:global>
+  /* Registered so the knobs glide between two looks. */
+  @property --db {
+    syntax: '<number>';
+    inherits: false;
+    initial-value: 0;
+  }
+</style>
+
+<style>
+  .equalizer {
+    margin-top: clamp(36px, 4vw, 56px);
+  }
+
+  .top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  h3 {
+    font-size: clamp(1.5rem, 1.2rem + 1vw, 2.125rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+
+  /* The looks' names share one spot, and take turns. */
+  .looks {
+    display: grid;
+    flex: none;
+    font-family: var(--font-display);
+    font-size: 1.125rem;
+    font-weight: 700;
+    text-align: right;
+  }
+
+  .looks span {
+    grid-area: 1 / 1;
+    opacity: 0;
+  }
+
+  .looks .rest {
+    opacity: 1;
+  }
+
+  .bands,
+  .hz {
+    display: grid;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+
+  .bands {
+    height: clamp(170px, 18vw, 240px);
+    margin-top: 18px;
+    border-block: 2px solid currentColor;
+  }
+
+  .band {
+    position: relative;
+    display: grid;
+    place-items: center;
+  }
+
+  .band::before {
+    content: '';
+    position: absolute;
+    inset-block: 14px;
+    width: 2px;
+    background: currentColor;
+  }
+
+  .knob {
+    /* One dB, in pixels. */
+    --step: clamp(13px, 1.45vw, 19px);
+    position: relative;
+    width: clamp(20px, 2.6vw, 36px);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: currentColor;
+    transform: translateY(calc(-1 * var(--db) * var(--step)));
+  }
+
+  .hz {
+    margin-top: 8px;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    text-align: center;
+  }
+
+  .equalizer > p {
+    margin-top: 20px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .knob {
+      animation: looks 15s cubic-bezier(0.6, 0, 0.2, 1) infinite;
+    }
+
+    .looks span {
+      animation: name 15s linear infinite;
+      animation-delay: calc(var(--turn) * 3s - 15s);
+    }
+  }
+
+  @keyframes looks {
+    0%,
+    16%,
+    100% {
+      --db: var(--look-0);
+    }
+
+    20%,
+    36% {
+      --db: var(--look-1);
+    }
+
+    40%,
+    56% {
+      --db: var(--look-2);
+    }
+
+    60%,
+    76% {
+      --db: var(--look-3);
+    }
+
+    80%,
+    96% {
+      --db: var(--look-4);
+    }
+  }
+
+  @keyframes name {
+    0% {
+      opacity: 0;
+    }
+
+    2%,
+    18% {
+      opacity: 1;
+    }
+
+    20%,
+    100% {
+      opacity: 0;
+    }
+  }
+</style>

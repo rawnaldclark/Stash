@@ -2,6 +2,7 @@ package com.stash.data.download.files
 
 import android.util.Log
 import com.stash.core.common.ArtUrlSizer
+import com.stash.core.data.library.SongEdits
 import com.stash.core.model.Track
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -48,6 +49,7 @@ class AlbumArtCache @Inject constructor(
     private val fileOrganizer: FileOrganizer,
     private val httpClient: OkHttpClient,
     private val scaler: EmbedArtScaler,
+    private val songEdits: SongEdits? = null,
 ) {
     /**
      * The covers being fetched right now, by stored URL; each entry completes when its fetch is
@@ -66,8 +68,11 @@ class AlbumArtCache @Inject constructor(
      * A cover another call is fetching right now is waited for and then read from the cache,
      * not fetched again. If that fetch brought nothing (it failed, or its download was
      * cancelled), this call looks for itself, as every call used to.
+     *
+     * The cover the listener chose for the song (Edit details) comes before its address.
      */
     suspend fun resolveArt(track: Track): File? = withContext(Dispatchers.IO) {
+        if (track.id > 0) songEdits?.of(track.id)?.cover?.let(::File)?.takeIf { it.isFile }?.let { return@withContext it }
         val url = track.albumArtUrl?.takeIf { it.isNotBlank() } ?: return@withContext null
         val stored = canonicaliseUrl(url)
         val mine = CompletableDeferred<Unit>()

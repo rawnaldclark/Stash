@@ -236,6 +236,20 @@ object FirstMerge {
         }
     }
 
+    /**
+     * Phone only, not one of the shared vectors (#1110): whether the space's plain playlist ([thereName], [there]) is a copy of a
+     * read-only playlist here that a service syncs ([hereName], [here]). A computer that took the phone's library holds the
+     * service's lists as plain playlists, and the service's list has moved on since (Spotify adds and drops songs), so this is
+     * looser than [adopt]: the same folded name, and at least half the songs of the longer of the two paired by
+     * [matchOccurrences]. Two empty ones match; an empty one never matches one with songs.
+     */
+    fun copyOfServiceList(hereName: String, here: List<SongIdentity>, thereName: String, there: List<SongIdentity>): Boolean {
+        if (SongKey.fold(hereName) != SongKey.fold(thereName)) return false
+        if (here.isEmpty() || there.isEmpty()) return here.isEmpty() && there.isEmpty()
+        val both = matchOccurrences(there, here).count { it >= 0 }
+        return both * 2 >= maxOf(here.size, there.size)
+    }
+
     const val MAX_PLAYLIST_NAME = 100
 
     /** The first [n] UTF-16 units of [s], one fewer when the cut would split a surrogate pair. */

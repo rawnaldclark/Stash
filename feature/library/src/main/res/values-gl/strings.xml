@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="playlist_file_kind">Lista de reproducción</string>
+    <string name="library_playlist_deleted_on_all_devices">Está borrado de tódolos teus dispositivos.</string>
+    <string name="library_tab_songs">Cancións</string>
+    <string name="library_empty_body_connected">As cancións das listas de reproducción que sincronices amosaranse aquí. Tamén podes atopar cancións en Buscar, ou importar arquivos de audio deste teléfono.</string>
+    <string name="library_empty_body_not_connected">Conecta Spotify ou Youtube Music e ad túas listas de reproducción amosaranse aquí. Tamén podes atopar cancións en Buscar, ou importar arquivos de audio deste teléfono.</string>
+    <string name="library_empty_sync">Sincroniza-las túas listas de reproducción</string>
+    <string name="library_empty_connect">Conectar un servicio de música</string>
+    <string name="library_empty_search">Atopar cancións en Buscar</string>
+    <string name="library_empty_import">Importar deste teléfono</string>
+    <string name="library_tab_liked">Marcado como Gústame</string>
+    <string name="library_tab_albums">Álbumes</string>
+    <string name="library_empty_title">Ainda non hai cancións</string>
+    <string name="playlist_file_cant_open">Non se puido abrir este arquivo.</string>
+    <string name="playlist_file_from">Dun arquivo</string>
+    <string name="playlist_file_nothing">Nada neste arquivo que se poida ler</string>
+    <string name="playlist_file_links">Este arquivo é unha lista de enlaces. Engádeos de un en un con +&gt;Engadir dende un enlace.</string>
+    <string name="library_import_playlist_file">Importar un arquivo de listas de reproducción</string>
+    <string name="link_import_retry">Volver a tentar</string>
+    <string name="library_playlist_removed_on_all_devices">Borrado de tódolos teus dispositivos.</string>
+    <string name="library_tab_playlists">Listas de reproducción</string>
+    <string name="library_tab_artists">Artistas</string>
+</resources>

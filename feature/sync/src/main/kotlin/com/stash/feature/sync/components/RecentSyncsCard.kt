@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.stash.core.ui.components.GlassCard
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.SpaceGrotesk
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.common.extensions.pluralize
@@ -102,6 +103,7 @@ private fun RecentSyncRowItem(row: RecentSyncRow) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .tvFocusRingAround(above = 0.dp)
             .clickable { expanded = !expanded }
             .animateContentSize()
             .padding(vertical = 11.dp),

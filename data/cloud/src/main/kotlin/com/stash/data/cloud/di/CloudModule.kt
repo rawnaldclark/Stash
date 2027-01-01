@@ -156,6 +156,7 @@ object CloudModule {
         session = ResumableUpload(client.newBuilder().writeTimeout(60, TimeUnit.SECONDS).build(), gate, files),
         files = files,
         naming = naming,
+        restored = { settings.restoredAt.value != null },
     )
 
     @Provides

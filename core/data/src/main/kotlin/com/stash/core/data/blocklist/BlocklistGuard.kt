@@ -12,6 +12,7 @@ import com.stash.core.data.db.dao.fileUsedByAnotherTrack
 import com.stash.core.data.db.entity.TrackBlocklistEntity
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.library.CanonicalRecomputeState
+import com.stash.core.data.library.FirstNames
 import com.stash.core.data.sync.TrackMatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -47,6 +48,8 @@ class BlocklistGuard @Inject constructor(
     private val fileDeleter: FileDeleter,
     private val matcher: TrackMatcher,
     private val canonicalRecompute: CanonicalRecomputeState,
+    /** The lyrics files beside a song, which go with its file. Null only in tests that don't need it. */
+    private val lyricsFiles: com.stash.core.data.files.SongLyricsFiles? = null,
 ) {
 
     /** Identity check by raw fields. Used by sync workers reading from snapshots. */
@@ -60,10 +63,10 @@ class BlocklistGuard @Inject constructor(
         return blocklistDao.isBlocked(key, spotifyUri, youtubeId)
     }
 
-    /** Identity check by trackId (looks up the row, then forwards). */
+    /** Identity check by trackId (looks up the row, then forwards). A renamed song goes by the names it came with. */
     suspend fun isBlockedByTrackId(trackId: Long): Boolean {
         val track = trackDao.getById(trackId) ?: return false
-        return isBlocked(track.artist, track.title, track.spotifyUri, track.youtubeId)
+        return isBlocked(FirstNames.artistOf(track), FirstNames.titleOf(track), track.spotifyUri, track.youtubeId)
     }
 
     /**
@@ -75,9 +78,22 @@ class BlocklistGuard @Inject constructor(
         blocklistDao.findByKey(BlocklistKey.fromStoredCanonicals(canonicalArtist, canonicalTitle)) != null
 
     /**
+     * Whether blocking [track] would reach another row that a playlist other than [exceptPlaylistId] holds: the key is the
+     * song's words, so the same song from the other service, or another version of it, goes by the same one. The library
+     * would hide that row while the block stands, and the next sync would take it out of its synced playlists. A song the
+     * listener renamed goes by the names it came with, as [block] keeps it.
+     */
+    suspend fun reachesSongInAnotherPlaylist(track: TrackEntity, exceptPlaylistId: Long): Boolean =
+        trackDao.findAllByCanonicalIdentity(
+            title = matcher.canonicalTitle(FirstNames.titleOf(track)),
+            artist = matcher.canonicalArtist(FirstNames.artistOf(track)),
+        ).any { it.id != track.id && trackDao.countOtherPlaylistsClaimingTrack(it.id, exceptPlaylistId) > 0 }
+
+    /**
      * Atomic block. Inserts a blocklist entry, hard-deletes every
      * `playlist_tracks` row referencing this track id, deletes any
-     * `download_queue` rows, deletes the audio + art files, and deletes
+     * `download_queue` rows, deletes the audio (its download, see
+     * [fileToDeleteWithBlock]), lyrics and art files, and deletes
      * the `tracks` row itself. Row deletes happen in one Room transaction.
      *
      * File deletes happen OUTSIDE the transaction to avoid holding a write
@@ -86,9 +102,13 @@ class BlocklistGuard @Inject constructor(
      * the current integrity worker does NOT walk the music directory
      * looking for orphans, so add a periodic file-orphan sweep separately
      * if that ever becomes a real issue.
+     *
+     * A song the listener renamed (Edit details) is blocked by the names it came with, as its stored canonical words are: that
+     * is how a sync brings it again. By theirs it would come back, and a song that really has that name would be hidden. The
+     * list of blocked songs shows theirs.
      */
     suspend fun block(track: TrackEntity, source: BlockSource) {
-        val key = BlocklistKey.of(track.artist, track.title, matcher)
+        val key = BlocklistKey.of(FirstNames.artistOf(track), FirstNames.titleOf(track), matcher)
         val entry = TrackBlocklistEntity(
             canonicalKey = key,
             artist = track.artist,
@@ -99,7 +119,10 @@ class BlocklistGuard @Inject constructor(
             blockedFrom = source.name,
         )
         // Not a file another song still plays from (two rows can share one).
-        track.filePath?.takeUnless { trackDao.fileUsedByAnotherTrack(it, track.id) }?.let(fileDeleter::delete)
+        track.fileToDeleteWithBlock()?.takeUnless { trackDao.fileUsedByAnotherTrack(it, track.id) }?.let { path ->
+            fileDeleter.delete(path)
+            lyricsFiles?.deleteBeside(track.id, path)
+        }
         // Nor a cover another song still shows (an album's songs share one cover file).
         track.albumArtPath?.takeUnless { trackDao.artUsedByAnotherTrack(it, track.id) }?.let(fileDeleter::delete)
 

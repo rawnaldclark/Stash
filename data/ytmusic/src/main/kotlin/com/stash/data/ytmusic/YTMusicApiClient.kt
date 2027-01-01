@@ -2,6 +2,7 @@ package com.stash.data.ytmusic
 
 import android.util.Log
 import com.stash.core.common.extensions.toCanonical
+import com.stash.core.common.sameRelease
 import com.stash.core.common.splitArtistCredits
 import com.stash.core.model.SyncResult
 import com.stash.data.ytmusic.model.AlbumDetail
@@ -51,6 +52,8 @@ import javax.inject.Singleton
 class YTMusicApiClient @Inject constructor(
     private val innerTubeClient: InnerTubeClient,
 ) {
+    /** Whether YouTube refuses searches just now ([YouTubeSearchGate]): a caller with many to make stops, one in a hurry doesn't ask. */
+    val searchRefused: Boolean get() = innerTubeClient.searchGate.refuses
 
     companion object {
         private const val TAG = "StashYTApi"
@@ -70,6 +73,8 @@ class YTMusicApiClient @Inject constructor(
          * system, so [getPlaylistTracks] works without modification.
          */
         private const val BROWSE_LIBRARY_PLAYLISTS = "FEmusic_liked_playlists"
+
+        private const val HTTP_UNAUTHORIZED = 401
 
         /**
          * Library Albums tab — albums the user saved (heart/"Add to library"
@@ -198,6 +203,25 @@ class YTMusicApiClient @Inject constructor(
         } else {
             SyncResult.Success(mixes)
         }
+    }
+
+    /**
+     * Whether the stored sign-in no longer works, asked of the page a sync reads the account's playlists from.
+     *
+     * YouTube answers a dead sign-in as it would a visitor: no error, an empty library. Every sync then "worked"
+     * and found nothing new, for weeks (ParaliyzedEvo/Stash#481). Its own mark on the answer ([signedInMark]) is
+     * what tells that from an account with no playlists. A dead sign-in with a Brand Account profile picked (#664)
+     * is refused instead (401).
+     *
+     * True only when YouTube says so: refused, or marked signed out with no playlist on the page. No answer, any
+     * other refusal or an answer without the mark is false: a wrong "expired" would stop the sync of a library that
+     * is fine.
+     */
+    suspend fun isSignInExpired(): Boolean {
+        val outcome = innerTubeClient.browseOutcome(BROWSE_LIBRARY_PLAYLISTS)
+        if (outcome.statusCode == HTTP_UNAUTHORIZED) return true
+        val page = outcome.body ?: return false
+        return signedInMark(page) == false && parseUserPlaylists(page).isEmpty()
     }
 
     /**
@@ -727,6 +751,11 @@ class YTMusicApiClient @Inject constructor(
      *     [artist] (case-insensitive contains, either direction) — guards against
      *     a same-named album by a different artist ranking first.
      *  3. Otherwise take the first Albums-shelf result.
+     *  4. When what 1 to 3 picked is another release than [album] ("Blinding Lights
+     *     (Instrumental)" for "Blinding Lights"; "Plastic Hearts", the act's best known one, for
+     *     "Flowers"), the release titled as asked, by [artist], is opened instead: from the same
+     *     answer, else from the albums-filtered search, which lists more. With neither, the pick
+     *     stands, and the caller that knows the song asks it first (`MusicPageFinder` in core:data).
      *
      * Used by the Now Playing / Library "View Album" actions, which open
      * the real remote album page — distinct from the local Albums library
@@ -737,6 +766,27 @@ class YTMusicApiClient @Inject constructor(
      */
     suspend fun resolveAlbum(album: String, artist: String): AlbumSummary? {
         val found = searchAlbums(album, artist) as? AlbumSearch.Answered ?: return null
+        val picked = pickAlbum(found, artist) ?: return null
+        if (sameRelease(picked.title, album)) return picked
+        return releaseTitled(album, artist, found.albums)
+            ?: releaseTitled(album, artist, filteredAlbums("$album $artist"))
+            ?: picked
+    }
+
+    /** The release by [artist] whose title names [album] in the same version, an album before a single; null when none does. */
+    private fun releaseTitled(album: String, artist: String, albums: List<AlbumSummary>): AlbumSummary? =
+        albums.filter { it.artist.isNotBlank() && artistsOverlap(it.artist, artist) && sameRelease(it.title, album) }
+            .minByOrNull { if (it.releaseType.equals("Single", ignoreCase = true)) 1 else 0 }
+
+    /** [searchAlbums] by words alone, or nothing when YouTube Music didn't answer it. */
+    private suspend fun filteredAlbums(query: String): List<AlbumSummary> = try {
+        searchAlbums(query)
+    } catch (e: SearchUnavailableException) {
+        emptyList()
+    }
+
+    /** [resolveAlbum]'s first three rules. */
+    private fun pickAlbum(found: AlbumSearch.Answered, artist: String): AlbumSummary? {
         val top = found.topAlbum?.takeIf { it.artist.isNotBlank() && artistsOverlap(it.artist, artist) }
         if (top != null) {
             // An album named after its lead single (Lover, After Hours): the top card is

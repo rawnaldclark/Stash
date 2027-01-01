@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.res.stringResource
+import com.stash.feature.nowplaying.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -26,10 +28,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.data.lyrics.parser.LrcLine
 import com.stash.data.lyrics.parser.TtmlLyrics
 
@@ -42,11 +46,14 @@ import com.stash.data.lyrics.parser.TtmlLyrics
  *  - [Hidden] nothing to offer (no lyrics / instrumental / loading / error)
  *             — the bar row is absent entirely; it animates in when a fetch
  *             lands with lyrics.
+ *  - [Waiting] a song's lyrics are still being looked up, and the song before it had
+ *             the bar: its place is kept, empty ([LiveBarPlace]).
  */
 internal sealed interface LiveBarMode {
     data class Live(val lines: List<LrcLine>, val syllables: TtmlLyrics? = null) : LiveBarMode
     data object Static : LiveBarMode
     data object Hidden : LiveBarMode
+    data object Waiting : LiveBarMode
 }
 
 internal fun liveBarModeFor(state: LyricsViewState, liveEnabled: Boolean): LiveBarMode = when (state) {
@@ -61,6 +68,22 @@ internal fun liveBarModeFor(state: LyricsViewState, liveEnabled: Boolean): LiveB
         if (liveEnabled && state.attribution == null) LiveBarMode.Live(linesWithBreaks(state.lines), state.syllables) else LiveBarMode.Static
     is LyricsViewState.Plain -> LiveBarMode.Static
     else -> LiveBarMode.Hidden
+}
+
+/**
+ * What the bar shows from one song to the next. The bar's height comes out of everything above it, so a bar that went away
+ * while the next song's lyrics were looked up moved the time bar and the buttons down, and back up a second later. A tap in
+ * between falls beside the time bar, which is most likely why taps in a new song's first second did nothing on a Pixel 5
+ * (2026-12-29). The place is kept until the look-up says that there are none.
+ */
+internal class LiveBarPlace {
+    private var shown: LiveBarMode = LiveBarMode.Hidden
+
+    fun next(state: LyricsViewState, liveEnabled: Boolean): LiveBarMode {
+        val mode = liveBarModeFor(state, liveEnabled)
+        shown = if (state == LyricsViewState.Loading && shown != LiveBarMode.Hidden) LiveBarMode.Waiting else mode
+        return shown
+    }
 }
 
 /** Near-black scrim base — matches `AmbientBackground.BaseDark`. */
@@ -105,7 +128,8 @@ fun LiveLyricsBar(
     // remember(state, liveEnabled): the 250ms position ticks recompose this
     // composable every tick; without the cache each tick would re-allocate
     // a Live() wrapper.
-    val mode = remember(state, liveEnabled) { liveBarModeFor(state, liveEnabled) }
+    val place = remember { LiveBarPlace() }
+    val mode = remember(state, liveEnabled) { place.next(state, liveEnabled) }
     AnimatedVisibility(
         visible = mode != LiveBarMode.Hidden,
         enter = fadeIn(tween(400)) + expandVertically(tween(400)),
@@ -119,7 +143,9 @@ fun LiveLyricsBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClickLabel = "Open lyrics", onClick = onTap)
+                .then(
+                    if (mode == LiveBarMode.Waiting) Modifier else Modifier.tvFocusRing(color = npInk()).clickable(onClickLabel = stringResource(R.string.np_open_lyrics), onClick = onTap),
+                )
                 .then(
                     if (transparent) {
                         Modifier
@@ -198,12 +224,19 @@ fun LiveLyricsBar(
                     }
                 }
                 LiveBarMode.Static -> Text(
-                    text = "View lyrics ♪",
+                    text = stringResource(R.string.np_view_lyrics),
                     style = MaterialTheme.typography.titleSmall,
                     color = (if (darkTheme) Color.White else BarInkLight).copy(alpha = 0.45f),
                     maxLines = 1,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
+                )
+                // As high as "View lyrics", with nothing to read.
+                LiveBarMode.Waiting -> Text(
+                    text = " ",
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    modifier = Modifier.clearAndSetSemantics { },
                 )
                 LiveBarMode.Hidden -> Unit
             }

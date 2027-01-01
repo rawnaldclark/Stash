@@ -18,7 +18,7 @@ import java.util.Locale
 @Config(sdk = [33])
 class MixWordsLocalesTest {
     private val app = ApplicationProvider.getApplicationContext<Context>()
-    private val tags = listOf("en-US", "ar-SA", "de-DE", "es-ES", "fa-IR", "fil-PH", "fr-FR", "hi-IN", "ko-KR", "mr-IN", "pl-PL", "pt-BR", "ru-RU", "zh-CN")
+    private val tags = listOf("en-US", "ar-SA", "de-DE", "es-ES", "fa-IR", "fil-PH", "fr-FR", "hi-IN", "gl-ES", "it-IT", "ko-KR", "mr-IN", "pl-PL", "pt-BR", "ru-RU", "zh-CN")
 
     private fun words(tag: String): ResourceMixWords {
         val c = Configuration(app.resources.configuration).apply { setLocale(Locale.forLanguageTag(tag)) }
@@ -77,9 +77,9 @@ class MixWordsLocalesTest {
         assertWithMessage("en").that(words("en-US").span(words("en-US").monthYear(1_654_041_600_000), "x")).isEqualTo("June 2022 – x")
     }
 
-    @Test fun `a device language with no strings writes the English whole - no Italian months, no Bengali digits`() {
+    @Test fun `a device language with no strings writes the English whole - no Swedish months, no Bengali digits`() {
         val english = words("en-US")
-        for (tag in listOf("it-IT", "bn-BD", "ja-JP")) {
+        for (tag in listOf("sv-SE", "bn-BD", "ja-JP")) {
             val w = words(tag)
             assertWithMessage(tag).that(w.weekOneYear(9, 28, 2019)).isEqualTo("Around October 28, 2019")
             assertWithMessage(tag).that(w.weekYears(9, 28, 3)).isEqualTo("Around October 28, in 3 past years")

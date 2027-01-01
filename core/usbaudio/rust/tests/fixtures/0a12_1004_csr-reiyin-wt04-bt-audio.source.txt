@@ -1,0 +1,9 @@
+Page URL:      https://github.com/raspberrypi/linux/issues/3962#issuecomment-1253143378
+Downloaded:    gh api repos/raspberrypi/linux/issues/comments/1253143378 --jq .body
+               (= https://api.github.com/repos/raspberrypi/linux/issues/comments/1253143378, field "body")
+Fetched:       2026-12-21
+Posted by:     GitHub user "mildmojo", 2022-09-21T02:55:12Z (Raspberry Pi 4B, RPi OS 11 bullseye, kernel 5.15.61-v8+)
+Device name:   lsusb: "ID 0a12:1004 Cambridge Silicon Radio, Ltd REIYIN Bluetooth Audio WT04" (a USB Bluetooth audio transmitter that enumerates as a UAC1 sound card)
+Command shown: "lsusb -v" (whole-bus output inside a <details><pre> block; this file is one device's part of it)
+Cut:           lines 631-918 of the comment body (Bus line .. Device Status block); no line-ending change was needed (LF already).
+Licence:       none stated for issue comments (repository licence reported by GitHub as NOASSERTION; GitHub ToS applies)

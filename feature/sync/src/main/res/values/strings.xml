@@ -324,6 +324,8 @@
     <string name="sync_manage_tab_mixes">Mixes %1$d</string>
     <string name="sync_manage_tab_liked">Liked</string>
     <string name="sync_manage_on_phone">%1$s · on this phone</string>
+    <!-- A saved playlist whose songs aren't all downloaded yet: "120 songs · 80 on this phone". -->
+    <string name="sync_manage_on_phone_some">%1$s · %2$d on this phone</string>
     <string name="sync_manage_no_match">No playlists matching “%1$s”</string>
     <string name="sync_manage_empty">Nothing here yet. It fills in as Sync reads your account.</string>
     <string name="sync_save">Save</string>
@@ -446,6 +448,11 @@
     <string name="sync_flagged_msg_choose_different">Choose a different replacement for this track.</string>
     <string name="sync_flagged_msg_already_linked">Can\'t swap — \'%1$s\' is already linked to %2$s.</string>
     <string name="sync_flagged_msg_blocked">Can\'t swap — this song is on your blocklist.</string>
+    <string name="sync_flagged_msg_swapped">Swapped — \'%s\' now plays the version you picked.</string>
+    <string name="sync_flagged_msg_download_failed">Couldn\'t download the replacement — try again.</string>
+    <string name="sync_flagged_msg_download_failed_song">Couldn\'t download the replacement for \'%s\' — try again.</string>
+    <string name="sync_flagged_msg_save_failed">Couldn\'t save the replacement — check your storage, then try again.</string>
+    <string name="sync_flagged_msg_save_failed_song">Couldn\'t save the replacement for \'%s\' — check your storage, then try again.</string>
     <string name="sync_failed_matches_msg_focus_not_found">Couldn\'t find that song in Failed matches</string>
     <string name="sync_failed_matches_msg_preview_failed">Couldn\'t load that preview. Try again, or approve to hear the full track.</string>
 
@@ -462,9 +469,8 @@
 
     <!-- Schedule & Day of Week -->
     <string name="sync_schedule_not_scheduled">Not scheduled — pick at least one day</string>
-    <string name="sync_schedule_prefix">"Sync "</string>
-    <string name="sync_schedule_at_time">" at "</string>
-    <string name="sync_schedule_on_network">" on "</string>
+    <!-- Auto-sync schedule sentence with three tappable chips: %1$s = days (e.g. daily), %2$s = time (e.g. 3:00 AM), %3$s = network (e.g. Wi-Fi only) -->
+    <string name="sync_schedule_summary">Sync %1$s at %2$s on %3$s</string>
     <string name="sync_schedule_wifi_only">Wi-Fi only</string>
     <string name="sync_schedule_any_network">any network</string>
     <string name="sync_schedule_tap_hint">Tap any chip to change</string>
@@ -480,6 +486,12 @@
     <!-- Sync Time Bottom Sheet -->
     <string name="sync_time_title">Sync time</string>
     <string name="sync_time_set">Set</string>
+    <!-- What the arrows over and under the time do, on a TV (spoken by a screen reader) -->
+    <string name="sync_time_hour_later">An hour later</string>
+    <string name="sync_time_hour_earlier">An hour earlier</string>
+    <string name="sync_time_minutes_later">Five minutes later</string>
+    <string name="sync_time_minutes_earlier">Five minutes earlier</string>
+    <string name="sync_time_am_pm">Switch between AM and PM</string>
 
     <!-- Source Preferences Card -->
     <string name="sync_source_connected">Connected</string>

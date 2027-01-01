@@ -78,8 +78,11 @@ internal fun rememberMusicPages(
             }
         }
     }
+    val looksUpNow = viewModel.looksUp.collectAsStateWithLifecycle()
     return remember(viewModel, navController, playerSheet) {
         object : MusicPages {
+            // Read where a menu is drawn, so the mode switch changes that menu and not every screen this is provided to.
+            override val looksUp: Boolean get() = looksUpNow.value
             override fun viewArtist(song: MusicPageQuery) = viewModel.viewArtist(song, ticket())
             override fun viewAlbum(song: MusicPageQuery) = viewModel.viewAlbum(song, ticket())
         }

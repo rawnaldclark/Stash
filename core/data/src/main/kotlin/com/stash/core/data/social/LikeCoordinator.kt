@@ -49,6 +49,10 @@ data class LikeDrainReport(val sent: Int, val retryable: Int)
  *     raises [mirrorFailures] once per service per session (only while someone is listening, so a background failure is
  *     announced the next time the app is open).
  *  5. Never removes a like Stash didn't make ([LikeDestinationDispatcher]: a song already liked on the service stays theirs).
+ *  6. Never sends a heart for another song: a restore that replaces the library drops what was waiting, and stops what is on
+ *     its way ([LikeOutbox.swapped]).
+ *  7. Never sends a heart to another account than the one it was given for: it goes when someone else has signed in by the time
+ *     it would be sent ([LikeAccounts]).
  *
  * Forward-only by design (no backfill of pre-existing likes: bulk writes are the most bot-shaped action).
  *
@@ -64,6 +68,7 @@ class LikeCoordinator internal constructor(
     private val crossPlatformResolver: CrossPlatformLikeResolver,
     private val outbox: LikeOutbox,
     private val scheduler: LikeMirrorScheduler,
+    private val accounts: LikeAccounts,
     scope: CoroutineScope,
     private val minGapMs: Long,
     private val now: () -> Long = System::currentTimeMillis,
@@ -76,6 +81,7 @@ class LikeCoordinator internal constructor(
         crossPlatformResolver: CrossPlatformLikeResolver,
         outbox: LikeOutbox,
         scheduler: WorkManagerLikeMirrorScheduler,
+        accounts: ServiceLikeAccounts,
     ) : this(
         stashLikedRepository,
         likePreferences,
@@ -84,6 +90,7 @@ class LikeCoordinator internal constructor(
         crossPlatformResolver,
         outbox,
         scheduler,
+        accounts,
         CoroutineScope(SupervisorJob() + Dispatchers.IO),
         MIN_GAP_MS_DEFAULT,
     )
@@ -149,7 +156,8 @@ class LikeCoordinator internal constructor(
             val destinations = enabledDestinations()
             // Fast path: a mirroring-off install never touches the outbox
             if (destinations.isEmpty()) return
-            outbox.put(trackId, liked, destinations, now())
+            val meantFor = destinations.mapNotNull { d -> accounts.meantFor(d)?.let { d to it } }.toMap()
+            outbox.put(trackId, liked, destinations, now(), meantFor)
             // The safety net if this process dies before the in-process send below gets there
             scheduler.schedule(SAFETY_NET_DELAY_MS)
             wake.trySend(Unit)
@@ -183,6 +191,9 @@ class LikeCoordinator internal constructor(
         var groups = 0
         var sent = 0
         var pace = false
+        // Also for a switch that is off, and with nothing waiting: a change of account is only seen by someone who knew the one before
+        val asked = if (scheduler.online()) enabledDestinations() else emptySet()
+        for (destination in MIRRORED) accounts.current(destination, ask = destination in asked)
         while (groups < maxGroups) {
             val enabled = enabledDestinations()
             outbox.dropAllBut(enabled)
@@ -196,10 +207,13 @@ class LikeCoordinator internal constructor(
                 outbox.markWaitingForNetwork(eligible, now())
                 break
             }
+            val (others, group) = eligible.filter { it.trackId == head.trackId && it.liked == head.liked }.partition { meantForAnother(it) }
+            others.forEach { outbox.settle(it) }
+            tried += (others + group).map { it.seq }
+            if (group.isEmpty()) continue
             if (pace) delay(minGapMs)
-            val group = eligible.filter { it.trackId == head.trackId && it.liked == head.liked }
-            tried += group.map { it.seq }
-            val fired = fire(head.trackId, head.liked, group.mapTo(LinkedHashSet()) { it.destination })
+            // Null: a restore has begun. The hearts stay on file under the library they were given in, which an undone restore keeps.
+            val fired = fire(head.trackId, head.liked, group.mapTo(LinkedHashSet()) { it.destination }) ?: break
             var offline = false
             for (op in group) {
                 val result = fired.results[op.destination]
@@ -242,10 +256,15 @@ class LikeCoordinator internal constructor(
         LikeDrainReport(sent = sent, retryable = outbox.current().count { !it.parked })
     }
 
-    /** What sending one song's op to [destinations] came to, by service; a service missing from it had nothing to send. */
+    /** Someone else has signed in since [op] was given. */
+    private suspend fun meantForAnother(op: LikeOutboxOp): Boolean =
+        op.account != null && accounts.current(op.destination).let { it != null && it != op.account }
+
+    /** What sending one song's op came to, by service; a service missing from it had nothing to send. */
     private class Fired(val results: Map<Destination, Result<Unit>>, val called: Boolean)
 
-    private suspend fun fire(trackId: Long, liked: Boolean, destinations: Set<Destination>): Fired {
+    /** Sends one song's op to [destinations]; null when the library is no longer the one it was given in, and nothing was sent. */
+    private suspend fun fire(trackId: Long, liked: Boolean, destinations: Set<Destination>): Fired? {
         // A like queued before its row was merged into another (a duplicate) mirrors that row.
         var track = trackDao.getByIdOrMerged(trackId)?.toDomain() ?: return Fired(emptyMap(), called = false)
 
@@ -271,6 +290,9 @@ class LikeCoordinator internal constructor(
             emptyMap()
         }
         if (sendable.isEmpty()) return Fired(unresolved, called = false)
+        // After a restore this row can be another song than the one that was hearted. Asked last, once the row is read: a restore
+        // counts itself before it puts the other library in place.
+        if (outbox.swapped()) return null
         val results = if (liked) dispatcher.like(track, sendable) else dispatcher.unlike(track, sendable)
         return Fired(results + unresolved, called = true)
     }
@@ -314,6 +336,8 @@ class LikeCoordinator internal constructor(
 
     companion object {
         private const val TAG = "LikeCoordinator"
+
+        private val MIRRORED = listOf(Destination.SPOTIFY, Destination.YT_MUSIC, Destination.LAST_FM)
         private const val MIN_GAP_MS_DEFAULT = 1_500L
 
         /**

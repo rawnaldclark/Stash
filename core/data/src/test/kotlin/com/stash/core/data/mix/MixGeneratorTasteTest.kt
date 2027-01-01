@@ -51,8 +51,8 @@ class MixGeneratorTasteTest {
         val result = generator.generate(recipe(), taste = taste(avoid = avoid))
 
         assertEquals(setOf(1L, 4L, 5L), result.map { it.id }.toSet())
-        // with no taste, the whole pool as before
-        assertEquals(6, generator.generate(recipe()).size)
+        // with no taste, the whole pool: five songs, one of them there in two versions
+        assertEquals(5, generator.generate(recipe()).size)
     }
 
     @Test fun `affinity is the larger of a song's own and 0,6 of its weight, never their sum`() = runTest {

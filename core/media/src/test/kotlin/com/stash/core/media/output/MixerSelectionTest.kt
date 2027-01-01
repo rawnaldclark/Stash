@@ -239,4 +239,9 @@ class MixerSelectionTest {
         assertThat(d.bitPerfect).isTrue()
         assertThat(d.trackFormat).isEqualTo(SampleFormat.INT16)
     }
+
+    @Test fun `with Stash's own driver chosen, what it can't play is matched like Match mode`() {
+        assertThat(MixerSelection.choose(dac, HiResOutputMode.EXCLUSIVE, 96_000, 2, 1f))
+            .isEqualTo(MixerSelection.choose(dac, HiResOutputMode.MATCH_RATE, 96_000, 2, 1f))
+    }
 }

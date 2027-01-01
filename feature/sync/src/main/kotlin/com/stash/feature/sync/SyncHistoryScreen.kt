@@ -14,11 +14,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,7 +33,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.ui.components.GlassCard
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.sync.components.RecentSyncsCard
 import com.stash.feature.sync.components.SourcePreferencesCard
@@ -199,7 +200,7 @@ fun SyncHistoryScreen(
 
     // Refresh deletes rotated-out downloads, so switching to it asks first.
     if (uiState.pendingRefreshSource != null) {
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = viewModel::cancelRefreshMode,
             title = { Text(stringResource(R.string.sync_switch_to_refresh_title)) },
             text = { Text(stringResource(R.string.sync_switch_to_refresh_body)) },
@@ -218,7 +219,7 @@ fun SyncHistoryScreen(
         val changedPlaylistsSuffix = card?.let {
             " (" + pluralStringResource(R.plurals.sync_playlists_count, it.changedPlaylists, it.changedPlaylists) + ")"
         }.orEmpty()
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { confirmUndo = false },
             title = { Text(stringResource(R.string.sync_undo_dialog_title)) },
             text = { Text(stringResource(R.string.sync_undo_dialog_body, changedPlaylistsSuffix)) },

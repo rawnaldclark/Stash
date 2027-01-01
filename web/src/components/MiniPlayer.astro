@@ -1,0 +1,256 @@
+---
+/**
+ * The app's mini player, for the home page: scrolling plays the page. The line along its top is how far down you are,
+ * the title is the section in the middle of the screen, and the Download button stays in reach.
+ *
+ * All of it is CSS scroll-driven animation (no script). Each section has a view timeline narrowed to the middle line of
+ * the screen, and its title shows for as long as the section crosses that line. A browser without scroll timelines
+ * doesn't get the bar at all: the page has its own Download buttons.
+ *
+ * Only the logo's S turns, over a record that stays put, so its light stays put too (docs/logo/render.py).
+ *
+ * To add a section: give it an id, add it to TRACKS (a title up to about 18 letters, so it fits beside the button on a
+ * phone), and add its timeline to the two lists in the styles.
+ */
+import { Image } from 'astro:assets';
+import Icon from './Icon.astro';
+import record from '../assets/brand/vinyl-small-record.png';
+import letter from '../assets/brand/vinyl-small-s.png';
+import { LINKS } from '../data/site';
+
+const TRACKS = [
+  { timeline: '--play-top', title: 'Your music' },
+  { timeline: '--play-glance', title: 'At a glance' },
+  { timeline: '--play-web', title: 'In your browser' },
+  { timeline: '--play-library', title: 'One library' },
+  { timeline: '--play-lyrics', title: 'Word by word' },
+  { timeline: '--play-together', title: 'Same moment' },
+  { timeline: '--play-faq', title: 'Before you install' },
+  { timeline: '--play-community', title: 'Who makes it' },
+  { timeline: '--play-end', title: 'Press play' },
+];
+---
+
+<div class="mini">
+  <span class="line" aria-hidden="true"></span>
+  <span class="art">
+    <Image src={record} alt="" width={46} height={46} densities={[1, 2]} />
+    <Image src={letter} alt="" width={46} height={46} densities={[1, 2]} class="turning" />
+  </span>
+  <div class="track" aria-hidden="true">
+    <div class="titles">
+      {TRACKS.map(({ timeline, title }) => <span style={`animation-timeline: ${timeline}`}>{title}</span>)}
+    </div>
+    <span class="artist">Stash</span>
+  </div>
+  <a class="button button-primary button-small" href={LINKS.download}>
+    <Icon name="download" size="18px" />
+    Download
+  </a>
+</div>
+
+<style>
+  .mini {
+    display: none;
+  }
+
+  @supports (animation-timeline: scroll()) and (timeline-scope: --a) {
+    :global(body) {
+      timeline-scope: --play-top, --play-glance, --play-web, --play-library, --play-lyrics, --play-together, --play-faq,
+        --play-community, --play-end;
+    }
+
+    :global(:is(#top, #glance, #web-player, #library, #now-playing, #together, #faq, #community, #get-stash)) {
+      view-timeline-inset: 50%;
+    }
+
+    :global(#top) {
+      view-timeline-name: --play-top;
+    }
+
+    :global(#glance) {
+      view-timeline-name: --play-glance;
+    }
+
+    :global(#web-player) {
+      view-timeline-name: --play-web;
+    }
+
+    :global(#library) {
+      view-timeline-name: --play-library;
+    }
+
+    :global(#now-playing) {
+      view-timeline-name: --play-lyrics;
+    }
+
+    :global(#together) {
+      view-timeline-name: --play-together;
+    }
+
+    :global(#faq) {
+      view-timeline-name: --play-faq;
+    }
+
+    :global(#community) {
+      view-timeline-name: --play-community;
+    }
+
+    :global(#get-stash) {
+      view-timeline-name: --play-end;
+    }
+
+    .mini {
+      --button: var(--lilac);
+      --button-text: var(--ink);
+      --button-disc: var(--ink);
+      --button-disc-text: var(--lilac);
+      --focus-ring: #fff;
+      position: fixed;
+      right: 12px;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      left: 12px;
+      z-index: 60;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      max-width: 520px;
+      height: 68px;
+      margin-inline: auto;
+      padding-inline: 11px 12px;
+      overflow: hidden;
+      border-radius: 18px;
+      background: var(--ink);
+      box-shadow:
+        0 0 0 1px rgb(255 255 255 / 0.16),
+        0 18px 40px -12px rgb(10 3 20 / 0.6);
+      color: #fff;
+      /* It slides in once the hero's own buttons have gone by. Hidden until then, so Tab skips it. */
+      animation-name: arrive;
+      animation-timeline: scroll(root);
+      animation-range: 60vh 90vh;
+    }
+
+    /*
+     * Longhands, not `animation`: the minifier folds a timeline into the shorthand, where no browser reads it, and
+     * the shorthand would reset the timeline each title has in its style attribute. The length doesn't matter, only
+     * that there is one: it's stretched over the scroll.
+     */
+    .mini,
+    .line,
+    .art :global(.turning),
+    .titles span {
+      animation-duration: 1s;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+    }
+
+    .line {
+      position: absolute;
+      inset: 0 0 auto;
+      height: 3px;
+      background: var(--lilac);
+      transform-origin: 0 0;
+      animation-name: progress;
+      animation-timeline: scroll(root);
+    }
+
+    .art {
+      display: grid;
+      flex: none;
+      width: 46px;
+      height: 46px;
+    }
+
+    .art :global(img) {
+      grid-area: 1 / 1;
+      width: 46px;
+      height: 46px;
+    }
+
+    .art :global(.turning) {
+      animation-name: spin;
+      animation-timeline: scroll(root);
+    }
+
+    .track {
+      flex: 1;
+      min-width: 0;
+      line-height: 1.4;
+    }
+
+    .titles {
+      display: grid;
+      overflow: hidden;
+      font-weight: 600;
+    }
+
+    .titles span {
+      grid-area: 1 / 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      opacity: 0;
+      animation-name: title;
+      animation-range: cover;
+    }
+
+    .artist {
+      display: block;
+      color: #b9acd0;
+      font-size: 0.8125rem;
+    }
+  }
+
+  @keyframes arrive {
+    from {
+      transform: translateY(120px);
+      visibility: hidden;
+    }
+
+    1% {
+      visibility: visible;
+    }
+
+    to {
+      transform: none;
+      visibility: visible;
+    }
+  }
+
+  @keyframes progress {
+    from {
+      transform: scaleX(0);
+    }
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(1440deg);
+    }
+  }
+
+  @keyframes title {
+    0% {
+      opacity: 0;
+      transform: translateY(100%);
+    }
+
+    3%,
+    97% {
+      opacity: 1;
+      transform: none;
+    }
+
+    100% {
+      opacity: 0;
+      transform: translateY(-100%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .art :global(.turning) {
+      animation: none;
+    }
+  }
+</style>

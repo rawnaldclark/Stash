@@ -21,7 +21,9 @@ import kotlinx.serialization.json.Json
  * Missing key → default (enabled = true, targetLufs = -14). Corrupted JSON → default.
  * Loudness normalization is a "just works" feature by design, so the
  * default-on behavior is intentional and differs from [EqStore] (which
- * defaults off for legacy bug-prevention reasons).
+ * defaults off for legacy bug-prevention reasons). The volume boost kept in the
+ * same record is off by default, and off again when the record can't be read; so is
+ * evening out streamed songs, also for a record written before there was such a switch.
  */
 @Singleton
 class LoudnessStore @Inject constructor(
@@ -35,7 +37,7 @@ class LoudnessStore @Inject constructor(
   suspend fun read(): LoudnessState {
     val raw = dataStore.data.first()[KEY] ?: return LoudnessState()
     return try {
-      json.decodeFromString(LoudnessState.serializer(), raw)
+      json.decodeFromString(LoudnessState.serializer(), raw).let { it.copy(boostDb = LoudnessState.boostWithin(it.boostDb)) }
     } catch (_: SerializationException) {
       LoudnessState()
     } catch (_: IllegalArgumentException) {

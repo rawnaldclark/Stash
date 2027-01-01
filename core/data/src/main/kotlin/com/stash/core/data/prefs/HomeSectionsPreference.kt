@@ -78,7 +78,14 @@ enum class HomeSection(val key: String) {
      * (Moods & moments, key "moods", was a Home section in unreleased builds; it moved to the Search tab before it
      * shipped. A saved order or hidden set still naming it drops it through [fromKey], and the next write leaves it out.)
      */
-    BECAUSE_YOU_LIKE("because_you_like");
+    BECAUSE_YOU_LIKE("because_you_like"),
+
+    /**
+     * "Live radio": one card that opens the Live radio page, real internet stations (#1075, owner 2026-12-19: "One Live
+     * radio card on Home. A single big card, not a scrolling shelf"). Needs the internet, so Home hides it in Offline mode.
+     * With the other radios: above Radios, the synced mixes, wherever the user has them ([ADDED_SECTION_ANCHORS]).
+     */
+    LIVE_RADIO("live_radio");
 
     companion object {
         fun fromKey(key: String): HomeSection? = entries.firstOrNull { it.key == key }
@@ -132,6 +139,8 @@ internal val ADDED_SECTION_ANCHORS: List<Pair<HomeSection, List<HomeSection>>> =
         HomeSection.NEW_FROM_ARTISTS,
         HomeSection.NEW_RELEASES, HomeSection.QOBUZ_PLAYLISTS, HomeSection.TOP_ALBUMS,
     ),
+    // Above the synced radio mixes, else above the mood ones that follow them
+    HomeSection.LIVE_RADIO to listOf(HomeSection.RADIOS, HomeSection.MOOD_DECADES),
 )
 
 /** [order] with each of [ADDED_SECTION_ANCHORS]' sections that the saved order was [missing] moved to its place. */
@@ -244,6 +253,19 @@ fun withCommunityFirst(order: List<HomeSection>): List<HomeSection> {
     }
 }
 
+/** Daily Discover's key in the order of Home's cards ([HomeSectionsPreference.cardOrder]); a mix's is its playlist id. */
+const val DISCOVER_CARD_KEY = "discover"
+
+/**
+ * The order of Home's cards to save once the cards [shown] were put in that order. One in [saved] that isn't on Home right
+ * now (a mix hidden from Home, Daily Discover minimized) keeps its place among them; one never saved comes after the rest.
+ */
+internal fun mergedCardOrder(saved: List<String>, shown: List<String>): List<String> {
+    val next = shown.iterator()
+    val merged = saved.map { key -> if (key in shown) next.next() else key }
+    return merged + next.asSequence()
+}
+
 /** The tab a plain cold launch opens on (#428). Missing or unknown stored values read as [HOME]. */
 enum class StartTab { HOME, LIBRARY, SEARCH }
 
@@ -268,8 +290,11 @@ class HomeSectionsPreference @Inject constructor(
 ) {
     private val orderKey = stringPreferencesKey("home_sections_order")
     private val hiddenKey = stringPreferencesKey("home_sections_hidden")
+    private val cardOrderKey = stringPreferencesKey("home_cards_order")
     private val showLikedKey = booleanPreferencesKey("show_liked_on_home")
     private val communityOnKey = booleanPreferencesKey("community_on")
+    /** "Not now" on Home's one-time card about Community. Turning Community on or off answers it too. */
+    private val communityAskedKey = booleanPreferencesKey("community_asked")
     private val searchBrowseKey = booleanPreferencesKey("search_moods_genres")
     /** Set by any write of [orderKey]: a reorder ends the one-time Your listening promotion. */
     private val listeningPromotedKey = booleanPreferencesKey("your_listening_promoted_v1")
@@ -290,9 +315,25 @@ class HomeSectionsPreference @Inject constructor(
         prefs[hiddenKey].toKeys().mapNotNull(HomeSection::fromKey).toSet()
     }.distinctUntilChanged().catch { emit(emptySet()) }
 
+    /**
+     * The listener's order for the cards in Home's Discover section (Daily Discover and the mixes), by [DISCOVER_CARD_KEY]
+     * and playlist id. Empty until they put one somewhere else: Daily Discover, then the mixes by name.
+     */
+    val cardOrder: Flow<List<String>> = context.homeSectionsDataStore.data.map { prefs ->
+        prefs[cardOrderKey].toKeys()
+    }.distinctUntilChanged().catch { emit(emptyList()) }
+
     /** Community's own switch (spec 2026-09-26 §3): off until turned on in Settings ▸ Home layout. */
     val communityOn: Flow<Boolean> = context.homeSectionsDataStore.data.map { prefs ->
         prefs[communityOnKey] ?: false
+    }.distinctUntilChanged().catch { emit(false) }
+
+    /**
+     * Whether Home may still show its one card about Community: its switch has never been touched and the card hasn't been
+     * answered. Off when the store can't be read, so it never asks twice by mistake.
+     */
+    val communityUnasked: Flow<Boolean> = context.homeSectionsDataStore.data.map { prefs ->
+        prefs[communityOnKey] == null && prefs[communityAskedKey] != true
     }.distinctUntilChanged().catch { emit(false) }
 
     /**
@@ -366,6 +407,13 @@ class HomeSectionsPreference @Inject constructor(
         }
     }
 
+    /** Saves the cards on Home in the order [shown] ([mergedCardOrder]). */
+    suspend fun setCardOrder(shown: List<String>) {
+        context.homeSectionsDataStore.edit { prefs ->
+            prefs[cardOrderKey] = mergedCardOrder(prefs[cardOrderKey].toKeys().distinct(), shown.distinct()).joinToString(",")
+        }
+    }
+
     suspend fun setHidden(section: HomeSection, hide: Boolean) {
         context.homeSectionsDataStore.edit { prefs ->
             val current = prefs[hiddenKey].toKeys().mapNotNull(HomeSection::fromKey).toMutableSet()
@@ -388,6 +436,11 @@ class HomeSectionsPreference @Inject constructor(
             }
             prefs[communityOnKey] = on
         }
+    }
+
+    /** "Not now" on Home's card about Community: it never shows again. */
+    suspend fun setCommunityAsked() {
+        context.homeSectionsDataStore.edit { prefs -> prefs[communityAskedKey] = true }
     }
 
     suspend fun setSearchBrowseOn(on: Boolean) {

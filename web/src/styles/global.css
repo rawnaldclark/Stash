@@ -1,6 +1,6 @@
 /*
  * Global styles: a small reset, base typography and the few shared building
- * blocks (container, section headings, buttons, glass cards). Anything used by
+ * blocks (container, record sections, headings, buttons, panels). Anything used by
  * one component lives in that component's <style> block instead.
  */
 
@@ -22,8 +22,7 @@ html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   scroll-behavior: smooth;
-  /* Leaves room for the sticky header when jumping to #anchors. */
-  scroll-padding-top: 88px;
+  scroll-padding-top: 24px;
 }
 
 body {
@@ -77,7 +76,8 @@ ol[role='list'] {
 }
 
 ::selection {
-  background: rgb(139 92 246 / 0.35);
+  background: var(--ink);
+  color: var(--lilac);
 }
 
 /* ---------- Typography ---------- */
@@ -138,7 +138,7 @@ strong {
 /* ---------- Focus, skip link, screen-reader text ---------- */
 
 :focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 3px;
 }
 
@@ -149,7 +149,7 @@ strong {
   z-index: 100;
   padding: 10px 16px;
   border-radius: var(--radius-md);
-  background: var(--purple-dark);
+  background: var(--ink);
   color: #fff;
   font-weight: 600;
   text-decoration: none;
@@ -180,148 +180,187 @@ strong {
   padding-inline: var(--gutter);
 }
 
-.section {
+/*
+ * A side: one coloured section of the home page. It's a giant record that rises over the section before it,
+ * so its top edge is the record's rim and the earlier colour shows in the two corners.
+ *
+ * Set --fill (the colour) and, on a dark one, --on (the text). The section before needs a .side's bottom
+ * padding (or its own), since this one overlaps it by --rise.
+ */
+.side {
+  /* What's inside picks these up instead of the page's: headings, links, focus rings. */
+  --text: var(--on, var(--ink));
+  --text-2: var(--on, var(--ink));
+  --link: currentColor;
+  --focus-ring: var(--on, var(--ink));
   position: relative;
-  padding-block: var(--section-space);
-  /* Glows may spill past the edges; never let them make the page scroll sideways. */
-  overflow-x: clip;
+  isolation: isolate;
+  margin-top: calc(-1 * var(--rise));
+  padding-top: calc(0.86 * var(--rise) + 0.5 * var(--section-space));
+  padding-bottom: calc(var(--rise) + var(--section-space));
+  /* The colour starts where the rim has left the screen; the circle above that is ::before. */
+  background: linear-gradient(transparent calc(var(--rise) + 1px), var(--fill) 0);
+  color: var(--text);
+  overflow: clip;
 }
 
-/* Section heading: overline, title, intro. */
+.side::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: -1;
+  width: calc(2 * var(--rim));
+  height: calc(2 * var(--rim));
+  margin-left: calc(-1 * var(--rim));
+  border-radius: 50%;
+  background: var(--fill);
+}
+
+/* A heading with its intro beside it, on the last line's level. */
+.side-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 24px 64px;
+}
+
+.section-title {
+  font-size: clamp(2.5rem, 1rem + 5.6vw, 6.25rem);
+  letter-spacing: -0.045em;
+  line-height: 0.98;
+}
+
+.section-intro {
+  max-width: 36em;
+  color: var(--text-2);
+  font-size: clamp(1.125rem, 1rem + 0.55vw, 1.4375rem);
+  line-height: 1.5;
+}
+
+@media (max-width: 860px) {
+  .side-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* A small line over a heading, on the pages that have one. */
 .overline {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 16px;
   color: var(--overline);
-  font-family: var(--font-body);
-  font-size: 0.8125rem;
+  font-size: 1rem;
   font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   line-height: 1.4;
 }
 
-.section-title {
-  font-size: clamp(2rem, 1.35rem + 2.6vw, 3.25rem);
-  letter-spacing: -0.03em;
-  line-height: 1.06;
-}
+/* ---------- Panels ---------- */
 
-.section-intro {
-  margin-top: 20px;
-  max-width: 62ch;
-  color: var(--text-2);
-  font-size: clamp(1.0625rem, 1rem + 0.3vw, 1.1875rem);
-  line-height: 1.6;
-}
-
-.section-head {
-  max-width: 760px;
-  margin-bottom: clamp(40px, 6vw, 64px);
-}
-
-.section-head.is-centered {
-  margin-inline: auto;
-  text-align: center;
-}
-
-.section-head.is-centered .section-intro {
-  margin-inline: auto;
-}
-
-/* ---------- Glass card ---------- */
-
-/* The app's GlassCard: translucent fill and a hairline border, no blur. */
+/* A white panel with an ink edge (the early-access pages' cards). */
 .glass {
-  background: var(--glass);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-xl);
+  background: var(--surface);
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-2xl);
 }
 
-/* A rounded square with a purple icon inside, for feature and step icons. */
+/* A disc with an icon inside. */
 .icon-bubble {
   display: grid;
   flex: none;
   place-items: center;
   width: 44px;
   height: 44px;
-  border-radius: 14px;
-  background: var(--accent-soft);
-  color: var(--purple-dark);
-  box-shadow: inset 0 0 0 1px var(--glass-border);
+  border-radius: 50%;
+  background: var(--lilac);
+  color: var(--ink);
 }
 
 /* ---------- Buttons ---------- */
 
+/* A pill. In the primary one the icon sits in a disc, like the app's round play button. */
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  min-height: 52px;
+  gap: 12px;
+  min-height: 56px;
   padding: 0 26px;
+  border: 0;
   border-radius: var(--radius-pill);
-  border: 1px solid transparent;
   font-family: var(--font-body);
-  font-size: 1rem;
+  font-size: 1.0625rem;
   font-weight: 600;
   line-height: 1;
-  letter-spacing: 0.005em;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
-  transition:
-    transform 160ms ease,
-    box-shadow 160ms ease,
-    background-color 160ms ease,
-    border-color 160ms ease;
+  transition: background-color 160ms ease;
 }
 
 .button:hover {
   text-decoration: none;
 }
 
-.button:active {
-  transform: translateY(1px) scale(0.99);
-}
-
 .button-primary {
-  background: var(--button-bg);
-  color: var(--button-text);
-  box-shadow: var(--button-glow), inset 0 1px 0 rgb(255 255 255 / 0.22);
+  background: var(--button, var(--ink));
+  color: var(--button-text, #fff);
 }
 
-.button-primary:hover {
-  box-shadow: 0 14px 44px -10px rgb(139 92 246 / 0.9), inset 0 1px 0 rgb(255 255 255 / 0.22);
-  transform: translateY(-1px);
+.button-primary > .icon {
+  box-sizing: content-box;
+  width: 22px;
+  height: 22px;
+  margin-left: -18px;
+  padding: 9px;
+  border-radius: 50%;
+  background: var(--button-disc, var(--lilac));
+  color: var(--button-disc-text, var(--ink));
+  transition: transform 320ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.button-primary:hover > .icon {
+  transform: scale(1.14);
+}
+
+.button-primary:active > .icon {
+  transform: scale(0.94);
 }
 
 .button-secondary {
-  background: var(--glass);
-  border-color: var(--glass-border-bright);
-  color: var(--text);
+  background: transparent;
+  box-shadow: inset 0 0 0 2px currentColor;
+  color: inherit;
 }
 
 .button-secondary:hover {
-  background: var(--glass-hover);
-  transform: translateY(-1px);
+  background: var(--ink);
+  color: #fff;
 }
 
 .button-small {
-  min-height: 40px;
+  gap: 9px;
+  min-height: 44px;
   padding: 0 18px;
   font-size: 0.9375rem;
-  gap: 8px;
 }
 
-/* Text link with a trailing arrow that nudges on hover. */
+.button-primary.button-small > .icon {
+  width: 18px;
+  height: 18px;
+  margin-left: -12px;
+  padding: 7px;
+}
+
+/* A text link with an arrow that nudges on hover. */
 .arrow-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-weight: 600;
-  text-decoration: none;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.25em;
 }
 
 .arrow-link .icon {
@@ -329,7 +368,7 @@ strong {
 }
 
 .arrow-link:hover .icon {
-  transform: translateX(3px);
+  transform: translateX(4px);
 }
 
 /* ---------- Forms (the early-access pages and /admin) ---------- */
@@ -343,10 +382,10 @@ strong {
 
 .input {
   width: 100%;
-  min-height: 52px;
-  padding: 0 18px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--glass-border-bright);
+  min-height: 56px;
+  padding: 0 20px;
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--ink);
   background: var(--surface);
   color: var(--text);
   font-size: 1rem;
@@ -354,22 +393,23 @@ strong {
 }
 
 .input::placeholder {
-  color: var(--text-2);
-  opacity: 0.85;
+  color: #75678c;
+  opacity: 1;
 }
 
 .input:hover {
-  border-color: var(--purple-light);
+  border-color: var(--violet);
 }
 
 .input:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: 3px solid var(--violet);
   outline-offset: 2px;
 }
 
 textarea.input {
   min-height: 112px;
-  padding: 14px 18px;
+  padding: 14px 20px;
+  border-radius: var(--radius-xl);
   resize: vertical;
   line-height: 1.5;
 }
@@ -387,6 +427,9 @@ textarea.input {
 }
 
 /* ---------- Motion ---------- */
+
+/* Nothing here needs a script. What follows the scroll is a CSS scroll-driven animation, and a browser
+   without those shows the finished state (Lyric.astro, MiniPlayer.astro). */
 
 @media (prefers-reduced-motion: reduce) {
   html {

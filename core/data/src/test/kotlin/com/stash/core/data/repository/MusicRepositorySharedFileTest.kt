@@ -37,6 +37,7 @@ class MusicRepositorySharedFileTest {
     private val trackDao = mockk<TrackDao>(relaxed = true)
     private val playlistDao = mockk<PlaylistDao>(relaxed = true)
     private val sharedMixDao = mockk<SharedMixDao>(relaxed = true)
+    private val lyricsDao = mockk<com.stash.core.data.db.dao.LyricsDao>().also { dao -> coEvery { dao.get(any()) } returns null }
     private val paths = mutableMapOf<Long, String?>()
     private lateinit var file: File
 
@@ -201,6 +202,51 @@ class MusicRepositorySharedFileTest {
         coVerify(exactly = 0) { trackDao.delete(any()) }
     }
 
+    // ── the lyrics files beside a song ──────────────────────────────────
+
+    @Test
+    fun `removing a download takes the lyrics file Stash wrote beside it`() = runTest {
+        paths[1L] = file.absolutePath
+        val lrc = lyricsBeside()
+
+        repo().removeDownload(1L)
+
+        assertThat(lrc.exists()).isFalse()
+    }
+
+    @Test
+    fun `lyrics beside a file another song still plays from stay`() = runTest {
+        paths[1L] = file.absolutePath
+        paths[2L] = file.absolutePath
+        val lrc = lyricsBeside()
+
+        repo().removeDownload(1L)
+
+        assertThat(lrc.exists()).isTrue()
+    }
+
+    @Test
+    fun `the orphan sweep takes the lyrics files too, though the stored lyrics are gone by then`() = runTest {
+        paths[1L] = file.absolutePath
+        val lrc = lyricsBeside()
+        val ttml = File(file.path.replace(".flac", ".ttml")).apply { writeText(TTML) }
+        val lyrics = com.stash.core.data.db.entity.LyricsEntity(
+            trackId = 1L, plainText = null, syncedLrc = null, instrumental = false, language = null,
+            source = "test", sourceLyricsId = null, fetchedAt = 0L, ttml = TTML,
+        )
+        coEvery { lyricsDao.get(1L) } answers { lyrics.takeIf { 1L in paths } }
+        coEvery { trackDao.selectDeletableOrphans() } returns listOf(entity(1L, file.absolutePath))
+        coEvery { trackDao.deleteOrphanedDownloadedTracks() } answers {
+            paths.remove(1L)
+            OrphanSweep(deleted = listOf(entity(1L, file.absolutePath)), undownloaded = emptyList())
+        }
+
+        repo().cleanOrphanedMixTracks()
+
+        assertThat(lrc.exists()).isFalse()
+        assertThat(ttml.exists()).isFalse()
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────
 
     private fun entity(id: Long, filePath: String?) = TrackEntity(
@@ -209,6 +255,9 @@ class MusicRepositorySharedFileTest {
         canonicalTitle = "killing me softly with his song", canonicalArtist = "roberta flack",
         filePath = filePath, isDownloaded = filePath != null,
     )
+
+    private fun lyricsBeside(): File =
+        File(file.path.replace(".flac", ".lrc")).apply { writeText("[by:Stash]\n[00:01.00]Strumming my pain") }
 
     private fun domain(id: Long) = Track(
         id = id, title = "Killing Me Softly With His Song", artist = "Roberta Flack", filePath = paths[id],
@@ -234,9 +283,15 @@ class MusicRepositorySharedFileTest {
         lastFmRecommendationSource = mockk(relaxed = true),
         sharedMixDao = sharedMixDao,
         downloadJobs = com.stash.core.data.sync.DownloadJobRegistry(),
+        lyricsFiles = com.stash.core.data.files.SongLyricsFiles(
+            context = mockk(relaxed = true),
+            lyricsDao = lyricsDao,
+            localFileOps = com.stash.core.data.files.LocalFileOps(mockk(relaxed = true)),
+        ),
     )
 
     private companion object {
         const val PLAYLIST = 9L
+        const val TTML = "<tt><body>Strumming my pain</body></tt>"
     }
 }

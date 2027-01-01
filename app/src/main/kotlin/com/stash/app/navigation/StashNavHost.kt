@@ -29,10 +29,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.toRoute
 import com.stash.feature.community.CommunityHostViewModel
+import com.stash.feature.community.CommunityInvite
 import com.stash.feature.community.CommunityPostScreen
 import com.stash.feature.community.CommunityPosting
 import com.stash.feature.community.CommunityScreen
 import com.stash.feature.community.CommunitySection
+import com.stash.feature.community.rememberCommunityInvite
 import com.stash.feature.community.rememberCommunityPosting
 import com.stash.feature.home.HomeScreen
 import com.stash.feature.listening.YourListeningSection
@@ -54,6 +56,9 @@ import com.stash.feature.library.LibraryScreen
 import com.stash.feature.library.LikedSongsDetailScreen
 import com.stash.feature.library.PlaylistDetailScreen
 import com.stash.feature.library.mixbuilder.MixBuilderScreen
+import com.stash.feature.nowplaying.NowPlayingViewModel
+import com.stash.feature.nowplaying.radio.LiveRadioScreen
+import com.stash.feature.nowplaying.radio.LiveRadioSection
 import com.stash.feature.nowplaying.sheet.LocalPlayerSheet
 import com.stash.feature.nowplaying.sheet.PlayerSheetAnchor
 import com.stash.feature.search.AlbumDiscoveryScreen
@@ -157,10 +162,15 @@ private fun StashNavGraph(
     startDestination: Any,
 ) {
     val playerSheet = LocalPlayerSheet.current
+    // The app's one player state (the mini player's), for the Live radio page.
+    val nowPlaying: NowPlayingViewModel = hiltViewModel()
     // Sessions: the app's one Go live (GoLiveHost, in the scaffold).
     val goLive = com.stash.feature.nowplaying.session.LocalGoLive.current
+    // The app's one Community host (as StashNavHost's): here for Home's one-time card about it.
+    val communityHost: CommunityHostViewModel = hiltViewModel()
     // The Sound sheet (the equalizer), over whatever is showing: Settings' Equalizer rows open it in place.
     val openSound = com.stash.core.ui.components.LocalOpenSound.current
+    val openVolumeBoost = com.stash.core.ui.components.LocalOpenVolumeBoost.current
     NavHost(
         navController = navController,
         startDestination = startDestination,
@@ -176,6 +186,7 @@ private fun StashNavGraph(
         popExitTransition = { fadeOut(tween(navMs())) },
     ) {
         composable<HomeRoute> { homeEntry ->
+            val invited = rememberCommunityInvite(communityHost)
             HomeScreen(
                 // Edit Home: only from Home itself, so a double tap opens one page.
                 onOpenHomeLayout = { if (navController.currentBackStackEntry === homeEntry) navController.navigate(SettingsHomeLayoutRoute) },
@@ -244,11 +255,13 @@ private fun StashNavGraph(
                         onOpenPost = { id -> navController.navigate(CommunityPostRoute(id)) },
                         onSeeAll = { navController.navigate(CommunityRoute()) },
                         onPost = posting.pick,
-                        // Sessions: a Live now card is the join, and the player opens on the room.
+                        // Sessions: Tune in is the join, and the player opens on the room.
                         onOpenPlayer = { playerSheet?.expand() },
-                        onOpenSessions = { navController.navigate(SessionsRoute) { launchSingleTop = true } },
                         onOpenStation = { id -> navController.navigate(StationRoute(id)) },
                     )
+                },
+                communityInvite = invited?.let { played ->
+                    { CommunityInvite(played, onTurnOn = communityHost::turnOn, onNotNow = communityHost::notNow) }
                 },
                 yourListeningSection = {
                     YourListeningSection(
@@ -275,7 +288,14 @@ private fun StashNavGraph(
                         onShowAll = { navController.openRecord(mixes = true) },
                     )
                 },
+                liveRadioSection = {
+                    LiveRadioSection(onOpen = { navController.navigate(LiveRadioRoute) { launchSingleTop = true } })
+                },
             )
+        }
+        composable<LiveRadioRoute> {
+            val player by nowPlaying.uiState.collectAsStateWithLifecycle()
+            LiveRadioScreen(player = player, onBack = { navController.popBackStack() })
         }
         composable<PlaylistBrowseRoute> {
             PlaylistBrowseScreen(
@@ -321,7 +341,13 @@ private fun StashNavGraph(
         }
         composable<MixBuilderRoute> {
             AboveChrome {
-                MixBuilderScreen(onBack = { navController.popBackStack() }, onMadeForYou = { navController.navigate(MadeForYouRoute()) })
+                MixBuilderScreen(
+                    onBack = { navController.popBackStack() },
+                    // The whole line goes along, so nothing has to be typed twice; Stash Bot sends it once Make it is tapped.
+                    onMadeForYou = { ask -> navController.navigate(MadeForYouRoute(ask = ask)) },
+                    onOpenMix = { navController.navigate(PlaylistDetailRoute(it)) },
+                    onShareMix = { navController.navigate(PlaylistDetailRoute(it, openShare = true)) },
+                )
             }
         }
         composable<MadeForYouRoute> {
@@ -493,8 +519,10 @@ private fun StashNavGraph(
             val viewModel: com.stash.feature.settings.SettingsViewModel =
                 androidx.hilt.navigation.compose.hiltViewModel(settingsEntry)
             com.stash.feature.settings.SettingsAudioQualityScreen(
+                onNavigateToBluetoothCodec = { navController.navigate(SettingsBluetoothCodecRoute) },
                 onBack = { navController.popBackStack() },
                 onNavigateToEqualizer = { openSound?.invoke() ?: navController.navigate(EqualizerRoute) },
+                onNavigateToVolumeBoost = { openVolumeBoost?.invoke() ?: navController.navigate(EqualizerRoute) },
                 onNavigateToLosslessSources = { navController.navigate(SettingsLosslessSourcesRoute) },
                 onNavigateToTidalApp = { navController.navigate(SettingsTidalAppRoute) },
                 viewModel = viewModel,
@@ -509,8 +537,18 @@ private fun StashNavGraph(
                 androidx.hilt.navigation.compose.hiltViewModel(settingsEntry)
             com.stash.feature.settings.SettingsLosslessSourcesScreen(
                 onBack = { navController.popBackStack() },
+                // Change order on the routing rows: the play order is dragged on Add-ons (#1112). Reached
+                // from Add-ons (its Qobuz row opens this page), it goes back there instead of stacking another.
+                onOpenAddons = {
+                    if (!navController.popBackStack<SettingsAddonsRoute>(inclusive = false)) navController.navigate(SettingsAddonsRoute)
+                },
                 viewModel = viewModel,
             )
+        }
+        // Settings › Audio & Quality › Output › Bluetooth codec. Its own view model (the codec controller's
+        // state), so it needs no Settings entry below it, unlike the two pages above.
+        composable<SettingsBluetoothCodecRoute> {
+            com.stash.feature.settings.BluetoothCodecScreen(onBack = { navController.popBackStack() })
         }
         // Settings › Add-ons (add-ons phase 4 §2.1): the list, an add-on's page, Add from a link. They
         // keep their own view models, so a link shared to Stash can open them with no Settings below.
@@ -527,9 +565,11 @@ private fun StashNavGraph(
             )
         }
         composable<SettingsMornyeRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<SettingsMornyeRoute>()
             com.stash.feature.settings.addons.MornyeExtensionsScreen(
                 onBack = { navController.popBackStack() },
-                openKey = backStackEntry.toRoute<SettingsMornyeRoute>().key,
+                openKey = route.key,
+                verifyAtOnce = route.verify,
                 onFullScreen = onSelectionModeChanged,
             )
         }
@@ -573,6 +613,7 @@ private fun StashNavGraph(
                     onBack = { navController.popBackStack() },
                     focusCloud = backStackEntry.toRoute<SettingsAccountsRoute>().cloud,
                     viewModel = viewModel,
+                    onOpenLink = { navController.openMusicLink(it) },
                 )
             }
         }
@@ -593,6 +634,7 @@ private fun StashNavGraph(
                     com.stash.feature.settings.weblink.BackupShortcut.entries.firstOrNull { it.name == name }
                 },
                 onOpenRecord = { navController.openRecord() },
+                onOpenStashBot = { navController.navigate(MadeForYouRoute()) },
                 // Not connected: the app's own Last.fm sign-in, on Accounts & Sync
                 yourRecordLastfm = {
                     com.stash.feature.record.lastfm.recordLastfmSettingsRows(onConnect = { navController.navigate(SettingsAccountsRoute()) { launchSingleTop = true } })
@@ -746,26 +788,24 @@ private fun StashNavGraph(
             }
         }
 
-        composable<CommunityRoute> {
+        // Community and its Live list are one page (2026-12-26): SessionsRoute opens it on Live.
+        val community = @Composable { mine: Boolean, live: Boolean ->
             CommunityScreen(
-                mine = it.toRoute<CommunityRoute>().mine,
+                mine = mine,
+                live = live,
                 onBack = { navController.popBackStack() },
                 onOpenPost = { id -> navController.navigate(CommunityPostRoute(id)) },
                 onPost = posting.pick,
-            )
-        }
-
-        composable<SessionsRoute> {
-            com.stash.feature.community.sessions.SessionsScreen(
-                onBack = { navController.popBackStack() },
                 onOpenPlayer = { playerSheet?.expand() },
                 onGoLive = { goLive?.begin?.invoke() },
                 onYourStation = { navController.navigate(YourStationRoute) { launchSingleTop = true } },
+                onOpenStation = { id -> navController.navigate(StationRoute(id)) { launchSingleTop = true } },
                 // The scaffold's recap sheet shows it: both read the one recorder.
                 onOpenRecap = hiltViewModel<com.stash.feature.nowplaying.session.SessionRecapViewModel>()::show,
-                onOpenStation = { id -> navController.navigate(StationRoute(id)) { launchSingleTop = true } },
             )
         }
+        composable<CommunityRoute> { community(it.toRoute<CommunityRoute>().mine, false) }
+        composable<SessionsRoute> { community(false, true) }
 
         composable<StationRoute> {
             com.stash.feature.community.sessions.StationScreen(

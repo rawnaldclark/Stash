@@ -316,7 +316,7 @@ test("a plan names artists and no songs; the playlist asked for with songs to ch
     assert.equal(db.prepare("SELECT n FROM ai_usage WHERE subject = 'all'").get().n, 2, "both calls are counted");
 });
 
-test("a listener who is not a supporter gets a few playlists a week from the smaller model, and no changes", async () => {
+test("a listener who is not a supporter gets a few playlists a week from the smaller model, and can change them", async () => {
     const db = quotaDb();
     const free = { AI_FREE_PLAYLISTS: "2" };
     const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -338,10 +338,8 @@ test("a listener who is not a supporter gets a few playlists a week from the sma
         const resets_at = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - ((now.getUTCDay() + 6) % 7) + 7) / 1000);
         assert.deepEqual([r.status, (await r.json()).allowance], [200, { left: 1, of: 2, resets_at, free: true }]);
         assert.equal(asked[0].model, "claude-haiku-5-5");
-        assert.equal((await ask({ change: "Longer", prior: [song("Halah", "Mazzy Star")] })).status, 403);
-        assert.equal(asked.length, 1, "a change is refused before anything is asked");
     });
-    await withAsk(made, async () => {
+    await withAsk(made, async (asked) => {
         // The playlist of that plan is not another playlist.
         const r = await ask({ idea: "An idea.", candidates: [song("Lullaby", "Low")] });
         assert.equal((await r.json()).allowance.left, 1);
@@ -349,6 +347,14 @@ test("a listener who is not a supporter gets a few playlists a week from the sma
         assert.equal((await (await ask({ balance: "mine" })).json()).allowance.left, 0);
         const over = await ask({ plan: true });
         assert.deepEqual([over.status, (await over.json()).error], [429, "allowance_used"]);
+        // The last one can still be changed: that is not another playlist, and the same model does it.
+        const before = asked.length;
+        const changed = await ask({ change: "Longer", prior: [song("Halah", "Mazzy Star")] });
+        assert.deepEqual([changed.status, (await changed.json()).allowance.left, asked.length], [200, 0, before + 1]);
+        assert.equal(asked.at(-1).model, "claude-haiku-5-5");
+        assert.match(JSON.stringify(asked.at(-1).messages), /Change asked for: Longer/);
+        // A change to nothing would be a playlist like any other, and is counted as one.
+        assert.equal((await ask({ change: "Longer" })).status, 429);
         // Another install on the same address still has its own.
         assert.equal((await ask({ balance: "mine" }, "1f8fad5bd9cb469fa16570867728950e")).status, 200);
     });
@@ -357,9 +363,9 @@ test("a listener who is not a supporter gets a few playlists a week from the sma
     const row = (s) => ({ ...db.prepare("SELECT micros, n FROM ai_usage WHERE month = ? AND subject = ?").get(s === "free" ? month : week, s) });
     const key = id.replace(/-/g, "");
     assert.deepEqual(row("fs:" + key), { micros: 0, n: 2 });
-    // Haiku's prices: 10,000 in and 1,000 out, then two answers of 10,000 in and 4,000 out.
-    assert.deepEqual(row("f:" + key), { micros: 1500 + 3000 + 3000, n: 3 });
-    assert.equal(row("free").micros, 1500 + 3000 * 3);
+    // Haiku's prices: 10,000 in and 1,000 out, then two playlists and a change of 10,000 in and 4,000 out.
+    assert.deepEqual(row("f:" + key), { micros: 1500 + 3000 * 3, n: 4 });
+    assert.equal(row("free").micros, 1500 + 3000 * 4);
     assert.equal(db.prepare("SELECT COUNT(*) AS c FROM ai_usage WHERE subject = 'all' OR subject LIKE 't:%'").get().c, 0, "nothing of it counts as a supporter's");
     assert.equal(db.prepare("SELECT n FROM ai_usage WHERE subject LIKE 'fi:%'").get().n, 3, "three playlists from this address");
 
@@ -403,10 +409,206 @@ test("only a pass that still holds makes a supporter's playlist: a supporter tok
     });
 });
 
+test("the nightly run deletes the address counts of weeks that are over, and nothing else", async (t) => {
+    const db = quotaDb();
+    const put = (month, subject) => db.prepare("INSERT INTO ai_usage (month, subject, micros, n) VALUES (?, ?, 700, 3)").run(month, subject);
+    const all = () => db.prepare("SELECT month, subject, micros, n FROM ai_usage ORDER BY month, subject").all().map((r) => `${r.month} ${r.subject} ${r.micros} ${r.n}`);
+    // Everything the table holds, for a month, weeks that are over and this one, each with a limit and without.
+    const months = ["2026-11", "2026-12", "2026-12+"], over = ["2026-12-07w", "2026-12-14w", "2026-12-14w+"], current = ["2026-12-21w", "2026-12-21w+"];
+    for (const m of months) { put(m, "t:" + "b".repeat(32)); put(m, "all"); put(m, "free"); }
+    for (const w of [...over, ...current]) { put(w, "f:0f8fad5b"); put(w, "fs:0f8fad5b"); }
+    for (const w of current) put(w, "fi:9a1c");
+    const kept = all();
+    // One under a month's key is never read either.
+    for (const w of [...over, "2026-12"]) { put(w, "fi:9a1c"); put(w, "fi:77de"); }
+
+    // Sunday night, the last moment of the week, then the first run of the next one.
+    t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 27, 23, 59, 59) });
+    await worker.scheduled({}, env(db));
+    assert.deepEqual(all(), kept);
+    await worker.scheduled({}, env(db));
+    assert.deepEqual(all(), kept, "a second run finds nothing");
+
+    t.mock.timers.setTime(Date.UTC(2026, 11, 28, 4, 17));
+    await worker.scheduled({}, env(db));
+    assert.deepEqual(all(), kept.filter((r) => !r.includes(" fi:")));
+});
+
+test("a network address is still held to its 12 after the nightly run", async (t) => {
+    const db = quotaDb();
+    t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 0, 13, 12) });
+    const settings = env(db, { AI_FREE_PLAYLISTS: "7" });
+    const make = (n) => worker.fetch(new Request("https://x/v1/playlist", {
+        method: "POST", headers: { "X-Stash-Install": `${n}f8fad5bd9cb469fa16570867728950e`, "CF-Connecting-IP": "203.0.113.7" }, body: JSON.stringify({ profile: PROFILE }),
+    }), settings);
+    await withAsk(answer([song("Halah", "Mazzy Star")]), async () => {
+        for (let i = 0; i < 12; i++) assert.equal((await make(i % 5)).status, 200);
+        t.mock.timers.setTime(Date.UTC(2027, 0, 14, 4, 17));
+        await worker.scheduled({}, settings);
+        assert.equal((await make(6)).status, 429);
+    });
+});
+
+test("the nightly run is set in wrangler.toml", () => {
+    const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
+    // A table's keys end at the next table, so the schedule must stand under [triggers].
+    assert.match(toml, /^\[triggers\]\ncrons = \["17 4 \* \* \*"\]$/m);
+});
+
 test("a free listener's week starts on Monday, 00:00 UTC", () => {
     assert.equal(weekOf(Date.UTC(2026, 11, 7, 0, 0, 0)), "2026-12-07w", "Monday itself");
     assert.equal(weekOf(Date.UTC(2026, 11, 10, 15, 0, 0)), "2026-12-07w", "a Thursday");
     assert.equal(weekOf(Date.UTC(2026, 11, 13, 23, 59, 59)), "2026-12-07w", "Sunday night");
     assert.equal(weekOf(Date.UTC(2026, 11, 14, 0, 0, 0)), "2026-12-14w", "the next Monday");
     assert.equal(weekOf(Date.UTC(2027, 0, 1, 12, 0, 0)), "2026-12-28w", "a week that crosses the year");
+});
+
+// ── No limit for each person until a date (AI_UNLIMITED_UNTIL) ────────────────────────────────
+
+const UNTIL = "2027-01-01T00:00:00-05:00";
+const NEW_YEAR = Date.UTC(2027, 0, 1, 5);
+const HOUR = 3_600_000;
+
+/** A Worker whose clock is [t]'s, on one database, with what everyone together may cost as set or in [over]. */
+function world(t, over = {}) {
+    const db = quotaDb();
+    t.mock.timers.enable({ apis: ["Date"], now: NEW_YEAR - 60 * HOUR });
+    const settings = { AI_FREE_PLAYLISTS: "7", AI_MONTHLY_MICROS: "5000000", AI_UNLIMITED_UNTIL: UNTIL, ...over };
+    const fetch = async (path, headers, body) => {
+        const r = await worker.fetch(new Request("https://x" + path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify({ profile: PROFILE, ...body }) }), env(db, settings));
+        return { status: r.status, ...(await r.json()) };
+    };
+    const as = (headers) => ({ make: (body = {}) => fetch("/v1/playlist", headers(), body), left: async () => (await fetch("/v1/allowance", headers())).allowance });
+    return {
+        at: (ms) => t.mock.timers.setTime(ms),
+        free: (n = 0, ip = "203.0.113.7") => as(() => ({ "X-Stash-Install": `${n}f8fad5bd9cb469fa16570867728950e`, "CF-Connecting-IP": ip })),
+        // A new pass for each call, as the app gets one from the tip jar when the last has run out.
+        supporter: (sub = "b".repeat(32)) => as(() => ({ "X-Stash-Pass": pass(privateKey, { sub }) })),
+        spent: (month, subject) => db.prepare("SELECT micros FROM ai_usage WHERE month = ? AND subject = ?").get(month, subject)?.micros ?? 0,
+        put: (month, subject, micros) => db.prepare("INSERT INTO ai_usage (month, subject, micros, n) VALUES (?, ?, ?, 1)").run(month, subject, micros),
+    };
+}
+/** Costs a supporter $1.00 on Opus, and a free listener 2.5 cents on Haiku. */
+const DEAR = { input_tokens: 0, output_tokens: 50_000 };
+const dear = () => answer([song("Halah", "Mazzy Star")], DEAR);
+const LONGER = { change: "Longer", prior: [song("Halah", "Mazzy Star")] };
+
+test("until the date a free listener makes as many as they like, and starts the new year with the week's 7", async (t) => {
+    const w = world(t);
+    const me = w.free();
+    await withAsk(dear(), async (asked) => {
+        for (let i = 0; i < 40; i++) {
+            const made = await me.make();
+            assert.deepEqual([made.status, made.allowance], [200, null]);
+        }
+        assert.equal(await me.left(), null);
+        assert.deepEqual((({ status, allowance }) => [status, allowance])(await me.make(LONGER)), [200, null], "and changes them as often as they like");
+        assert.equal(asked.length, 41);
+        // What it cost is written down, for the listener and for everyone.
+        assert.deepEqual([w.spent("2026-12-28w+", "f:0f8fad5bd9cb469fa16570867728950e"), w.spent("2026-12", "free")], [41 * 25_000, 41 * 25_000]);
+
+        w.at(NEW_YEAR - 1);
+        assert.equal((await me.make()).allowance, null, "the last moment of the year");
+        w.at(NEW_YEAR);
+        // The week is still that of December 28: none of the 42 counts, and it turns on Monday, January 4.
+        assert.deepEqual(await me.left(), { left: 7, of: 7, resets_at: Date.UTC(2027, 0, 4) / 1000, free: true });
+        for (let left = 6; left >= 0; left--) assert.equal((await me.make()).allowance.left, left);
+        const over = await me.make();
+        assert.deepEqual([over.status, over.error, over.allowance.left], [429, "allowance_used", 0]);
+        w.at(Date.UTC(2027, 0, 4));
+        assert.equal((await me.left()).left, 7);
+    });
+});
+
+test("a free listener's changes use up none of the week's 7, until what the week may cost is spent", async (t) => {
+    const w = world(t);
+    w.at(NEW_YEAR);
+    const me = w.free();
+    // Half a cent, as one costs on Haiku.
+    await withAsk(answer([song("Halah", "Mazzy Star")], { input_tokens: 0, output_tokens: 10_000 }), async () => {
+        assert.equal((await me.make()).allowance.left, 6);
+        for (let i = 0; i < 5; i++) assert.deepEqual((({ status, allowance }) => [status, allowance.left])(await me.make(LONGER)), [200, 6]);
+        for (let left = 5; left >= 0; left--) assert.equal((await me.make()).allowance.left, left);
+        // All 7 made, and the last can still be changed.
+        for (let i = 0; i < 5; i++) assert.equal((await me.make(LONGER)).status, 200);
+        assert.equal((await me.make()).error, "allowance_used");
+    });
+    // Another listener does little but change: the week may cost them 21 cents, and these are 2.5 each.
+    const other = w.free(1);
+    await withAsk(dear(), async (asked) => {
+        assert.equal((await other.make()).allowance.left, 6);
+        const left = [];
+        for (let i = 0; i < 8; i++) left.push((await other.make(LONGER)).allowance.left);
+        assert.deepEqual(left, [6, 5, 4, 3, 2, 2, 1, 0], "no more than the rest of the 21 cents has room for");
+        const [change, playlist] = [await other.make(LONGER), await other.make()];
+        assert.deepEqual([change.error, change.allowance.left, playlist.error, asked.length], ["allowance_used", 0, "allowance_used", 9]);
+        w.at(Date.UTC(2027, 0, 4));
+        assert.equal((await other.make(LONGER)).allowance.left, 7, "Monday");
+    });
+});
+
+test("until the date a network address has no limit either, and has its 12 a week again after it", async (t) => {
+    const w = world(t);
+    await withAsk(dear(), async () => {
+        for (let i = 0; i < 20; i++) assert.equal((await w.free(i % 5).make()).status, 200);
+        w.at(NEW_YEAR);
+        for (let i = 0; i < 12; i++) assert.equal((await w.free(i % 5).make()).status, 200);
+        assert.equal((await w.free(6).make()).error, "allowance_used");
+        assert.equal((await w.free(6, "198.51.100.4").make()).status, 200, "another address");
+    });
+});
+
+test("until the date a supporter has no month's limit, used up before it or not, and starts January with all of it", async (t) => {
+    const w = world(t);
+    const me = w.supporter();
+    w.put("2026-12", "t:" + "b".repeat(32), 5_000_000);
+    await withAsk(dear(), async () => {
+        for (let i = 0; i < 12; i++) assert.deepEqual((({ status, allowance }) => [status, allowance])(await me.make()), [200, null]);
+        assert.equal((await me.make({ change: "Longer", prior: [song("Halah", "Mazzy Star")] })).status, 200);
+        assert.deepEqual([w.spent("2026-12+", "t:" + "b".repeat(32)), w.spent("2026-12", "all")], [13_000_000, 13_000_000]);
+
+        // From 7 PM in New York the month is January by the counts' clock (UTC): everyone's January pays, the supporter's does not.
+        w.at(NEW_YEAR - HOUR);
+        assert.equal((await me.make()).allowance, null);
+        assert.deepEqual([w.spent("2027-01", "all"), w.spent("2027-01", "t:" + "b".repeat(32))], [1_000_000, 0]);
+        w.at(NEW_YEAR);
+        assert.deepEqual(await me.left(), { left: 40, of: 40, resets_at: Date.UTC(2027, 1, 1) / 1000 });
+        for (let i = 0; i < 5; i++) assert.equal((await me.make()).status, 200);
+        assert.equal((await me.make()).error, "allowance_used");
+    });
+});
+
+test("what everyone together may cost still holds until the date, for each group", async (t) => {
+    const w = world(t, { AI_FREE_GLOBAL_MICROS: "50000", AI_GLOBAL_MONTHLY_MICROS: "3000000" });
+    await withAsk(dear(), async (asked) => {
+        for (let i = 0; i < 2; i++) assert.equal((await w.free(i).make()).status, 200);
+        const free = await w.free(3).make();
+        assert.deepEqual([free.status, free.error, free.allowance], [429, "month_full", null]);
+        for (let i = 0; i < 3; i++) assert.equal((await w.supporter().make()).status, 200, "the free listeners' month is not the supporters'");
+        const full = await w.supporter("c".repeat(32)).make();
+        assert.deepEqual([full.status, full.error, full.allowance], [429, "month_full", null]);
+        assert.equal(asked.length, 5);
+    });
+});
+
+test("the burst limit still holds until the date", async (t) => {
+    const w = world(t, { PLAYLIST_RL: { limit: async () => ({ success: false }) } });
+    await withAsk(dear(), async (asked) => {
+        assert.deepEqual([(await w.free().make()).error, (await w.supporter().make()).error, asked.length], ["slow_down", "slow_down", 0]);
+    });
+});
+
+test("without a date, or with one that cannot be read, the limits hold", async (t) => {
+    for (const AI_UNLIMITED_UNTIL of [undefined, "", "new year", "2026-12-01T00:00:00Z"]) {
+        await t.test(String(AI_UNLIMITED_UNTIL), async (each) => {
+            const w = world(each, { AI_UNLIMITED_UNTIL });
+            assert.deepEqual([(await w.free().left()).left, (await w.supporter().left()).left], [7, 40]);
+        });
+    }
+});
+
+test("the date in wrangler.toml can be read and names its time zone", () => {
+    const set = /^AI_UNLIMITED_UNTIL = "(.*)"$/m.exec(readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8"))?.[1];
+    // Without a zone it would be read as UTC, five hours early in New York.
+    if (set) assert.ok(/T.*(Z|[+-]\d\d:\d\d)$/.test(set) && Date.parse(set) > 0, set);
 });

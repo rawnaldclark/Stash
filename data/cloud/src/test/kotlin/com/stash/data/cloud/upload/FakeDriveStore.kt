@@ -22,6 +22,7 @@ import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A small Google Drive v3 with uploads behind an OkHttp interceptor: `about`, `files.list` (the two
@@ -255,6 +256,10 @@ class MemoryAudioFiles : LocalAudioFiles {
     }
 
     override suspend fun size(path: String): Long? = files[path]?.size?.toLong()
+
+    /** When each file was written, for the ones a test says it for. The backup watcher reads it on its own thread. */
+    val written: MutableMap<String, Long> = ConcurrentHashMap()
+    override suspend fun writtenAt(path: String): Long? = written[path]
     override fun open(path: String, offset: Long): InputStream =
         ByteArrayInputStream(files[path] ?: throw java.io.FileNotFoundException(path)).apply { skip(offset) }
 }

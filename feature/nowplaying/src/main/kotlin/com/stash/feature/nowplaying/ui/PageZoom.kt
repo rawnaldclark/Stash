@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.res.stringResource
+import com.stash.feature.nowplaying.R
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -43,6 +45,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -253,6 +256,7 @@ internal fun PageZoomLayer(zoom: PageZoom, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
     val corner = with(density) { 20.dp.toPx() }
     val layerOrigin = remember { arrayOf(Offset.Zero) }
+    val putBackLabel = stringResource(R.string.np_a11y_put_page_back)
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -260,7 +264,7 @@ internal fun PageZoomLayer(zoom: PageZoom, modifier: Modifier = Modifier) {
                 zoom.viewport = it.boundsInWindow()
                 layerOrigin[0] = it.positionInWindow()
             }
-            .then(if (page == null) Modifier else Modifier.zoomedPageGestures(zoom) { layerOrigin[0] }),
+            .then(if (page == null) Modifier else Modifier.zoomedPageGestures(zoom, putBackLabel) { layerOrigin[0] }),
     ) {
         if (page == null) return@Box
         BackHandler { zoom.close() }
@@ -289,6 +293,7 @@ internal fun PageZoomLayer(zoom: PageZoom, modifier: Modifier = Modifier) {
         page.discogsPage?.let {
             DiscogsCredit(
                 page = it,
+                maxSize = Dp.Infinity, // the whole screen has room for any text size
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -300,8 +305,8 @@ internal fun PageZoomLayer(zoom: PageZoom, modifier: Modifier = Modifier) {
 }
 
 /** The open page's touches: pinch and drag move it, a tap puts it back. All are kept from below. */
-private fun Modifier.zoomedPageGestures(zoom: PageZoom, layerOrigin: () -> Offset): Modifier =
-    semantics { onClick(label = "Put the page back") { zoom.close(); true } }
+private fun Modifier.zoomedPageGestures(zoom: PageZoom, putBackLabel: String, layerOrigin: () -> Offset): Modifier =
+    semantics { onClick(label = putBackLabel) { zoom.close(); true } }
         .pointerInput(zoom) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false)

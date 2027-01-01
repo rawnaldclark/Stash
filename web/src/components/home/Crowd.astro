@@ -1,0 +1,297 @@
+---
+/**
+ * The picture of listening together: a line of listeners, dancing. As it scrolls in everyone keeps their own time; then
+ * they fall into step and stay there. Same song, same moment.
+ *
+ * It's made of what the app's rooms are made of, so keep it that way:
+ * - The faces are a session's text reactions (FACE_FRAMES in SessionLifeUi.kt), named here by their ids there, and
+ *   drawn as shapes, since every phone and computer has its own font for these characters.
+ * - The arms are the "dance" reaction's, whose two frames are each other's mirror image: ┏(･o･)┛ and ┗(･o･)┓.
+ * - The host has the gold star, and "host" under them, as in a room's crowd (CrowdBand.kt). Everyone has a colour.
+ * - The floor is the song: a progress bar, the same one under everybody.
+ *
+ * How they fall into step: `--beat` runs on the whole crowd and every dancer inherits it, so it's one and the same
+ * number for all of them. `--own` is a dancer's own time. `--sync` goes from 0 to 1 with the scroll and mixes the two.
+ * CSS only. Without scroll timelines they're in step from the start, and for reduced motion they hold one pose.
+ */
+
+/** Round the origin, inside brackets 208 tall. `s` is a line, `f` a shape, and `cut` a hole in a shape. */
+const FACES = {
+  bear: '<path class="f" d="M-52-8a12 12 0 1 0 24 0a12 12 0 1 0-24 0M28-8a12 12 0 1 0 24 0a12 12 0 1 0-24 0M-19 8a19 13 0 1 0 38 0a19 13 0 1 0-38 0"/><path class="s" d="M-28 24q14 24 28 0q14 24 28 0"/>',
+  cool: '<path class="f" d="M-64-34h54v44h-54zM10-34h54v44h-54z"/><path class="s" d="M-64-27H64M-18 46h36"/>',
+  dance: '<path class="f" d="M-48-10a12 12 0 1 0 24 0a12 12 0 1 0-24 0M24-10a12 12 0 1 0 24 0a12 12 0 1 0-24 0"/><path class="s" d="M-16 26a16 16 0 1 0 32 0a16 16 0 1 0-32 0"/>',
+  love: '<path class="f" d="M-36 18l-26-28a16 16 0 0 1 26-19a16 16 0 0 1 26 19zM36 18l-26-28a16 16 0 0 1 26-19a16 16 0 0 1 26 19z"/><path class="s" d="M-20 38q20 20 40 0"/>',
+  rockon: '<path class="s" d="M-60-32l36 24l-36 24M60-32l-36 24l36 24M-18 46h36"/>',
+  shrug: '<path class="s" d="M-50-28l9 26M-10-36l9 26M52-34q-8 70-84 80"/>',
+  sparkle:
+    '<path class="f" d="M-62-12a25 25 0 1 0 50 0a25 25 0 1 0-50 0M12-12a25 25 0 1 0 50 0a25 25 0 1 0-50 0M-24 24h48q-2 36-24 36t-24-36z"/><path class="cut" d="M-37-12v-17a17 17 0 0 0-17 17zM37-12v-17a17 17 0 0 0-17 17z"/>',
+  wow: '<path class="s" d="M-58-8a21 21 0 1 0 42 0a21 21 0 1 0-42 0M16-8a21 21 0 1 0 42 0a21 21 0 1 0-42 0M-18 46h36"/><path class="f" d="M-43-8a6 6 0 1 0 12 0a6 6 0 1 0-12 0M31-8a6 6 0 1 0 12 0a6 6 0 1 0-12 0"/>',
+  yay: '<path class="s" d="M-60 6l22-28l22 28M16 6l22-28l22 28M-15 36a15 15 0 1 0 30 0a15 15 0 1 0-30 0"/>',
+};
+
+const BRACKETS = 'M-66-104Q-122 0-66 104M66-104Q122 0 66 104';
+/** The bear's: ʕ and ʔ, which are its ears. */
+const EARS = 'M-58 106V54Q-108 26-108-34Q-108-98-58-98M58 106V54Q108 26 108-34Q108-98 58-98';
+/** Out and down on the left, out and up on the right: ┏ and ┛. Turned over, they're the other frame. */
+const ARMS = 'M-126 0H-182V80M126 0H182V-80';
+const STAR = 'M0-184l17 35l39 6l-28 27l7 39l-35-18l-35 18l7-39l-28-27l39-6z';
+
+type Listener = { face: keyof typeof FACES; name: string; colour: string; host?: true };
+
+/** One line, as wide as the screen allows, with the host in the middle. The ends run off a narrower one. */
+const FRONT: Listener[] = [
+  { face: 'shrug', name: 'Ana', colour: 'var(--paper)' },
+  { face: 'wow', name: 'Sam', colour: 'var(--sky)' },
+  { face: 'dance', name: 'Ben', colour: 'var(--amber)' },
+  { face: 'yay', name: 'Lee', colour: 'var(--lilac-pale)' },
+  { face: 'cool', name: 'host', colour: '#fff', host: true },
+  { face: 'bear', name: 'You', colour: 'var(--sky)' },
+  { face: 'love', name: 'Jo', colour: 'var(--pink)' },
+  { face: 'sparkle', name: 'Maya', colour: 'var(--lilac-pale)' },
+  { face: 'rockon', name: 'Kai', colour: 'var(--amber)' },
+];
+
+/** Phones only fit three of those, so the ones past the edges stand behind them. */
+const find = (name: string) => FRONT.filter((listener) => listener.name === name);
+const BACK = ['Sam', 'Jo', 'Ben', 'Maya'].flatMap(find);
+
+/** Each one's own time before they fall in: a tempo, and how far into it they are. */
+const rows = [
+  { row: 'back', people: BACK },
+  { row: 'front', people: FRONT },
+].map(({ row, people }) => ({
+  row,
+  people: people.map((listener, n) => ({
+    ...listener,
+    style: `--colour: ${listener.colour}; --tempo: ${(1.15 + ((n * 7) % 5) * 0.17).toFixed(2)}s; --late: ${(((n * 5) % 9) / -5).toFixed(1)}s`,
+  })),
+}));
+---
+
+<div class="crowd" aria-hidden="true">
+  <div class="rows">
+    {
+      rows.map(({ row, people }) => (
+        <div class:list={['row', row]}>
+          {people.map(({ face, name, host, style }) => (
+            <div class="listener" style={style}>
+              <svg viewBox="-215 -195 430 310" focusable="false">
+                <g class="body">
+                  <path class="line arms" d={ARMS} />
+                  <path class="line" d={face === 'bear' ? EARS : BRACKETS} />
+                  <g set:html={FACES[face]} />
+                  {host && <path class="star" d={STAR} />}
+                </g>
+              </svg>
+              <span class="name">{name}</span>
+            </div>
+          ))}
+          <span class="song"><span class="played"></span></span>
+        </div>
+      ))
+    }
+  </div>
+</div>
+
+<style is:global>
+  /* Registered, so they can be animated and still be inherited as one number. */
+  @property --beat {
+    syntax: '<number>';
+    inherits: true;
+    initial-value: 1;
+  }
+
+  @property --own {
+    syntax: '<number>';
+    inherits: true;
+    initial-value: 1;
+  }
+
+  @property --sync {
+    syntax: '<number>';
+    inherits: true;
+    initial-value: 1;
+  }
+</style>
+
+<style>
+  .crowd {
+    --pink: #f9a8d4;
+    /* One listener's share of the line. */
+    --share: clamp(132px, 22vw, 340px);
+    margin-top: clamp(24px, 3.6vw, 56px);
+  }
+
+  .row {
+    position: relative;
+    display: flex;
+    justify-content: center;
+  }
+
+  .back {
+    display: none;
+  }
+
+  .listener {
+    /* From 1 (one frame of the dance) to -1 (the other). */
+    --step: calc(var(--sync) * var(--beat) + (1 - var(--sync)) * var(--own));
+    flex: none;
+    width: var(--share);
+    text-align: center;
+  }
+
+  svg {
+    width: 100%;
+    overflow: visible;
+  }
+
+  .body {
+    transform: translateY(calc((1 - var(--step) * var(--step)) * -18px)) rotate(calc(var(--step) * 5deg));
+  }
+
+  .arms {
+    transform: scaleY(var(--step));
+  }
+
+  .line,
+  .listener :global(.s) {
+    fill: none;
+    stroke: var(--colour);
+    stroke-width: 22;
+  }
+
+  .listener :global(.s) {
+    stroke-width: 16;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .listener :global(.f) {
+    fill: var(--colour);
+  }
+
+  .listener :global(.cut) {
+    fill: var(--fill);
+  }
+
+  /* The app's gold, for a host. */
+  .star {
+    fill: #fbbf24;
+  }
+
+  .name {
+    display: block;
+    margin-top: calc(6px + clamp(12px, 1.4vw, 20px));
+    font-weight: 600;
+  }
+
+  /* The floor. It runs past both edges of the screen, like the line does. */
+  .song {
+    position: absolute;
+    top: calc(var(--share) * 310 / 430);
+    left: 50%;
+    width: 100vw;
+    height: 6px;
+    margin-left: -50vw;
+    background: rgb(255 255 255 / 0.28);
+  }
+
+  .played {
+    position: absolute;
+    inset: 0;
+    background: #fff;
+    transform: translateX(-38%);
+  }
+
+  .played::after {
+    content: '';
+    position: absolute;
+    top: -7px;
+    right: -10px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #fff;
+  }
+
+  @media (max-width: 700px) {
+    .back {
+      display: flex;
+      margin-bottom: 14px;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .rows {
+      animation: beat 1.5s cubic-bezier(0.6, 0, 0.2, 1) infinite;
+    }
+
+    .listener {
+      animation: own var(--tempo) cubic-bezier(0.6, 0, 0.2, 1) var(--late) infinite;
+    }
+
+    .played {
+      animation: play 45s linear infinite;
+    }
+
+    @supports (animation-timeline: view()) {
+      /* Longhands, for the minifier's sake (Lyric.astro). */
+      .crowd {
+        animation-name: fall-in;
+        animation-duration: 1s;
+        animation-timing-function: linear;
+        animation-fill-mode: both;
+        animation-timeline: view();
+        /* By the time they're a little under the middle of the screen. */
+        animation-range: cover 34% cover 44%;
+      }
+    }
+  }
+
+  /* A pose, a quick swing, the other pose, and back. */
+  @keyframes beat {
+    0%,
+    30%,
+    100% {
+      --beat: 1;
+    }
+
+    50%,
+    80% {
+      --beat: -1;
+    }
+  }
+
+  @keyframes own {
+    0%,
+    30%,
+    100% {
+      --own: 1;
+    }
+
+    50%,
+    80% {
+      --own: -1;
+    }
+  }
+
+  @keyframes fall-in {
+    from {
+      --sync: 0;
+    }
+
+    to {
+      --sync: 1;
+    }
+  }
+
+  @keyframes play {
+    from {
+      transform: translateX(-100%);
+    }
+
+    to {
+      transform: none;
+    }
+  }
+</style>

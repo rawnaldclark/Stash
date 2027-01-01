@@ -255,6 +255,16 @@ interface DiscoveryQueueDao {
         sinceMs: Long,
     ): Boolean
 
+    /** Songs found for a mix that are still to be looked up. */
+    @Query("SELECT COUNT(*) FROM discovery_queue WHERE recipe_id = :recipeId AND status = 'PENDING'")
+    suspend fun countPendingForRecipe(recipeId: Long): Int
+
+    /** What was found for a mix since [sinceMs], whatever became of it: what [existsForRecipeSince] would turn away. */
+    @Query("SELECT artist, title FROM discovery_queue WHERE recipe_id = :recipeId AND queued_at >= :sinceMs")
+    suspend fun foundForRecipeSince(recipeId: Long, sinceMs: Long): List<FoundSong>
+
+    data class FoundSong(val artist: String, val title: String)
+
     /**
      * Age-out pass: delete PENDING rows that have been queued longer than
      * [cutoffMillis] ago (typically now − 30 days). Stale pending

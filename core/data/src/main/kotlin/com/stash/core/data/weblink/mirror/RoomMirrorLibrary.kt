@@ -2,6 +2,8 @@ package com.stash.core.data.weblink.mirror
 
 import android.util.Log
 import androidx.room.withTransaction
+import com.stash.core.data.album.SavedAlbums
+import com.stash.core.data.album.toSavedAlbum
 import com.stash.core.data.db.StashDatabase
 import com.stash.core.data.db.dao.MirrorDao
 import com.stash.core.data.db.entity.ListeningEventEntity
@@ -9,6 +11,7 @@ import com.stash.core.data.db.entity.PlaylistEntity
 import com.stash.core.data.db.entity.PlaylistTrackCrossRef
 import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.listening.ListeningDay
+import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.social.stash.StashLikedPlaylistRepository
 import com.stash.core.data.weblink.Base64Url
 import com.stash.core.data.weblink.SyncCrypto
@@ -21,6 +24,12 @@ import com.stash.core.data.weblink.merge.LikeOrigins
 import com.stash.core.data.weblink.merge.LikedSong
 import com.stash.core.data.weblink.merge.PlayRec
 import com.stash.core.data.weblink.merge.PlaysMerge
+import com.stash.core.data.weblibrary.WebLibraryFile
+import com.stash.core.data.weblibrary.albumFromOf
+import com.stash.core.data.weblibrary.computerIdOf
+import com.stash.core.data.weblibrary.fromOf
+import com.stash.core.data.weblibrary.isBuiltInMixId
+import com.stash.core.data.weblibrary.stashMixIdOf
 import com.stash.core.model.MusicSource
 import com.stash.core.model.PlaylistType
 import com.stash.core.model.weblink.SongIndex
@@ -30,6 +39,7 @@ import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
@@ -57,6 +67,8 @@ class RoomMirrorLibrary internal constructor(
      * (`PlaylistImageHelper`), with `art_url` = `file://<path>?v=<time>`. Null: no covers (a test that has none).
      */
     private val coverDir: java.io.File? = null,
+    /** Whether the phone is in Stream only now, else in Download mode, where Library shows fewer lists ([shownNow]). */
+    private val streamOnly: suspend () -> Boolean = { false },
     /** Last, so a test can pass the clock as a trailing lambda. */
     private val now: () -> Long = System::currentTimeMillis,
 ) : MirrorLibrary {
@@ -66,11 +78,13 @@ class RoomMirrorLibrary internal constructor(
         liked: StashLikedPlaylistRepository,
         @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
         onward: PhoneSwitchesOnward,
+        streaming: StreamingPreference,
     ) : this(
         database, matcher, liked,
         PrefsAliasStore(context.getSharedPreferences(FileMirrorStore.MAP_PREFS, android.content.Context.MODE_PRIVATE)),
         onward,
         coverDir = java.io.File(context.filesDir, COVER_DIR),
+        streamOnly = streaming::current,
     )
 
     /** Tests: the aliases in memory. */
@@ -120,7 +134,26 @@ class RoomMirrorLibrary internal constructor(
         aliases.clear()
         // The playlists the mirror made stay, as this phone's own: none keeps the key an arrival would find it by
         // ([putPlaylist]), so a sign-in's first merge decides about each (same songs = one, else two), as for any device.
+        dao.disownMirrored()
+        Unit
+    }
+
+    override suspend fun release() = io {
+        // As in [forget], but each new key says which mirror id it was ([releasedFrom]).
         dao.releaseMirrored()
+        // The aliases stay, but for those that say nothing any more ([aliasOf]: another library's song has that number now). They go
+        // here in one write: with thousands of them, one write for each as it is met takes many seconds.
+        val keys = aliases.keys()
+        val right = keys.chunked(BATCH).flatMapTo(HashSet()) { ids ->
+            database.trackDao().getByIdsRaw(ids).filter { row -> aliases.get(row.id)?.let { HandoffSongMatcher.sameRecording(row, it) } == true }.map { it.id }
+        }
+        aliases.remove(keys.filterNot { it in right })
+        Unit
+    }
+
+    override suspend fun takeKeyBack(localId: Long, mirrorId: String) = io {
+        val now = database.playlistDao().getById(localId)?.sourceId
+        if (now != null && releasedFrom(now) == mirrorId) dao.rekey(localId, now, SOURCE_PREFIX + mirrorId)
         Unit
     }
 
@@ -192,10 +225,14 @@ class RoomMirrorLibrary internal constructor(
         val historyFrom = if (live) onward.youTubeHistorySince()?.let { maxOf(it, now() - HISTORY_WINDOW_MS) } else null
         val rows = matcher.matchAll(fresh.map { it.s }, mirror = true, identities = identities)
         remember(fresh.map { it.s }, rows)
+        // A song held here under other words was let through above, also when its play is here already: a first merge after a
+        // restored backup reads every play of the account again.
+        val played = dao.playedRowsBetween(fresh.minOf { it.playedAt }, fresh.maxOf { it.playedAt }).mapTo(HashSet()) { it.trackId to it.startedAt }
         val events = database.listeningEventDao()
         database.withTransaction {
             fresh.forEachIndexed { i, p ->
                 val t = rows[i] ?: return@forEachIndexed
+                if (!played.add(t.id to p.playedAt)) return@forEachIndexed
                 // Already scrobbled to Last.fm (the web does that itself) and marked with its device: never fed to mixes. Sent
                 // to YouTube history only when owed (`yt_scrobbled = 0` with `scrobbled = 1`: ListeningEventDao.pendingYtScrobbles).
                 // Its day is read in this phone's zone: the mirror doesn't carry the other device's zone.
@@ -227,8 +264,45 @@ class RoomMirrorLibrary internal constructor(
                 ro = isSynced(p),
                 follow = follows[p.id]?.let { Follow(it.shareId, it.version) },
                 songs = dao.playlistCount(p.id),
+                copyOf = p.sourceId.takeIf { it.startsWith(SOURCE_PREFIX) }?.removePrefix(SOURCE_PREFIX),
+                keepOffline = p.keepOffline,
+                was = releasedFrom(p.sourceId),
             )
         }
+    }
+
+    override suspend fun listsHere(ids: Set<String>): Map<String, Boolean> = if (ids.isEmpty()) emptyMap() else io {
+        // The built-in Stash Mixes every phone makes itself, whichever it has now; one from Mix Builder by its recipe, below.
+        val here = ids.filter(::isBuiltInMixId).associateWithTo(HashMap<String, Boolean>()) { false }
+        val shown = shownNow()
+        suspend fun found(id: String, playlistId: Long) {
+            // One just switched on in Download mode shows at once, but has no songs until the next sync: not shown yet, or the
+            // copy would leave an empty list in its place.
+            if (id in ids) here[id] = here[id] == true || (playlistId in shown && dao.playlistCount(playlistId) > 0)
+        }
+        for (p in dao.serviceLists()) {
+            val album = SavedAlbums.isSavedAlbum(p.type, p.source, p.sourceId)
+            val from = if (album) albumFromOf(p) else fromOf(p)
+            if (!album && from == null) continue // this phone's own: the mirror sends it itself
+            found(computerIdOf(p, from, if (album) WebLibraryFile.KIND_ALBUM else WebLibraryFile.KIND_PLAYLIST, fallback = ""), p.id)
+        }
+        for (mix in database.webLibraryExportDao().stashMixKeys()) found(stashMixIdOf(mix), mix.playlistId)
+        here
+    }
+
+    /** By the app's own rules, in the mode the phone is in now: what Library and Home read, and the Albums tab's for an album. */
+    override suspend fun shownNow(): Set<Long> = io {
+        val lists = database.playlistDao()
+        val streamOnly = streamOnly()
+        val shown = HashSet<Long>()
+        for (p in lists.getAllVisible(includeStreamable = streamOnly).first()) {
+            if (SavedAlbums.isSavedAlbum(p.type, p.source, p.sourceId)) continue // on the Albums tab, below
+            if (p.type != PlaylistType.CUSTOM && p.hideFromHome) continue // a mix is on Home alone, and this one was hidden there
+            shown += p.id
+        }
+        // In Download mode an album is there once it is whole on the phone. A card stands for every saved copy of its album.
+        SavedAlbums.forLibrary(lists.observeSavedAlbums().first().map { it.toSavedAlbum() }, streamOnly).forEach { shown += it.copyIds }
+        shown
     }
 
     override suspend fun playlist(localId: Long): LocalVersion? = io {
@@ -435,6 +509,12 @@ class RoomMirrorLibrary internal constructor(
 
         /** A playlist made from the mirror (spec §4.3); Library shows every `custom_%` playlist. */
         const val SOURCE_PREFIX = "custom_sync_"
+
+        /** What [MirrorDao.releaseMirrored] makes of such a key. No other key has 16 hex digits and a mirror id. */
+        private val RELEASED = Regex("^custom_[0-9a-f]{16}_(m_[A-Za-z0-9]{16})$")
+
+        /** The mirror id the playlist with this source id was made here for before a first merge began, else null. */
+        internal fun releasedFrom(sourceId: String): String? = RELEASED.find(sourceId)?.groupValues?.get(1)
 
         /** Under `filesDir`: where the cover picker keeps a playlist's cover (`PlaylistImageHelper`). */
         const val COVER_DIR = "playlist_covers"

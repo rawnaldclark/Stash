@@ -9,14 +9,15 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.stash.core.data.db.LibraryBoundStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Two numbers; never part of a backup. */
-private val Context.artBackfillScheduleDataStore: DataStore<Preferences> by preferencesDataStore(
+/** Two numbers; never part of a backup. One instance per process (DataStore's rule), so a test that uses it clears it. */
+internal val Context.artBackfillScheduleDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "art_backfill_schedule",
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
@@ -33,12 +34,17 @@ private val Context.artBackfillScheduleDataStore: DataStore<Preferences> by pref
  *    download needs art: served at once, so a fresh mix still fills in), or
  *  - [MIN_INTERVAL_MS] has passed since the last run (older rows whose
  *    back-off ended get their retry, a few times a day at most).
+ *
+ * "Newest" is a row id, so both numbers are about one library
+ * ([LibraryBoundStore]). A restore brings another, perhaps with lower ids:
+ * under the old mark, none of its new songs would count as new.
  */
 @Singleton
 class ArtBackfillSchedule internal constructor(
     private val dataStore: DataStore<Preferences>,
 ) {
-    @Inject constructor(@ApplicationContext context: Context) : this(context.artBackfillScheduleDataStore)
+    @Inject constructor(@ApplicationContext context: Context) :
+        this(LibraryBoundStore(context.artBackfillScheduleDataStore, context))
 
     /** The last run's start time and newest candidate id; zeros when it never ran. */
     data class State(val lastRunAtMs: Long, val watermarkId: Long)

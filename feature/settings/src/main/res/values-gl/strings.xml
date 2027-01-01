@@ -13,6 +13,7 @@
     <string name="settings_like_mirror_warning_confirm">Entendo</string>
     <plurals name="web_library_export_likes">
         <item quantity="one">%d Gústame</item>
+        <item quantity="many">%d Gústame</item>
         <item quantity="other">%d Gústame</item>
     </plurals>
     <string name="settings_home_section_because_you_like">Porque che gusta…</string>
@@ -131,7 +132,6 @@
     <string name="settings_lyrics_recheck_progress">Revisando... %1$,d/%2$,d</string>
     <string name="settings_lyrics_recheck_waiting">Agardando por Wi-Fi e bateria abondo…</string>
     <string name="settings_lyrics_recheck_last_checked">Derradeira comprobación %1$s</string>
-    <string name="settings_quality_tier_high">Alta</string>
     <string name="settings_spotify_disconnect_all_confirm">Desconectar todo</string>
     <string name="settings_home_section_new_from_artists">Novedades dos teus artistas</string>
     <string name="settings_home_section_show_desc">Mostrar en Inicio %1$s</string>
@@ -196,14 +196,17 @@
     <string name="settings_album_art_credit_detail">As contraportadas e as páxinas interiores velen de Cover Art Archive e Discogs. Esta aplicación utiliza o API de Discogs pero non está afiliada, esponsorizada ou respaldada por Discogs. \'Discogs\' elé unha marca comercial de Zink Media, LLC.</string>
     <plurals name="web_library_export_playlists">
         <item quantity="one">%d lista de reproducción</item>
+        <item quantity="many">%d lista de reproducción</item>
         <item quantity="other">%d listas de reproducción</item>
     </plurals>
     <plurals name="update_sheet_fixes">
         <item quantity="one">%1$d arranxo</item>
+        <item quantity="many">%1$d arranxos</item>
         <item quantity="other">%1$d arranxos</item>
     </plurals>
     <plurals name="settings_crossfade_duration_seconds">
         <item quantity="one">%d s</item>
+        <item quantity="many">%d s</item>
         <item quantity="other">%d s</item>
     </plurals>
     <string name="web_library_export_working_title">Exportando a túa biblioteca</string>
@@ -330,7 +333,7 @@
     <string name="settings_lossless_subtitle_no_source">Ainda non hai configurada ningunha fonte de audio de sen pérdida</string>
     <string name="settings_lossless_subtitle_active">Reproducir en FLAC</string>
     <string name="settings_qobuz_account_title">A túa conta Qobuz</string>
-    <string name="settings_download_quality_rates_desc">Configura as descrgas de Youtube cos índices que aparecen debaixo, e JioSaavn a 96kbps en Baixo e Normal, 160 en Alto, 320 en Mellor e Máximo.</string>
+    <string name="settings_download_quality_rates_desc">Configura as descargas de Youtube cos índices que aparecen arriba, e JioSaavn a 96kbps en Baixa, 160 en Normal e 320 en Máx.</string>
     <string name="settings_tidal_aac_fallback_title">AAC de Tidal cando non haxa FLAC</string>
     <string name="settings_tidal_aac_fallback_subtitle">AAC de Tidal a 320 kbps cando non haxa FLAC</string>
     <string name="settings_lossless_sources_needs_setup">Ainda sen configurar</string>
@@ -366,6 +369,7 @@
     <string name="settings_library_storage_title">Biblioteca e Almacenamento</string>
     <plurals name="settings_scrobbles_waiting">
         <item quantity="one">%d reproducción agardando envío</item>
+        <item quantity="many">%d reproduccións agardando envío</item>
         <item quantity="other">%d reproduccións agardando envío</item>
     </plurals>
     <string name="web_library_import_button">Importar de Stash na rede</string>
@@ -375,6 +379,7 @@
     <string name="settings_discord_token_label">Token</string>
     <plurals name="settings_lastfm_scrobbles_sent">
         <item quantity="one">Enviado %d scrobble a Last.fm.</item>
+        <item quantity="many">Enviados %d scrobbles a Last.fm.</item>
         <item quantity="other">Enviados %d scrobbles a Last.fm.</item>
     </plurals>
     <string name="settings_spotify_others_google_hint">Utiliza \"Continuar con Google\" só se a outra conta de Spotify usa unha conta de Google diferente, oi inicia sesión co correo electrónico.</string>
@@ -494,10 +499,12 @@
     <string name="settings_downloads_section">Descargas</string>
     <plurals name="web_library_export_plays">
         <item quantity="one">%d reproducción</item>
+        <item quantity="many">%d reproduccións</item>
         <item quantity="other">%d reproduccións</item>
     </plurals>
     <plurals name="update_sheet_improvements">
         <item quantity="one">%1$d mellora</item>
+        <item quantity="many">%1$d melloras</item>
         <item quantity="other">%1$d melloras</item>
     </plurals>
     <string name="settings_playback_title">Reproducción</string>
@@ -520,7 +527,6 @@
     <string name="settings_lossless_title">Sen pérdida</string>
     <string name="settings_streaming_on_wifi_title">Reproducindo en Wi-Fi</string>
     <string name="settings_quality_tier_max">Máx</string>
-    <string name="settings_quality_tier_best">Mellor</string>
     <string name="settings_ok">De acordo</string>
     <string name="settings_ambient_style_soft_glow">Resplandor suave</string>
     <string name="settings_home_section_because_you_like_desc">Cancións similares ás que máis escoitaches recentemente. Aparece unha vez que escoites durante un chisco.</string>

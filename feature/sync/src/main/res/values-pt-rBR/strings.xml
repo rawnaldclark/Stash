@@ -39,7 +39,7 @@
     <string name="sync_undo_last_sync_title">Desfazer última sincronização</string>
     <string name="failed_matches_find_searching_youtube">Procurando em todo o YouTube…</string>
     <string name="sync_downloads_keep">Manter</string>
-    <string name="sync_failed_downloads_cd_retry">Tentar de novo</string>
+    <string name="sync_failed_downloads_cd_retry">Tentar novamente</string>
     <string name="sync_schedule_preset_weekdays">Dias de semana</string>
     <string name="sync_hero_last_sync">ÚLTIMA SINCRONIZAÇÃO</string>
     <string name="sync_phase_error">Erro</string>
@@ -87,8 +87,7 @@
     <string name="sync_hero_btn_download">Baixar faixas para o celular</string>
     <string name="sync_failed_matches_cd_dismiss">Descartar</string>
     <string name="sync_blocked_songs_title">Músicas bloqueadas</string>
-    <string name="sync_schedule_at_time">" às "</string>
-    <string name="sync_schedule_prefix">"Sincronizar "</string>
+    <string name="sync_schedule_summary">Sincronizar %1$s às %2$s na %3$s</string>
     <string name="sync_schedule_preset_weekends">Fim de semana</string>
     <string name="sync_schedule_wifi_only">Somente Wi-Fi</string>
     <string name="sync_continuing_shortly">Continuando em breve…</string>
@@ -137,7 +136,7 @@
     <string name="sync_manage_not_in_library">Não está na sua biblioteca</string>
     <string name="sync_manage_out_section">Não na sua biblioteca · %1$d</string>
     <string name="sync_in_library_on">Na sua biblioteca</string>
-    <string name="sync_in_library_off">Não na sua biblioteca</string>
+    <string name="sync_in_library_off">Não está na sua biblioteca</string>
     <string name="sync_downloads_row">Downloads</string>
     <string name="sync_downloads_none">Nenhuma em andamento</string>
     <string name="failed_matches_find_label">Encontrar você mesmo</string>
@@ -159,7 +158,7 @@
         <item quantity="other">%1$s · %2$d músicas novas</item>
     </plurals>
     <string name="sync_downloads_waiting_tidal_item">O Tidal está ocupado. Tentando de novo em instantes.</string>
-    <string name="sync_downloads_waiting_lossless_item">Esperando uma fonte sem perdas</string>
+    <string name="sync_downloads_waiting_lossless_item">Esperando uma fonte Lossless</string>
     <string name="sync_flagged_section_subtitle">Toque em Sincronizar novamente acima para encontrar faixas substitutas e, em seguida, aprove a substituição.</string>
     <string name="failure_network_short">Erro de rede</string>
     <string name="sync_discover_mixes_off">Desativado: nenhum mix novo é adicionado e as sincronizações duram menos</string>
@@ -452,7 +451,6 @@
     <string name="sync_approved_downloads_keep_downloading_note">%1$s. Elas continuam baixando se você sair.</string>
     <string name="sync_manage_tab_liked">Curtidas</string>
     <string name="sync_schedule_none">nenhum</string>
-    <string name="sync_schedule_on_network">" na "</string>
     <string name="sync_mode_refresh">Atualizar</string>
     <string name="sync_mode_accumulate">Acumular</string>
     <string name="sync_mode_refresh_desc">Removida aqui também, para que suas playlists combinem com sua conta</string>
@@ -479,7 +477,7 @@
     <string name="sync_downloads_tab_history">Histórico (%d)</string>
     <string name="sync_downloads_empty_queue_title">Nenhum download em andamento</string>
     <string name="sync_downloads_empty_queue_subtitle">Novos downloads aparecem aqui.</string>
-    <string name="sync_downloads_waiting_lossless">Esperando a versão sem perdas</string>
+    <string name="sync_downloads_waiting_lossless">Esperando a versão Lossless</string>
     <string name="sync_downloads_phase_queued">Na fila</string>
     <plurals name="sync_downloads_msg_cancelled_count">
         <item quantity="one">%d download cancelado</item>

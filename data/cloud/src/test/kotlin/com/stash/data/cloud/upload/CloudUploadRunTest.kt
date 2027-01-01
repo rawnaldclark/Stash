@@ -19,6 +19,7 @@ import com.stash.data.cloud.provider.CloudAuthRequiredException
 import com.stash.data.cloud.provider.gdrive.FakeAuthorizer
 import com.stash.data.cloud.provider.gdrive.GoogleDriveAuth
 import com.stash.data.cloud.provider.gdrive.MemoryTokenStore
+import com.stash.data.cloud.unrestoredLibrary
 import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -55,7 +56,7 @@ class CloudUploadRunTest {
         var now = 0L
         val gate = RequestGate(requestsPerSecond = 1000, clock = { now }, sleep = { now += it })
         val auth = GoogleDriveAuth(FakeAuthorizer(), drive.client)
-        val tokens = CloudTokenManager(store, mapOf(CloudProvider.GOOGLE_DRIVE to auth)).apply { nowSeconds = { 1_000 } }
+        val tokens = CloudTokenManager(store, mapOf(CloudProvider.GOOGLE_DRIVE to auth), dao, unrestoredLibrary()).apply { nowSeconds = { 1_000 } }
         val api = DriveUploadApi(CloudHttp(drive.client, gate), tokens)
         uploader = DriveUploader(
             dao, api, DriveFolders(api, settings, clock = { now }),

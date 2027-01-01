@@ -34,22 +34,19 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PauseCircleOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import com.stash.core.ui.components.StashModalBottomSheet
+import com.stash.core.ui.components.StashAlertDialog
+import com.stash.core.ui.components.StashMenuSheet
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -79,6 +76,9 @@ import com.stash.core.ui.components.SheetOptionRow
 import com.stash.core.ui.components.TrackListItem
 import com.stash.core.ui.components.TrackOptionsSheet
 import com.stash.core.ui.components.LocalMusicPages
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvSeenRing
 import com.stash.core.ui.components.viewAlbumOf
 import com.stash.core.ui.components.viewArtistOf
 import com.stash.core.ui.components.TrackRowFitScope
@@ -88,6 +88,7 @@ import com.stash.feature.listening.ListeningLabels
 import com.stash.feature.listening.ui.RefreshTodayEffect
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import com.stash.core.common.onThisDevice
 import com.stash.core.ui.components.sheetBarsFollow
 
 /** How close to an end of the loaded list the next page starts loading. */
@@ -277,11 +278,9 @@ fun HistoryScreen(
 
     val musicPages = LocalMusicPages.current
     optionsFor?.let { row ->
-        val sheetState = rememberModalBottomSheetState()
         val track = remember(row.track) { row.track.toDomain() }
-        StashModalBottomSheet(
+        StashMenuSheet(
             onDismissRequest = { optionsFor = null },
-            sheetState = sheetState,
             containerColor = StashTheme.extendedColors.elevatedSurface,
             properties = sheetBarsFollow(StashTheme.extendedColors.elevatedSurface),
         ) {
@@ -323,12 +322,12 @@ fun HistoryScreen(
     confirmRemoveDay?.let { day ->
         val plays = state.dayCounts[day]?.plays ?: 0
         val title = ListeningLabels.dayTitle(day, state.today)
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { confirmRemoveDay = null },
             title = { Text("Remove $title from your history?") },
             text = {
                 Text(
-                    (if (plays > 0) "Its ${ListeningLabels.plays(plays)} leave this phone's listening history. " else "") +
+                    (if (plays > 0) "Its ${ListeningLabels.plays(plays)} leave this phone's listening history. ".onThisDevice() else "") +
                         "This doesn't remove anything already sent to Last.fm, ListenBrainz or YouTube Music.",
                 )
             },
@@ -612,7 +611,7 @@ private fun LoadingMore() {
 private fun BackToToday(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.tvSeenRing(RoundedCornerShape(20.dp)),
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.primary,
         shadowElevation = 4.dp,

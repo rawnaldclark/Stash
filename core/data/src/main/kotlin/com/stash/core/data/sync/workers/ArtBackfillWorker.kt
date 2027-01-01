@@ -83,6 +83,7 @@ class ArtBackfillWorker @AssistedInject constructor(
     private val audioDurationExtractor: AudioDurationExtractor,
     private val backoff: LastFmEnrichmentBackoff,
     private val schedule: ArtBackfillSchedule,
+    private val songEdits: com.stash.core.data.library.SongEdits? = null,
 ) : CoroutineWorker(appContext, params) {
 
     /** Test seam for "now". */
@@ -257,6 +258,16 @@ class ArtBackfillWorker @AssistedInject constructor(
         return lookUpOnce(artist, title).also { askedThisRun[artist to title] = it }
     }
 
+    /** Song [trackId]'s lookup. One the listener renamed is asked about by the names it came with, then by theirs. */
+    private suspend fun lookUp(trackId: Long, artist: String, title: String): LookupResult {
+        val came = songEdits?.asItCame(com.stash.core.data.db.entity.TrackEntity(id = trackId, title = title, artist = artist))
+        if (came == null || (came.artist == artist && came.title == title)) return lookUp(artist, title)
+        val first = lookUp(came.artist, came.title)
+        if (first.info != null || first.kind == Lookup.TRANSIENT) return first
+        val second = lookUp(artist, title)
+        return LookupResult(second.info, second.kind, fromNetwork = first.fromNetwork || second.fromNetwork)
+    }
+
     private suspend fun lookUpOnce(artist: String, title: String): LookupResult {
         if (LastFmLookupRules.isUnlookable(artist, title)) {
             stats.unlookable++
@@ -305,7 +316,7 @@ class ArtBackfillWorker @AssistedInject constructor(
         val unfillable = mutableListOf<Long>()
         var transientInARow = 0
         for (row in candidates) {
-            val lookup = if (lastFmUsable) lookUp(row.artist, row.title) else null
+            val lookup = if (lastFmUsable) lookUp(row.id, row.artist, row.title) else null
             val artUrl = lookup?.info?.bestImageUrl?.takeIf { it.isNotBlank() } ?: youTubeArt(row.youtubeId)
             if (artUrl != null) {
                 runCatching { trackDao.fillMissingAlbumArtUrl(row.id, artUrl) }
@@ -405,7 +416,7 @@ class ArtBackfillWorker @AssistedInject constructor(
         val unfillable = mutableListOf<Long>()
         var transientInARow = 0
         for (row in candidates) {
-            val lookup = lookUp(row.artist, row.title)
+            val lookup = lookUp(row.id, row.artist, row.title)
             if (lookup.fromNetwork) delay(REQUEST_INTERVAL_MS)
             if (lookup.kind == Lookup.TRANSIENT) {
                 if (++transientInARow >= MAX_TRANSIENT_IN_A_ROW) {

@@ -30,6 +30,7 @@ import org.junit.Test
  *  - per-destination skip when the track lacks that platform id (and none is found)
  *  - ops are serialized with a min gap; a Spotify Retry-After rests Spotify alone, capped
  *  - a failed try is the worker's (back-off), never hammered by the next heart; a sign-in that expired is said once
+ *  - a restore that swaps the library while a heart is on its way stops it: the row can be another song's by then
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LikeCoordinatorTest {
@@ -42,6 +43,7 @@ class LikeCoordinatorTest {
     private val storage = MemoryLikeOutboxStorage()
     private val outbox = LikeOutbox(storage)
     private val scheduler = FakeLikeMirrorScheduler()
+    private val accounts = FakeLikeAccounts()
 
     @Before fun stubResolverNoBackfill() {
         // Default: resolver finds nothing (relaxed would return "" for String?, which the backfill would treat as a real id).
@@ -75,7 +77,7 @@ class LikeCoordinatorTest {
     }
 
     private fun TestScope.coordinator(minGapMs: Long = 1_500L) = LikeCoordinator(
-        stashLiked, prefs, dispatcher, trackDao, resolver, outbox, scheduler, backgroundScope, minGapMs,
+        stashLiked, prefs, dispatcher, trackDao, resolver, outbox, scheduler, accounts, backgroundScope, minGapMs,
         now = { testScheduler.currentTime },
     )
 
@@ -371,6 +373,45 @@ class LikeCoordinatorTest {
         assertThat(storage.now.ops).isEmpty()
     }
 
+    @Test fun `a heart that waited goes when someone else has signed in meanwhile, and only that service's`() = runTest {
+        mirrorPrefs(spotify = true, yt = false, lastFm = true)
+        coEvery { trackDao.getById(any()) } answers { entity(id = firstArg()) }
+        coEvery { dispatcher.like(any(), any()) } answers { secondArg<Set<Destination>>().associateWith { Result.success(Unit) } }
+        accounts.signedIn = mapOf(Destination.SPOTIFY to "first", Destination.LAST_FM to "me")
+        scheduler.isOnline = false
+        val c = coordinator()
+        c.setLiked(7L, liked = true)
+        runCurrent()
+
+        accounts.signedIn = mapOf(Destination.SPOTIFY to "second", Destination.LAST_FM to "me")
+        c.setLiked(8L, liked = true) // this one is meant for the second
+        scheduler.backOnline()
+        advanceTimeBy(10_000L); runCurrent()
+
+        coVerify(exactly = 1) { dispatcher.like(match { it.id == 7L }, setOf(Destination.LAST_FM)) }
+        coVerify(exactly = 1) { dispatcher.like(match { it.id == 8L }, setOf(Destination.SPOTIFY, Destination.LAST_FM)) }
+        coVerify(exactly = 2) { dispatcher.like(any(), any()) }
+        assertThat(storage.now.ops).isEmpty()
+    }
+
+    @Test fun `a heart that waited goes out when the same account is back, or when nobody can say whose it is`() = runTest {
+        mirrorPrefs(spotify = true, yt = false)
+        coEvery { trackDao.getById(any()) } answers { entity(id = firstArg()) }
+        coEvery { dispatcher.like(any(), any()) } returns ok(Destination.SPOTIFY)
+        scheduler.isOnline = false
+        val c = coordinator()
+        c.setLiked(7L, liked = true) // as an older version queued it: for whom isn't known
+        accounts.signedIn = mapOf(Destination.SPOTIFY to "first")
+        c.setLiked(8L, liked = true)
+        runCurrent()
+
+        scheduler.backOnline()
+        advanceTimeBy(10_000L); runCurrent()
+
+        coVerify(exactly = 1) { dispatcher.like(match { it.id == 7L }, any()) }
+        coVerify(exactly = 1) { dispatcher.like(match { it.id == 8L }, any()) }
+    }
+
     @Test fun `an id that couldn't be looked up offline waits for the network instead of being dropped`() = runTest {
         mirrorPrefs(spotify = false, yt = true)
         coEvery { trackDao.getById(7L) } returns entity(spotifyUri = null, youtubeId = null)
@@ -389,6 +430,41 @@ class LikeCoordinatorTest {
 
         coVerify(exactly = 1) { dispatcher.like(match { it.youtubeId == "found" }, setOf(Destination.YT_MUSIC)) }
         assertThat(storage.now.ops).isEmpty()
+    }
+
+    // -- A restore that swaps the library while a like is on its way ------------------------------------------------------
+
+    @Test fun `a restore just before the row is read - the backup's song under that number is neither liked nor un-liked`() = runTest {
+        mirrorPrefs(spotify = true, yt = false)
+        coEvery { dispatcher.like(any(), any()) } returns ok(Destination.SPOTIFY)
+        coEvery { dispatcher.unlike(any(), any()) } returns ok(Destination.SPOTIFY)
+        val c = coordinator()
+        for (liked in listOf(true, false)) {
+            storage.swapped = false
+            coEvery { trackDao.getById(7L) } answers { storage.swapped = true; entity(spotifyUri = "spotify:track:the-backups") }
+
+            c.setLiked(7L, liked)
+            advanceTimeBy(10_000L); runCurrent()
+
+            assertThat(c.status(Destination.SPOTIFY).first()).isEqualTo(LikeMirrorStatus.UP_TO_DATE)
+            assertThat(c.drainAll(LikeMirrorWorker.MAX_GROUPS_PER_RUN)).isEqualTo(LikeDrainReport(sent = 0, retryable = 0))
+        }
+
+        coVerify(exactly = 0) { dispatcher.like(any(), any()) }
+        coVerify(exactly = 0) { dispatcher.unlike(any(), any()) }
+    }
+
+    @Test fun `a restore while a missing id is looked up sends nothing either`() = runTest {
+        mirrorPrefs(spotify = true, yt = true)
+        coEvery { trackDao.getById(7L) } returns entity(youtubeId = null)
+        coEvery { resolver.ensureYoutubeId(any()) } answers { storage.swapped = true; "found" }
+        coEvery { dispatcher.like(any(), any()) } returns ok(Destination.SPOTIFY, Destination.YT_MUSIC)
+        val c = coordinator()
+
+        c.setLiked(7L, liked = true)
+        advanceTimeBy(10_000L); runCurrent()
+
+        coVerify(exactly = 0) { dispatcher.like(any(), any()) }
     }
 
     // -- Failures ---------------------------------------------------------------------------------------------------------

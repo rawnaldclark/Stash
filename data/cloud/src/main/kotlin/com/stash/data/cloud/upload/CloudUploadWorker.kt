@@ -52,6 +52,7 @@ class CloudUploadWorker @AssistedInject constructor(
     private val uploader: DriveUploader,
     private val settings: CloudUploadSettings,
     private val config: CloudConfig,
+    private val restore: UploadsAfterRestore,
 ) : CoroutineWorker(context, params) {
 
     private var foregroundOk = true
@@ -60,6 +61,16 @@ class CloudUploadWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result {
         if (!config.isEnabled(CloudProvider.GOOGLE_DRIVE)) return Result.success()
+        // This run may have waited since before a restore, and Android can start it before the rest of the app has settled
+        // that: the queue would be the one of the day the backup was made.
+        try {
+            restore.settle()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "nothing sent, the uploads couldn't be checked for a restore: ${e.javaClass.simpleName}")
+            return later()
+        }
         val run = CloudUploadRun(
             dao = dao,
             settings = settings,
@@ -68,9 +79,11 @@ class CloudUploadWorker @AssistedInject constructor(
         )
         return when (run.run()) {
             CloudUploadRun.Outcome.Finished -> Result.success()
-            CloudUploadRun.Outcome.RetryLater -> if (runAttemptCount < MAX_RUNS) Result.retry() else Result.success()
+            CloudUploadRun.Outcome.RetryLater -> later()
         }
     }
+
+    private fun later(): Result = if (runAttemptCount < MAX_RUNS) Result.retry() else Result.success()
 
     private suspend fun promote(title: String, left: Int, sent: Long, total: Long) {
         val text = if (left > 1) "$title · $left left" else title

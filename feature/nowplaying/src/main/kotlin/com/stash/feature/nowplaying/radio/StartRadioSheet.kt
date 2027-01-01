@@ -1,8 +1,11 @@
 package com.stash.feature.nowplaying.radio
 
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.tvFocusRing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
@@ -42,7 +45,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
@@ -81,9 +83,11 @@ import com.stash.core.media.radio.RadioPick
 import com.stash.core.model.RadioStartResult
 import com.stash.core.ui.components.SheetNavigationBarUnscrimmed
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
 import com.stash.core.media.R as MediaR
+import com.stash.core.ui.components.tvFocusRingOf
 import java.util.Locale
 
 /**
@@ -374,10 +378,12 @@ private fun FullNote(state: StartRadioState) {
 private fun SearchField(query: String, onQuery: (String) -> Unit) {
     val on = MaterialTheme.colorScheme.onSurface
     val keyboard = LocalSoftwareKeyboardController.current
+    val source = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
             .height(48.dp)
+            .tvFocusRingOf(source, CircleShape)
             .clip(CircleShape)
             .background(on.copy(alpha = 0.06f))
             .border(1.dp, on.copy(alpha = 0.14f), CircleShape)
@@ -397,6 +403,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
             BasicTextField(
                 value = query,
                 onValueChange = onQuery,
+                interactionSource = source,
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = on),
                 cursorBrush = SolidColor(on),
@@ -495,6 +502,7 @@ private fun TabPill(
     Box(
         Modifier
             .height(40.dp)
+            .tvFocusRing(CircleShape, if (selected) StashTheme.extendedColors.elevatedSurface else null)
             .clip(CircleShape)
             .then(if (selected) Modifier.background(on) else Modifier.border(1.dp, on.copy(alpha = 0.2f), CircleShape))
             .selectable(selected = selected, enabled = enabled, role = role, onClick = onClick)
@@ -516,6 +524,7 @@ private fun PickerItem(pick: RadioPick, picked: Boolean, enabled: Boolean, onTog
     val shape = coverShape(pick, 10.dp)
     Column(
         modifier
+            .tvFocusRingAround(corner = 10.dp)
             .clip(RoundedCornerShape(10.dp))
             .toggleable(value = picked, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
             .graphicsLayer { alpha = if (enabled) 1f else 0.4f },
@@ -584,6 +593,7 @@ private fun DepthTile(
     val shape = RoundedCornerShape(16.dp)
     Column(
         modifier
+            .tvFocusRing(shape)
             .clip(shape)
             .background(on.copy(alpha = if (isOn) 0.08f else 0.04f))
             .border(if (isOn) 2.dp else 1.dp, if (isOn) on else on.copy(alpha = 0.12f), shape)
@@ -718,6 +728,7 @@ private fun StartButton(text: String, busy: Boolean, onClick: () -> Unit, modifi
         modifier
             .fillMaxWidth()
             .height(56.dp)
+            .tvFocusRing(CircleShape)
             .clip(CircleShape)
             .background(on)
             .clickable(enabled = !busy, role = Role.Button, onClick = onClick),

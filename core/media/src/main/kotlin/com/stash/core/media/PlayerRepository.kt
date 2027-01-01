@@ -192,6 +192,13 @@ interface PlayerRepository {
         source: com.stash.core.model.PlaybackSource = com.stash.core.model.PlaybackSource.Unknown,
     )
 
+    /** A standalone song tap, not an album, playlist, Play all or Shuffle action. */
+    suspend fun playSongFromList(
+        tracks: List<Track>,
+        startIndex: Int,
+        source: com.stash.core.model.PlaybackSource,
+    ) = setQueue(tracks, startIndex, source)
+
     /**
      * What the song [trackId] is played from, for its listen ("Your listening" shows an album or a playlist as one
      * card): the queue's source when the song came with it, [com.stash.core.model.PlaybackSource.Unknown] when it
@@ -206,6 +213,12 @@ interface PlayerRepository {
      * the playing one and the media session's included. A track's own cover is never replaced. Nothing for tracks not queued.
      */
     suspend fun learnArtwork(arts: Map<Long, String>) = Unit
+
+    /**
+     * The listener edited song [trackId] (Edit details), or put it back: the queue and what is playing show its row as it is
+     * now. [words], [cover]: the row's names, or its cover, are shown in place of a catalog's.
+     */
+    suspend fun showEdited(trackId: Long, words: Boolean, cover: Boolean) = Unit
 
     /**
      * Restore the last-played queue — full queue, saved current track,
@@ -273,6 +286,14 @@ interface PlayerRepository {
     suspend fun addToQueue(tracks: List<Track>): Boolean
 
     /**
+     * Whether the queue [setQueue] started from [source] is no longer the one playing: something else was put on since, or
+     * this phone is in someone else's session. For what Stash adds to a queue by itself, once its first songs play (an
+     * artist's albums, the next Community posts): ask this before each add, and stop when it's true. In a session an add goes
+     * to the room, so songs nobody there picked would land in the host's queue.
+     */
+    fun queueReplaced(source: com.stash.core.model.PlaybackSource): Boolean = false
+
+    /**
      * Start a radio station seeded from an artist or track. Builds a balanced
      * queue and arms self-extension; replaces any current queue/station.
      * Returns a [com.stash.core.model.RadioStartResult] naming the exact
@@ -311,6 +332,21 @@ interface PlayerRepository {
 
     /** Stop the active station (queued tracks remain; no more auto-grow). */
     fun stopRadio()
+
+    /** Tune the phone's player to a live broadcast. A refusal leaves the music queue untouched. */
+    suspend fun tuneIn(station: com.stash.core.media.radio.InternetStation): StreamRoutingResult =
+        StreamRoutingResult.NotAvailable
+
+    /** The live station, independent of the song title currently sent by the broadcaster. */
+    val currentStation: Flow<com.stash.core.media.radio.InternetStation?> get() = kotlinx.coroutines.flow.flowOf(null)
+
+    fun stopBroadcast() {}
+
+    /**
+     * True while a live station plays. [addNext] and [addToQueue] then refuse every song and say why themselves
+     * ([userMessages]), so a caller adds no "Couldn't add" of its own over it.
+     */
+    val stationPlays: Boolean get() = false
 
     /** Live label of the active station's seed (null when no station). */
     val radioSeedLabel: StateFlow<String?>

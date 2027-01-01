@@ -30,6 +30,8 @@ import com.stash.data.cloud.scan.CloudScanScheduler
 import com.stash.data.cloud.scan.CloudScanner
 import com.stash.data.cloud.upload.CloudUploads
 import com.stash.data.cloud.upload.CloudUploadsTest
+import com.stash.data.cloud.upload.MemoryAudioFiles
+import com.stash.data.cloud.upload.UploadsAfterRestore
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -98,9 +100,9 @@ class CloudLibraryAccountsTest {
             .allowMainThreadQueries().build()
         dao = db.cloudDao()
         val config = CloudConfig("", "", "com.stash.app", googleDriveEnabled = true)
-        uploads = CloudUploads(dao, settings, runner, config)
+        uploads = CloudUploads(dao, settings, runner, config, UploadsAfterRestore(dao, settings, unrestoredLibrary()), MemoryAudioFiles(), noSignIns())
         val auth = GoogleDriveAuth(authorizer, drive.client)
-        val tokens = CloudTokenManager(failableStore, mapOf(CloudProvider.GOOGLE_DRIVE to auth))
+        val tokens = CloudTokenManager(failableStore, mapOf(CloudProvider.GOOGLE_DRIVE to auth), dao, unrestoredLibrary())
         coEvery { scanner.withFolderLock<Any?>(any(), any()) } coAnswers { secondArg<suspend () -> Any?>().invoke() }
         library = CloudLibrary(
             context = ApplicationProvider.getApplicationContext(),

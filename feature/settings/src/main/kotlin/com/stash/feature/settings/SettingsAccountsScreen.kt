@@ -1,6 +1,8 @@
 package com.stash.feature.settings
 
 import androidx.compose.foundation.layout.Box
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvPutBack
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +12,6 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,9 @@ fun SettingsAccountsScreen(
     /** Opened from Your Stash's Cloud rows: Cloud storage, last on the page, is scrolled into view once on arrival. */
     focusCloud: Boolean = false,
     viewModel: SettingsViewModel = hiltViewModel(),
+    /** Opens a music link in Add from a link: ListenBrainz's weekly playlists (issue #1113). */
+    onOpenLink: (String) -> Unit = {},
+    listenBrainzPlaylists: ListenBrainzPlaylistsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val extendedColors = com.stash.core.ui.theme.StashTheme.extendedColors
@@ -92,6 +96,17 @@ fun SettingsAccountsScreen(
             if (activity?.isChangingConfigurations != true) spotifyAccounts.onScreenClosed()
         }
     }
+
+    // On a TV the highlight comes back from a sign-in page to the account it was for (the other Spotify accounts: to
+    // Spotify's card, above them).
+    val signingIn = when {
+        otherSpotify.showWebLogin || uiState.showSpotifyWebLogin -> SettingsKey.SPOTIFY
+        uiState.showYouTubeWebLogin -> SettingsKey.YOUTUBE_MUSIC
+        uiState.showDiscordWebLogin -> SettingsKey.DISCORD
+        else -> null
+    }
+    var signedInFor by remember { mutableStateOf<SettingsKey?>(null) }
+    LaunchedEffect(signingIn) { if (signingIn != null) signedInFor = signingIn }
 
     // Adding another Spotify account, or signing one in again: Spotify's own sign-in, full screen,
     // with a line on how ("Continue with Google" would land on the connected account).
@@ -370,7 +385,7 @@ fun SettingsAccountsScreen(
 
         AccountConnectionCard(
             serviceName = "Spotify",
-            modifier = Modifier.settingsTarget(SettingsKey.SPOTIFY),
+            modifier = Modifier.settingsTarget(SettingsKey.SPOTIFY).tvPutBack(signedInFor == SettingsKey.SPOTIFY) { signedInFor = null },
             icon = ImageVector.vectorResource(UiR.drawable.ic_brand_spotify),
             accentColor = extendedColors.spotifyGreen,
             authState = uiState.spotifyAuthState,
@@ -415,7 +430,7 @@ fun SettingsAccountsScreen(
 
         AccountConnectionCard(
             serviceName = "YouTube Music",
-            modifier = Modifier.settingsTarget(SettingsKey.YOUTUBE_MUSIC),
+            modifier = Modifier.settingsTarget(SettingsKey.YOUTUBE_MUSIC).tvPutBack(signedInFor == SettingsKey.YOUTUBE_MUSIC) { signedInFor = null },
             icon = ImageVector.vectorResource(UiR.drawable.ic_brand_youtube_music),
             accentColor = extendedColors.youtubeRed,
             authState = uiState.youTubeAuthState,
@@ -492,7 +507,7 @@ fun SettingsAccountsScreen(
         }
         AccountConnectionCard(
             serviceName = "Discord",
-            modifier = Modifier.settingsTarget(SettingsKey.DISCORD),
+            modifier = Modifier.settingsTarget(SettingsKey.DISCORD).tvPutBack(signedInFor == SettingsKey.DISCORD) { signedInFor = null },
             icon = ImageVector.vectorResource(UiR.drawable.ic_brand_discord),
             accentColor = androidx.compose.ui.graphics.Color(0xFF5865F2), // Discord blurple
             authState = uiState.discordAuthState,
@@ -562,6 +577,9 @@ fun SettingsAccountsScreen(
             onNowPlayingToggle = viewModel::onListenBrainzNowPlayingToggle,
             onSyncNow = viewModel::onSyncListenBrainzNow,
             isDraining = listenBrainzDraining,
+            weekly = listenBrainzPlaylists.weekly.collectAsStateWithLifecycle().value,
+            onOpenWeekly = onOpenLink,
+            onRetryWeekly = listenBrainzPlaylists::refresh,
         )
 
         // Dropbox / OneDrive / Google Drive: the user's own music in their cloud

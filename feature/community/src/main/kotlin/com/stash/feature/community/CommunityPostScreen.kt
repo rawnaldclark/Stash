@@ -1,19 +1,11 @@
 package com.stash.feature.community
 
-import com.stash.core.ui.theme.StashTheme
-import com.stash.core.model.community.CommunityPost
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.LibraryAdd
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.aspectRatio
+import android.widget.Toast
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -28,23 +21,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.rounded.LibraryAdd
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -55,28 +47,42 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import android.widget.Toast
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.focusable
+import com.stash.core.model.community.CommunityPost
+import com.stash.core.model.share.ShareConfig
 import com.stash.core.model.share.SharedTrack
-import com.stash.feature.community.CommunityPostViewModel.UiState
-import com.stash.core.ui.ambient.LocalAlbumChrome
+import com.stash.core.ui.ambient.AccentRoles
+import com.stash.core.ui.ambient.rememberCoverRoles
 import com.stash.core.ui.components.LocalAppSnackbar
-import com.stash.core.ui.components.VotePill
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.isTv
+import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.feature.community.CommunityPostViewModel.UiState
+import com.stash.feature.community.sessions.ListLabel
+import com.stash.feature.community.sessions.listRow
 
 /**
- * One post (spec 2026-09-26 §3), with a header like a Library playlist's: the cover full width, fading into
- * the page, under it the title, what it is and who posted it, with the votes.
+ * One post (spec 2026-09-26 §3, redrawn 2026-12-26 as Front row's inside): its cover to the top edge, fading into the
+ * page, and standing on it who made it and when, the title, what it is, and what you can do, with the votes.
  *
  *  - A playlist or mix: Play and Shuffle, Save a copy, then its songs as posted.
  *  - A song: Play (the song, then a radio grows from it) and Like; the artist's name opens their artist
@@ -131,7 +137,7 @@ fun CommunityPostScreen(
     }
     // Waits for the post: after the app is restored, the saved dialog can come back before it loads.
     if (confirmTakeDown && loaded != null) {
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { confirmTakeDown = false },
             title = { Text(stringResource(R.string.community_take_down_title)) },
             text = {
@@ -177,230 +183,195 @@ private fun PostBody(
 ) {
     val post = s.post
     val song = post.kind == "song"
-    val glass = StashTheme.extendedColors.glassBackground
-    val chrome = LocalAlbumChrome.current
-    // Back and ⋮ sit on the cover: a dark disc with a white glyph reads on a white cover too (the glass one vanished there).
-    val overCover = Color.Black.copy(alpha = 0.4f)
+    val cover = post.coverUrls().firstOrNull(ShareConfig::isAllowedCover)
+    val roles = rememberCoverRoles(cover)
+    val listened by viewModel.listened.collectAsStateWithLifecycle()
     // Refreshed each time the screen resumes, so "Posted … ago" never freezes.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LifecycleResumeEffect(Unit) { now = System.currentTimeMillis(); onPauseOrDispose {} }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomChromePadding(120.dp))) {
         item {
-            // -- The cover, full width, fading into the page ------------------------------
-            Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                CoverArt(post.coverUrls(), Modifier.fillMaxSize(), corner = 0.dp)
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(160.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))),
-                )
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .statusBarsPadding()
-                        .padding(start = 8.dp, top = 8.dp)
-                        .align(Alignment.TopStart)
-                        .size(48.dp)
-                        .background(overCover, CircleShape),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.community_back), tint = Color.White)
-                }
-                if (post.mine) {
-                    var menu by remember { mutableStateOf(false) }
-                    Box(
-                        Modifier
-                            .statusBarsPadding()
-                            .padding(end = 8.dp, top = 8.dp)
-                            .align(Alignment.TopEnd),
-                    ) {
-                        // Off while an action runs: it would drop a take-down confirmed meanwhile.
-                        IconButton(
-                            onClick = { menu = true },
-                            enabled = !s.busy,
-                            modifier = Modifier.size(48.dp).background(overCover, CircleShape),
-                        ) {
-                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.community_more_options), tint = Color.White)
-                        }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.community_take_down_menu)) }, onClick = { menu = false; onTakeDown() })
-                        }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val height = stageHeight(maxWidth, StageTop.BACK)
+                // The words start here whatever their length: the page scrolls, so nothing has to fit under them.
+                val wordsAt = height * 0.7f
+                val wordsAtPx = with(LocalDensity.current) { wordsAt.toPx() }
+                CoverStage(cover, { wordsAtPx }, StageTop.BACK, roles.accent, Modifier.fillMaxWidth().height(height))
+                Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = wordsAt)) {
+                    PostWords(post, now, openingArtist, onArtist = { viewModel.openArtist(onOpenArtist) })
+                    Spacer(Modifier.height(16.dp))
+                    PostGo(s, roles, listened[post.id], viewModel, onOpenPlaylist)
+                    // A 500-song Play or Save a copy can take seconds. Its space is kept, so the songs don't jump when it shows.
+                    Box(Modifier.fillMaxWidth().padding(top = 12.dp).height(4.dp)) {
+                        if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = roles.accent)
                     }
-                }
-            }
-
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                Text(
-                    post.title,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Spacer(Modifier.height(4.dp))
-                if (song) {
-                    // The artist opens their artist page (looked up by name; a spinner while it is).
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = !openingArtist) { viewModel.openArtist(onOpenArtist) }
-                            .padding(vertical = 4.dp),
-                    ) {
+                    if (!song) {
                         Text(
-                            words().postHeadline(post),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
+                            stringResource(R.string.community_as_posted, post.name),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
                         )
-                        if (openingArtist) {
-                            Spacer(Modifier.width(8.dp))
-                            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        }
                     }
-                } else {
-                    Text(
-                        words().postHeadline(post),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
-                Spacer(Modifier.height(10.dp))
-                // Who posted it, and the votes.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PosterInitial(post.name)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        stringResource(R.string.community_posted_by, post.name, words().ageText(ageOf(post.createdAt, now), long = true)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    VotePill(post.votePill(), onVote = viewModel::vote)
-                }
-                Spacer(Modifier.height(14.dp))
-
-                // -- Actions -------------------------------------------------------------
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(
-                        onClick = viewModel::play,
-                        enabled = !s.busy,
-                        // The album colour, as See all's Play all and a lit vote.
-                        colors = ButtonDefaults.buttonColors(containerColor = chrome.accent, contentColor = chrome.onAccent),
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(vertical = 12.dp),
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.community_play))
-                    }
-                    if (song) {
-                        OutlinedButton(
-                            onClick = viewModel::like,
-                            enabled = !s.busy && !s.liked,
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 12.dp),
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Icon(if (s.liked) com.stash.core.ui.components.LikeIcons.Added else com.stash.core.ui.components.LikeIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(if (s.liked) R.string.community_liked else R.string.community_like))
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = viewModel::shuffle,
-                            enabled = !s.busy,
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = 12.dp),
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.community_shuffle))
-                        }
-                        IconButton(
-                            onClick = { viewModel.saveCopy(onOpenPlaylist) },
-                            enabled = !s.busy,
-                            modifier = Modifier.size(48.dp).background(glass, RoundedCornerShape(12.dp)),
-                        ) {
-                            Icon(Icons.Default.LibraryAdd, contentDescription = stringResource(R.string.community_save_copy), tint = MaterialTheme.colorScheme.onSurface)
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 4.dp)) {
+                    StageButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.community_back), onBack)
+                    Spacer(Modifier.weight(1f))
+                    if (post.mine) {
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            // Off while an action runs: it would drop a take-down confirmed meanwhile.
+                            StageButton(Icons.Default.MoreVert, stringResource(R.string.community_more_options), onClick = { menu = true }, enabled = !s.busy)
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.community_take_down_menu)) }, onClick = { menu = false; onTakeDown() })
+                            }
                         }
                     }
                 }
-                // A 500-song Play or Save a copy can take seconds. Its space is kept, so the songs don't jump when it shows.
-                Box(Modifier.fillMaxWidth().padding(top = 8.dp).height(4.dp)) { if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                if (!song) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        stringResource(R.string.community_as_posted, post.name),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
             }
         }
         if (!song) items(post.tracks) { Box(Modifier.padding(horizontal = 20.dp)) { SongLine(it) } }
         if (song && related.isNotEmpty()) {
-            item {
-                Text(
-                    stringResource(R.string.community_more_from),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
-                )
-            }
+            item { ListLabel(stringResource(R.string.community_more_from)) }
             items(related, key = { it.id }) { p ->
-                PostListRow(
-                    rank = null,
-                    rankWidth = 0.dp,
-                    post = p,
-                    now = now,
-                    onOpen = { onOpenPost(p.id) },
-                    onVote = {},
-                    // Voted on from its own page: no arrows here that would do nothing.
-                    showVotes = false,
+                // Voted on, and played, from its own page.
+                SentenceRow(
+                    lead = { CoverArt(p.coverUrls(), Modifier.size(RowCoverSize), corner = 8.dp) },
+                    pieces = words().sentenceOf(p),
+                    facts = words().factsOf(FrontItem.Post(p)),
+                    live = false,
+                    clickLabel = stringResource(R.string.community_open_post),
+                    onClick = { onOpenPost(p.id) },
+                    maxLines = 2,
+                    modifier = Modifier.listRow(),
                 )
             }
         }
     }
 }
 
-/** The poster's initial in a small tinted circle. Silent to TalkBack: "Posted by" already names the person. */
+/** "Maya made this 3 days ago", the title, and what it is: a song's artist opens their page. */
 @Composable
-private fun PosterInitial(name: String) {
-    Box(
-        Modifier
-            .size(24.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
-            .clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
+private fun PostWords(post: CommunityPost, now: Long, openingArtist: Boolean, onArtist: () -> Unit) {
+    val song = post.kind == "song"
+    val res = words()
+    val age = res.ageText(ageOf(post.createdAt, now), long = true)
+    Kicker(
+        when {
+            post.mine -> stringResource(if (song) R.string.community_you_posted_this else R.string.community_you_made_this, age)
+            else -> stringResource(if (song) R.string.community_posted_this else R.string.community_made_this, post.name, age)
+        },
+        live = false,
+    )
+    WholeWords(AnnotatedString(post.title), SentenceStyle.copy(fontSize = 34.sp, lineHeight = 38.sp).onCover()) { fitted ->
+        Text(
+            post.title,
+            style = fitted,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp, bottom = 4.dp).semantics { heading() },
+        )
+    }
+    if (!song) {
+        Text(
+            res.postHeadline(post),
+            style = MaterialTheme.typography.bodyMedium.onCover(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    // The artist opens their artist page (looked up by name; a spinner while it is).
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .heightIn(min = 40.dp)
+            .tvFocusRingAround(corner = 8.dp, above = 0.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(enabled = !openingArtist, role = Role.Button, onClick = onArtist),
     ) {
-        // A whole emoji, not half of one.
-        val initial = name.take(if (name.firstOrNull()?.isHighSurrogate() == true) 2 else 1)
-        Text(initial.uppercase(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        Text(
+            res.postHeadline(post),
+            style = MaterialTheme.typography.titleMedium.onCover(),
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (openingArtist) {
+            Spacer(Modifier.width(8.dp))
+            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+        } else {
+            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground)
+        }
+    }
+}
+
+/** Play in the cover's colour, Shuffle and Save a copy (a song: Like), and the votes at the end. */
+@Composable
+private fun PostGo(
+    s: UiState.Loaded,
+    roles: AccentRoles,
+    listened: CommunityListenTracker.Listened?,
+    viewModel: CommunityPostViewModel,
+    onOpenPlaylist: (Long) -> Unit,
+) {
+    val post = s.post
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Button(
+            onClick = viewModel::play,
+            enabled = !s.busy,
+            colors = ButtonDefaults.buttonColors(containerColor = roles.accent, contentColor = roles.onAccent),
+            contentPadding = PaddingValues(start = 18.dp, end = 24.dp),
+            shape = CircleShape,
+            modifier = Modifier.height(48.dp),
+        ) {
+            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.community_play), style = MaterialTheme.typography.titleSmall)
+        }
+        Spacer(Modifier.width(10.dp))
+        if (post.kind == "song") {
+            KeepRing(
+                kept = s.liked,
+                busy = false,
+                accent = roles.accent,
+                label = stringResource(if (s.liked) R.string.community_liked else R.string.community_like),
+                enabled = !s.busy && !s.liked,
+                onClick = viewModel::like,
+            )
+        } else {
+            RingButton(Icons.Rounded.Shuffle, stringResource(R.string.community_shuffle), enabled = !s.busy, onClick = viewModel::shuffle)
+            Spacer(Modifier.width(8.dp))
+            RingButton(Icons.Rounded.LibraryAdd, stringResource(R.string.community_save_copy), enabled = !s.busy, onClick = { viewModel.saveCopy(onOpenPlaylist) })
+        }
+        Spacer(Modifier.weight(1f))
+        PostVotes(post, listened, roles.accent, onVote = viewModel::vote, onWake = viewModel::wake)
+    }
+}
+
+/** A quiet round button beside Play: a hairline ring and its glyph. */
+@Composable
+internal fun RingButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
+        Box(
+            Modifier.size(44.dp).border(1.dp, MaterialTheme.colorScheme.onBackground.copy(alpha = 0.22f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(20.dp))
+        }
     }
 }
 
 @Composable
 private fun SongLine(t: SharedTrack) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        // Nothing to press here, but a remote moves down a long list only from one stop to the next.
+        Modifier.fillMaxWidth().then(if (isTv()) Modifier.tvFocusRingAround(above = 0.dp).focusable() else Modifier).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        CoverArt(listOfNotNull(t.artUrl), Modifier.size(40.dp), corner = 4.dp)
+        CoverArt(listOfNotNull(t.artUrl), Modifier.size(46.dp), corner = 6.dp)
         Column(Modifier.weight(1f)) {
             Text(t.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(

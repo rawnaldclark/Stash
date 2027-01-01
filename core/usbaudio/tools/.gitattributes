@@ -1,0 +1,2 @@
+# Run by /system/bin/sh on a phone: a carriage return at a line end breaks it.
+*.sh text eol=lf

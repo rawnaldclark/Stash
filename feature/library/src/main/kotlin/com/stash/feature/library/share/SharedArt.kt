@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -25,12 +24,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.stash.core.common.ArtUrlUpgrader
 import com.stash.core.model.share.ShareConfig
 import com.stash.core.model.share.SharedTrack
+import com.stash.core.ui.components.buttons.IconButton
 import com.stash.core.ui.theme.StashTheme
+import com.stash.feature.library.R
 
 /**
  * A shared song's cover: the link's own art (a short link also carries the art its page found), else
@@ -108,7 +110,7 @@ internal fun SharedHeroCover(urls: List<String>, onBack: () -> Unit) {
                 .size(44.dp)
                 .background(Color.Black.copy(alpha = 0.35f), CircleShape),
         ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.library_back), tint = Color.White)
         }
     }
 }

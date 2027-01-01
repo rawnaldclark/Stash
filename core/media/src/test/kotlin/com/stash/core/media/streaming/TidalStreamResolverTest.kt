@@ -1,6 +1,7 @@
 package com.stash.core.media.streaming
 
 import com.stash.core.data.db.entity.TrackEntity
+import com.stash.core.model.StatedLevel
 import com.stash.data.download.lossless.LosslessQualityTier
 import com.stash.data.download.lossless.LosslessSourcePreferences
 import com.stash.data.download.lossless.tidal.TidalClient
@@ -79,6 +80,18 @@ class TidalStreamResolverTest {
         assertThat(s.bitrateKbps).isEqualTo(320)
         assertThat(s.bitsPerSample).isNull()
         coVerify(exactly = 1) { client.lookup(any(), allowAac = true, cacheOnly = false, aacOnly = true) }
+    }
+
+    /** Loudness normalization plays a stream by what its service says; an answer without it plays as it is. */
+    @Test
+    fun `how loud Tidal says the song is goes with its stream, FLAC and AAC`() = runTest {
+        for (level in listOf(StatedLevel(-7.9f, -0.9f), null)) {
+            coEvery { client.resolve(any(), any(), any()) } returns stream("flac").copy(level = level)
+            coEvery { client.lookup(any(), allowAac = true, cacheOnly = false, aacOnly = true) } returns TidalLookup.Found(stream("aac").copy(level = level))
+            val resolver = TidalStreamResolver(client, prefs, quality)
+            assertThat(resolver.resolve(track)!!.level).isEqualTo(level)
+            assertThat(resolver.resolveAacOnly(track)!!.level).isEqualTo(level)
+        }
     }
 
     /** A server that ignores aac=only answers FLAC: that saves no data, so the chain goes on to Qobuz. */

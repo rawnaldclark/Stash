@@ -35,12 +35,17 @@ class JoinSessionViewModel @Inject constructor(
         data class Ready(val hostName: String?, val memberCount: Int, val track: SharedTrack?, val station: String? = null) : UiState
         data object Full : UiState
         data object Ended : UiState
+        /** The server has no session with the typed code: a slip, or one that ended. It can't tell which. */
+        data object NoSuchCode : UiState
         data object RateLimited : UiState
         data object Failed : UiState
     }
 
     /** ListenJoinRoute(code). Type-safe navigation stores it under the property name. */
     val code: String = savedStateHandle.get<String>("code").orEmpty()
+
+    /** Whether the code may still be a slip: it was typed, and hasn't shown a session yet. */
+    private var mayBeSlip: Boolean = savedStateHandle.get<Boolean>("typed") ?: false
 
     private val _state = MutableStateFlow<UiState>(UiState.Loading)
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -71,8 +76,12 @@ class JoinSessionViewModel @Inject constructor(
         _state.value = UiState.Loading
         viewModelScope.launch {
             _state.value = when (val r = api.preview(code)) {
-                is ShareResult.Ok -> if (r.value.full) UiState.Full else UiState.Ready(r.value.hostName, r.value.memberCount, r.value.track, r.value.station)
-                ShareResult.NotFound, ShareResult.Gone -> UiState.Ended
+                is ShareResult.Ok -> {
+                    mayBeSlip = false
+                    if (r.value.full) UiState.Full else UiState.Ready(r.value.hostName, r.value.memberCount, r.value.track, r.value.station)
+                }
+                ShareResult.NotFound -> if (mayBeSlip) UiState.NoSuchCode else UiState.Ended
+                ShareResult.Gone -> UiState.Ended
                 is ShareResult.Failed -> if (r.message == ShareResult.Failed.RATE_LIMITED) UiState.RateLimited else UiState.Failed
                 else -> UiState.Failed
             }

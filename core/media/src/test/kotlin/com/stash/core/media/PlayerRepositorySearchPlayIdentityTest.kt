@@ -192,4 +192,68 @@ class PlayerRepositorySearchPlayIdentityTest {
         // ...and the resolve still asked with the result's own (none): matching is as it was.
         assertThat(asked.captured.durationMs).isEqualTo(0L)
     }
+
+    /** Pixel 5, 2026-12-29: Videotape, downloaded, was streamed again for 15.6 s of waiting. */
+    @Test
+    fun `a downloaded song tapped in Search plays its file, also with no internet`() = runTest {
+        downloaded(youtubeId = "_uofQD-N6UI", durationMs = 290_000L)
+        every { connectivity.isConnected() } returns false
+        val queued = slot<MediaItem>()
+        every { controller.setMediaItem(capture(queued)) } just Runs
+
+        val result = repo.playFromStream(tapped("_uofQD-N6UI", seconds = 290.0))
+
+        assertThat(result).isInstanceOf(StreamRoutingResult.Item::class.java)
+        assertThat(queued.captured.mediaId).isEqualTo("531")
+        assertThat(queued.captured.localConfiguration!!.uri.toString()).isEqualTo("file:///music/reckoner.flac")
+        coVerify(exactly = 0) { streamResolver.resolve(any(), any(), any()) }
+    }
+
+    @Test
+    fun `another upload of the downloaded song plays the file, another cut of it does not`() = runTest {
+        downloaded(youtubeId = "_uofQD-N6UI", durationMs = 290_000L)
+        streams()
+        val queued = mutableListOf<MediaItem>()
+        every { controller.setMediaItem(capture(queued)) } just Runs
+
+        repo.playFromStream(tapped("another-upl", seconds = 292.0))
+        repo.playFromStream(tapped("music-video", seconds = 240.0))
+
+        assertThat(queued.map { it.localConfiguration!!.uri.scheme }).containsExactly("file", "https").inOrder()
+    }
+
+    @Test
+    fun `a downloaded song whose file is gone is streamed`() = runTest {
+        downloaded(youtubeId = "_uofQD-N6UI", durationMs = 290_000L)
+        repo.filePathExistsOnDisk = { false }
+        streams()
+        val queued = slot<MediaItem>()
+        every { controller.setMediaItem(capture(queued)) } just Runs
+
+        repo.playFromStream(tapped("_uofQD-N6UI", seconds = 290.0))
+
+        assertThat(queued.captured.localConfiguration!!.uri.scheme).isEqualTo("https")
+    }
+
+    private fun tapped(videoId: String, seconds: Double) = TrackItem(
+        videoId = videoId, title = "Reckoner", artist = "Radiohead", durationSeconds = seconds, thumbnailUrl = null, album = "In Rainbows",
+    )
+
+    /** The library's row for the song, with its file on the phone. */
+    private fun downloaded(youtubeId: String, durationMs: Long) {
+        repo.filePathExistsOnDisk = { it == "/music/reckoner.flac" }
+        coEvery { musicRepository.ensureTrackPersisted(any()) } returns 531L
+        coEvery { trackDao.getById(531L) } returns com.stash.core.data.db.entity.TrackEntity(
+            id = 531L, title = "Reckoner", artist = "Radiohead", album = "In Rainbows", durationMs = durationMs,
+            isDownloaded = true, filePath = "/music/reckoner.flac", youtubeId = youtubeId,
+        )
+    }
+
+    private fun streams() {
+        coEvery { streamingPreference.current() } returns true
+        every { streamingPreference.streamOnCellular } returns flowOf(true)
+        every { connectivity.isConnected() } returns true
+        every { connectivity.isCellular() } returns false
+        coEvery { streamResolver.resolve(any(), any(), any()) } returns StreamUrl(url = "https://cdn.example/reckoner", expiresAtMs = 42_000L)
+    }
 }

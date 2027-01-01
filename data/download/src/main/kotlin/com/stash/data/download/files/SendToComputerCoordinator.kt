@@ -152,7 +152,8 @@ class SendToComputerCoordinator @Inject constructor(
 
     private val workManager get() = WorkManager.getInstance(context)
 
-    private val memory by lazy { SendMemory(File(context.filesDir, MEMORY_FILE), LibrarySwaps.count(context)) }
+    /** Of the library the app started with: first used after a restore, before the app starts again, it is still that one's. */
+    private val memory by lazy { SendMemory(File(context.filesDir, MEMORY_FILE), LibrarySwaps.startedWith(context)) }
 
     /**
      * Held while the folder is written or cleared: by [copy] for its whole body, and by every clear-up of the copies

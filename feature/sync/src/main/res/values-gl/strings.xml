@@ -23,10 +23,12 @@
     <string name="sync_failed_downloads_empty_subtitle">Non hai descargas fallidas.</string>
     <plurals name="sync_failed_downloads_count_subtitle">
         <item quantity="one">%d pista non puido ser descargada.</item>
+        <item quantity="many">%d pistas non puideron ser descargadas.</item>
         <item quantity="other">%d pistas non puideron ser descargadas.</item>
     </plurals>
     <plurals name="sync_failed_downloads_retry_tracks">
         <item quantity="one">Volver a tentar %d canción</item>
+        <item quantity="many">Volver a tentar %d cancións</item>
         <item quantity="other">Volver a tentar %d cancións</item>
     </plurals>
     <string name="sync_failed_downloads_cd_block">Bloquear</string>
@@ -69,20 +71,24 @@
     <string name="sync_source_empty_youtube">As túas Mesturas de Inicio, Cancións que che Gustan e listas de reproducción da túa biblioteca de Youtube Music aparecerán aquí tra-la primeira sincronización. Nada se descargará ata que ti escollas o que queiras - non hai descargas sorpresa.</string>
     <plurals name="sync_blocked_songs_count">
         <item quantity="one">%d canción nunca sera descargada de novo</item>
+        <item quantity="many">%d cancións nunca serán descargadas de novo</item>
         <item quantity="other">%d cancións nunca serán descargadas de novo</item>
     </plurals>
     <plurals name="sync_review_need_review">
         <item quantity="one">%d canción precisa revisión</item>
+        <item quantity="many">%d cancións precisan revisión</item>
         <item quantity="other">%d cancións precisan revisión</item>
     </plurals>
     <string name="sync_review_sub_flagged">Preme para escoller un reemplazo</string>
     <string name="sync_undoing">Desfacendo…</string>
     <plurals name="sync_downloads_msg_cancelled_count">
         <item quantity="one">Cancelada %d descarga</item>
+        <item quantity="many">Canceladas %d descargas</item>
         <item quantity="other">Canceladas %d descargas</item>
     </plurals>
     <plurals name="sync_failed_downloads_count">
         <item quantity="one">%d pista precisa atención</item>
+        <item quantity="many">%d pistas precisan atención</item>
         <item quantity="other">%d pistas precisan atención</item>
     </plurals>
     <string name="sync_source_stat_liked">GÚSTAME</string>

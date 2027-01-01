@@ -10,8 +10,13 @@
  * player, and the footer's Sign out button. The lossless section is for
  * signed-in visitors only, like the FAQ's lossless answer: the public page
  * keeps quality and sources out of its words.
+ *
+ * The idea: scrolling plays the page. Each section is a record rising over the last one, in the colour of the album
+ * art in its screenshots (.side in global.css), its heading lights up word by word (Lyric.astro), and the mini player
+ * at the bottom keeps the place (MiniPlayer.astro).
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
+import MiniPlayer from '../components/MiniPlayer.astro';
 import Hero from '../components/home/Hero.astro';
 import Trust from '../components/home/Trust.astro';
 import WebPlayer from '../components/home/WebPlayer.astro';
@@ -38,4 +43,5 @@ import { SITE } from '../data/site';
   <Faq />
   <Community />
   <FinalCta />
+  <MiniPlayer />
 </BaseLayout>

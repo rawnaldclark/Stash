@@ -60,7 +60,11 @@ data class PlayerState(
      * holds the end of the order and its beginning and no song is "before" it.
      */
     val queuePosition: Int = -1,
+    /** A live stream has no library track. Its changing title must never be stored as a song id. */
+    val broadcast: Broadcast? = null,
 )
+
+data class Broadcast(val station: String, val nowPlaying: String?, val failed: Boolean)
 
 enum class RepeatMode {
     OFF, ALL, ONE

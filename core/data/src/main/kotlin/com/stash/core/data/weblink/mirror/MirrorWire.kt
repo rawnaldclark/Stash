@@ -68,6 +68,12 @@ data class MirrorConfig(
     val ids: List<String> = emptyList(),
     /** "Mirror new playlists too". */
     val newOnes: Boolean = false,
+    /**
+     * Of [ids], the ones a computer holds as its copy of a list it took from a phone ("Bring in your music"), each with that
+     * list's id as the phone names it in Send to computer's file (`spotify-<id>`, `stash-mix-…`; sync-v1 §5.2). The phone that
+     * has the list itself makes no second one of the copy (#1110).
+     */
+    val from: Map<String, String> = emptyMap(),
 ) {
     fun of(k: Kind): KindConfig = when (k) {
         Kind.LIKES -> likes
@@ -82,6 +88,20 @@ data class MirrorConfig(
     }
 
     val anyOn: Boolean get() = Kind.entries.any { of(it).dir != Dir.OFF }
+
+    /**
+     * These settings with what [before] (the last ones read here) said of [from] and these don't: what a playlist is a copy of
+     * never changes, so an entry missing now was only left out by an app that doesn't know them (sync-v1 §5.2).
+     */
+    fun keepingFrom(before: MirrorConfig?): MirrorConfig =
+        if (before == null || before.from.isEmpty()) this else copy(from = before.from + from).tidyFrom()
+
+    /** [from] without the playlists no longer chosen. */
+    fun tidyFrom(): MirrorConfig {
+        if (from.isEmpty()) return this
+        val chosen = ids.toHashSet()
+        return if (from.keys.all { it in chosen }) this else copy(from = from.filterKeys { it in chosen })
+    }
 
     companion object {
         /** Every kind off, nothing chosen: what a space starts with. */
@@ -163,6 +183,9 @@ object MirrorWire {
     const val NAME_MAX = 100
 
     val MIRROR_ID = Regex("^m_[A-Za-z0-9]{16}$")
+
+    /** A phone's list as Send to computer's file names it ([MirrorConfig.from]). */
+    private val LIST_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
     private val PL_HASH = Regex("^h_[A-Za-z0-9_-]{22}$")
     private val DEVICE_ID = Regex("^[A-Za-z0-9_-]{8,64}$")
     private val FOLLOW_ID = Regex("^[A-Za-z0-9_-]{4,64}$")
@@ -288,7 +311,10 @@ object MirrorWire {
         val ids = (pl["ids"] as? JsonArray).orEmpty()
             .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.takeIf(MIRROR_ID::matches) }
             .distinct()
-        return MirrorConfig(at, kind(d["likes"]), kind(d["plays"]), kind(pl), ids, pl.isTrue("newOnes"))
+        val from = (pl["from"] as? JsonObject).orEmpty()
+            .mapNotNull { (id, e) -> (e as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf(LIST_ID::matches)?.let { id to it } }
+            .toMap()
+        return MirrorConfig(at, kind(d["likes"]), kind(d["plays"]), kind(pl), ids, pl.isTrue("newOnes"), from).tidyFrom()
     }
 
     fun configJson(c: MirrorConfig): String = buildJsonObject {
@@ -308,7 +334,7 @@ object MirrorWire {
                 kind(c.playlists) + mapOf(
                     "ids" to buildJsonArray { c.ids.forEach { add(it) } },
                     "newOnes" to JsonPrimitive(c.newOnes),
-                ),
+                ) + if (c.from.isEmpty()) emptyMap() else mapOf("from" to JsonObject(c.from.mapValues { JsonPrimitive(it.value) })),
             ),
         )
     }.toString()

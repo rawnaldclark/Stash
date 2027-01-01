@@ -1,0 +1,11 @@
+Page URL:      https://github.com/helloSystem/ISO/issues/464#issuecomment-1418243572
+Downloaded:    gh api repos/helloSystem/ISO/issues/comments/1418243572 --jq .body
+               (= https://api.github.com/repos/helloSystem/ISO/issues/comments/1418243572, field "body")
+Fetched:       2026-12-21
+Posted by:     GitHub user "probonopd", 2023-02-05T19:20:58Z (helloSystem = FreeBSD; usbutils lsusb on FreeBSD)
+Device name:   issue title "USB-C to 3.5mm Headphone Jack Adapter does not work out of the box"; lsusb iProduct "USB-C to 3.5mm Headphone Jack Adapter"
+Command shown: Users-Laptop% sudo lsusb -v -d 05ac:
+Cut:           lines 4-251 of the comment body (Bus line .. last UNRECOGNIZED BOS line); no line-ending change needed.
+Licence:       none stated for the comment; repository licence BSD-3-Clause (GitHub ToS applies to issue content)
+Note:          poster does not say whether a headset was plugged in. In this dump all 3 configurations hold ONLY a HID
+               interface (wTotalLength 34): no audio function at all. iSerial is shown as "<...>" (as published).

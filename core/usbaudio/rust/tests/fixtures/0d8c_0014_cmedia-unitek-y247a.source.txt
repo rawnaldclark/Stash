@@ -1,0 +1,9 @@
+Page URL:      https://github.com/espressif/esp-iot-solution/issues/519#issuecomment-2921541023
+Downloaded:    gh api repos/espressif/esp-iot-solution/issues/comments/2921541023 --jq .body
+               (= https://api.github.com/repos/espressif/esp-iot-solution/issues/comments/2921541023, field "body")
+Fetched:       2026-12-21
+Posted by:     GitHub user "Leihognlun", 2025-05-30T07:59:58Z (issue "UAC host解析 usb声卡Endpoint描述时，出现错误 (AEGHB-1092)")
+Device name:   lsusb: "ID 0d8c:0014 C-Media Electronics, Inc. Audio Adapter (Unitek Y-247A)" (the second card in the comment, the one that works)
+Command shown: none shown (lsusb -v text pasted as plain markdown, no code fence; Device Status present = run as root)
+Cut:           lines 171-468 of the comment body (Bus line .. Device Status block); no line-ending change needed.
+Licence:       none stated for issue comments; repository licence Apache-2.0 (GitHub ToS applies to issue content)

@@ -3,6 +3,7 @@ package com.stash.data.cloud.upload
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import com.stash.core.data.db.dao.CloudDao
 import com.stash.data.cloud.scan.LocalSongFile
 import com.stash.data.cloud.scan.LocalSongFiles
@@ -52,6 +53,9 @@ interface LocalAudioFiles {
     /** The file's size, or null when it is gone. */
     suspend fun size(path: String): Long?
 
+    /** When the file was last written, in epoch milliseconds, or null when that can't be told. */
+    suspend fun writtenAt(path: String): Long?
+
     /** Opens the file positioned at [offset]. The caller closes it. */
     fun open(path: String, offset: Long): InputStream
 
@@ -93,6 +97,20 @@ class AndroidLocalAudioFiles @Inject constructor(
         } catch (e: IOException) {
             null
         }
+    }
+
+    override suspend fun writtenAt(path: String): Long? = withContext(Dispatchers.IO) {
+        val time = if (isDocument(path)) {
+            try {
+                context.contentResolver.query(Uri.parse(path), arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)
+                    ?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+            } catch (e: RuntimeException) {
+                null // the folder grant is gone, the file is, or the provider doesn't answer this
+            }
+        } else {
+            File(path).lastModified()
+        }
+        time?.takeIf { it > 0 }
     }
 
     override fun open(path: String, offset: Long): InputStream {

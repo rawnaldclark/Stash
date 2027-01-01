@@ -48,6 +48,8 @@ android {
             isReturnDefaultValues = true
             // Required for Robolectric to resolve preferencesDataStoreFile (ApplicationProvider).
             isIncludeAndroidResources = true
+            // This module's tests keep about 495 MB in use near the end, of Gradle's default 512 MB.
+            all { it.maxHeapSize = "1g" }
         }
     }
 
@@ -72,6 +74,8 @@ dependencies {
     implementation(project(":core:addons"))
     // Mornye extensions: the data source that reads their songs.
     implementation(project(":core:mornye"))
+    // Stash's own USB audio driver (Hi-Res output > Stash USB driver): output/usb.
+    implementation(project(":core:usbaudio"))
     // Cloud storage (Dropbox / OneDrive): stash-cloud:// items resolve through data:cloud.
     implementation(project(":data:cloud"))
     // YT Music client for the streaming-fallback search-by-metadata path
@@ -85,6 +89,7 @@ dependencies {
     implementation(libs.media3.session)
     implementation(libs.media3.datasource)
     implementation(libs.media3.datasource.okhttp)
+    implementation(libs.okhttp)
     implementation(libs.media3.database)
     implementation(libs.media3.ffmpeg.decoder)
 
@@ -111,6 +116,10 @@ dependencies {
 
     // Serialization — EqState + future JSON-persisted state.
     implementation(libs.kotlinx.serialization.json)
+
+    // Bluetooth codec restore (com.stash.core.media.bluetooth): the hidden-API exemption for the
+    // BluetoothCodecConfig constructor on Android 11-12.
+    implementation(libs.hiddenapibypass)
 
     // Unit tests — TrackActionsDelegateTest.
     testImplementation("junit:junit:4.13.2")

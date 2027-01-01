@@ -3,6 +3,7 @@ package com.stash.data.download.preview
 import android.content.Context
 import android.util.Log
 import com.stash.core.auth.TokenManager
+import com.stash.core.model.StatedLevel
 import com.stash.core.model.YouTubeVideoId
 import com.stash.data.download.CookieFileWriter
 import com.stash.data.download.YtCookieFiles
@@ -29,6 +30,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -133,6 +135,21 @@ class PreviewUrlExtractor @Inject constructor(
         observedCodecs[videoId] = codec
     }
 
+    /** How loud YouTube says each video is, from the player answers read for its stream. Capped as [observedCodecs] is. */
+    private val statedLevels = ConcurrentHashMap<String, StatedLevel>()
+
+    /**
+     * How loud YouTube says [videoId] is, or null: no player answer said. Known once its stream is found, also when
+     * yt-dlp found it (it prints no loudness) after the player answer's own URL wouldn't play.
+     */
+    fun statedLevel(videoId: String): StatedLevel? = statedLevels[videoId]
+
+    private fun recordLevel(videoId: String, level: StatedLevel?) {
+        if (level == null) return
+        if (statedLevels.size > OBSERVED_CODEC_CAP) statedLevels.clear()
+        statedLevels[videoId] = level
+    }
+
     companion object {
         private const val TAG = "PreviewUrlExtractor"
         private const val YTDLP_TIMEOUT_MS = 60_000L
@@ -159,8 +176,8 @@ class PreviewUrlExtractor @Inject constructor(
 
         /**
          * The lowest lossy stream, for Data saver with Lossless off and for search previews under
-         * Data saver: the same "low" the download tier means (QualityTier.LOW → 250/249, Opus
-         * ~70 / ~50 kbps), per client shape. With Lossless on, Data saver streams YouTube's best.
+         * Data saver: Opus at ~70 kbps, else ~50 (250/249), per client shape. That's the download
+         * tier's Normal; its Low takes 249 first. With Lossless on, Data saver streams YouTube's best.
          */
         private const val LOW_FORMAT_SELECTOR = "250/249/bestaudio"
         private const val LOW_FAST_CLIENT_FORMAT_SELECTOR = "250/249/140/bestaudio/best"
@@ -311,6 +328,16 @@ class PreviewUrlExtractor @Inject constructor(
                 Log.d(TAG, "InnerTube selected mime=$mime bitrate=${bitrate(best)} opusPreferred=${opusBest != null}")
             }
             return best
+        }
+
+        /**
+         * How loud a player answer says its song is: [format]'s own `loudnessDb` (each encoding is measured), else the
+         * song's in `playerConfig.audioConfig`. Null when the client that answered got neither.
+         */
+        internal fun levelIn(response: JsonObject, format: JsonObject?): StatedLevel? {
+            fun JsonObject.db(name: String) = (this[name] as? JsonPrimitive)?.content?.toFloatOrNull()
+            val config = (response["playerConfig"] as? JsonObject)?.get("audioConfig") as? JsonObject
+            return StatedLevel.ofYouTube(format?.db("loudnessDb") ?: config?.db("loudnessDb"))
         }
 
         /**
@@ -685,6 +712,8 @@ class PreviewUrlExtractor @Inject constructor(
             Log.d(TAG, "InnerTube: no audio formats with direct URL for $videoId (${adaptiveFormats.size} total)")
             return null
         }
+        // The song's, whichever lane ends up serving it: noted before the URL is judged.
+        recordLevel(videoId, levelIn(response, bestFormat))
         val rawUrl = bestFormat["url"]?.jsonPrimitive?.content ?: return null
         // The GVS wall: a direct URL serves ~1 MB and then 403s unless it carries the
         // session PO token minted for this visitor. Stamp it BEFORE the probe judges.

@@ -20,7 +20,7 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, actionText: Stri
             Text(text = title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
         }
         if (actionText != null && onActionClick != null) {
-            Text(text = actionText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable(onClick = onActionClick).padding(4.dp))
+            Text(text = actionText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.tvFocusRingAround(corner = 8.dp).clickable(onClick = onActionClick).padding(4.dp))
         }
     }
 }

@@ -3,6 +3,7 @@
     <string name="cast_no_wifi">Non se pode transmitir: conecta o teu teléfono á mesma rede Wi-Fi que o altofalante</string>
     <plurals name="lt_guest_cap">
         <item quantity="one">Podes ter %1$d canción en espera. Engade máis a medida que se reproducen.</item>
+        <item quantity="many">Podes ter %1$d cancións en espera. Engade máis a medida que se reproducen.</item>
         <item quantity="other">Podes ter %1$d cancións en espera. Engade máis a medida que se reproducen.</item>
     </plurals>
     <string name="lt_only_host_changes_song">Só o anfitrión pode cambia-la canción. Utiliza Reproducir a Continuación para engadila.</string>
@@ -29,10 +30,12 @@
     <string name="lt_stopped_cant_play">Sesión pausada: non podes reproducir %1$s</string>
     <plurals name="session_requests_sent_to">
         <item quantity="one">%1$d solicitude enviada a %2$s</item>
+        <item quantity="many">%1$d solicitudes enviadas a %2$s</item>
         <item quantity="other">%1$d solicitudes enviadas a %2$s</item>
     </plurals>
     <plurals name="session_requests_cap">
         <item quantity="one">Tes %1$d solicitude enviada</item>
+        <item quantity="many">Tes %1$d solicitudes enviadas</item>
         <item quantity="other">Tes %1$d solicitudes enviadas</item>
     </plurals>
     <string name="session_requests_full">A sesión non admite máis solicitudes agora mesmo</string>
@@ -55,6 +58,7 @@
     <string name="session_not_your_station">A estación non é túa</string>
     <plurals name="session_requests_sent">
         <item quantity="one">%1$d solicitud enviada</item>
+        <item quantity="many">%1$d elsolicitudes enviadas</item>
         <item quantity="other">%1$d elsolicitudes enviadas</item>
     </plurals>
     <string name="notification_action_repeat_one">Repetir Unha</string>
@@ -63,4 +67,25 @@
     <string name="notification_action_unlike">Eliminar de Cancións que che gustan</string>
     <string name="notification_action_repeat_off">Repetir Apagado</string>
     <string name="notification_action_repeat_all">Repetir Todo</string>
+    <string name="radio_depth_close_note">A quen esperarías</string>
+    <string name="radio_depth_mixed">Mesturado</string>
+    <string name="radio_depth_mixed_note">Algún coñecido, a maioría novos</string>
+    <string name="radio_depth_far">Lonxe</string>
+    <string name="radio_depth_far_note">Cancións menos coñecidas</string>
+    <string name="auto_live_notice_title">%1$s está en directo</string>
+    <string name="away_requests_text">Abre Stash para reproducilas ou pasar.</string>
+    <string name="session_cohosts_full">A sesión pode ter 3 co-anfitrións</string>
+    <string name="session_request_no_room">A cola está chea. Esa petición ainda está en espera.</string>
+    <string name="session_host_reconnecting">%1$s está reconectando. Téntao de novo nun chisco.</string>
+    <string name="radio_depth_close">Pechar</string>
+    <string name="auto_live_channel">A túa estación</string>
+    <string name="auto_live_notice_end">Fin da sesión</string>
+    <string name="session_deck_out">Perdiches dous turnos, así que estás fora das pletinas</string>
+    <plurals name="away_requests_title">
+        <item quantity="one">%d petición agardando</item>
+        <item quantity="many">%d peticións agardando</item>
+        <item quantity="other">%d peticións agardando</item>
+    </plurals>
+    <string name="session_host_reconnecting_unnamed">O anfitrión está reconectando. Téntao de novo nun chisco.</string>
+    <string name="auto_live_notice_text">A túa estación púxose en directo por sí soa. A xente pode sintoniza-lo que ti reproduces.</string>
 </resources>

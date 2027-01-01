@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="listen_suggest_to">Imungkahi sa %1$s</string>
+    <string name="listen_suggest_to_host">Magmungkahi sa host</string>
+    <string name="listen_request">Kahilingan</string>
+    <string name="vote_up">Bumoto</string>
+    <string name="vote_down">Bumoto pababa</string>
+    <string name="vote_listen_first">Makinig muna</string>
+    <string name="mode_online_caption">Mga pag-stream at pag-play ng mga download</string>
+    <string name="mode_offline_caption">Mga download lamang</string>
+    <string name="mode_online">Online</string>
+    <string name="mode_offline">Offline</string>
+    <string name="mode_cd_online">Online. Mga kantang hindi na-download ay i-stream</string>
+    <string name="mode_cd_offline">Offline. Mga na-download na kanta lang ang pinapatugtog</string>
+    <string name="mode_cd_change">Baguhin ang mode</string>
+    <string name="made_playlist_delete">Burahin ang playlist</string>
+    <string name="made_playlist_delete_title">Burahin ang “%1$s”?</string>
+    <string name="made_playlist_delete_text">Mananatili ang mga kantang na-download o nagustuhan mo. Kung ibinahagi mo ang playlist, titigil sa paggana ang link nito. Hindi na ito maaaring i-undo.</string>
+    <string name="made_playlist_delete_everywhere">Nabura na ito sa lahat ng iyong mga device.</string>
+    <string name="made_playlist_delete_confirm">Burahin</string>
+    <string name="track_options_view_album">Tingnan ang Album</string>
+    <string name="track_options_view_artist">Tingnan ang Artist</string>
+    <plurals name="votes">
+        <item quantity="one">%d boto</item>
+        <item quantity="other">%d boto</item>
+    </plurals>
+    <string name="track_options_edit">I-edit ang mga detalye</string>
+</resources>

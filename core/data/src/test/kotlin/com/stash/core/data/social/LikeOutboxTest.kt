@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -18,7 +19,8 @@ import org.junit.rules.TemporaryFolder
 /**
  * The outbox: what's waiting survives the process (a heart made offline, then the app killed, still gets there), one op per
  * song and service with the last intent winning, a new identity for each intent (so a send already under way can't settle a
- * newer one), and tries counted only when the service, not the connection, said no.
+ * newer one), and tries counted only when the service, not the connection, said no. Nothing waits past a restore that replaces
+ * the library: the song numbers are other songs' then.
  */
 class LikeOutboxTest {
 
@@ -76,6 +78,58 @@ class LikeOutboxTest {
         val ops = outbox.current()
         assertThat(ops.map { it.trackId }).containsExactly(2L)
         assertThat(ops.single().lastError).isNull()
+        scope.coroutineContext[Job]!!.cancelAndJoin()
+    }
+
+    // -- After a restore that replaced the library ------------------------------------------------------------------------
+
+    @Test fun `a like waiting when a backup replaces the library is never sent, the number is another song's now`() = runBlocking<Unit> {
+        val file = File(tmp.root, "like_mirror.preferences_pb")
+        var restores = 0L
+        val scopes = mutableListOf<CoroutineScope>()
+        fun open(): LikeOutbox {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scopes += it }
+            return LikeOutbox(DataStoreLikeOutboxStorage(PreferenceDataStoreFactory.create(scope = scope) { file }) { restores })
+        }
+        suspend fun end() = scopes.removeAt(0).coroutineContext[Job]!!.cancelAndJoin()
+
+        val before = open()
+        before.put(7L, liked = true, destinations = both, now = now)
+        assertThat(before.swapped()).isFalse()
+        restores++
+        // The app that made the restore runs on for a moment: it sees it at once, and what it still writes is about the old songs
+        assertThat(before.swapped()).isTrue()
+        assertThat(before.current()).isEmpty()
+        assertThat(before.ops.first()).isEmpty()
+        before.retry(Destination.SPOTIFY)
+        before.put(8L, liked = true, destinations = both, now = now)
+        end()
+
+        val after = open()
+        assertThat(after.swapped()).isFalse()
+        assertThat(after.current()).isEmpty()
+        after.put(9L, liked = true, destinations = setOf(Destination.SPOTIFY), now = now)
+        assertThat(after.current().map { it.trackId }).containsExactly(9L) // and nothing old comes back with it
+        end()
+
+        val next = open()
+        assertThat(next.current().map { it.trackId }).containsExactly(9L)
+        end()
+    }
+
+    @Test fun `what an older build left waiting is sent, unless a restore replaced the library since`() = runBlocking<Unit> {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val store = PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "0.9.128.preferences_pb") }
+        store.edit {
+            it[stringPreferencesKey("outbox_v1")] =
+                """{"nextSeq":2,"ops":[{"seq":1,"trackId":7,"destination":"SPOTIFY","liked":true,"queuedAt":1}]}"""
+        }
+
+        assertThat(LikeOutbox(DataStoreLikeOutboxStorage(store) { 1L }).current()).isEmpty()
+        val never = LikeOutbox(DataStoreLikeOutboxStorage(store) { 0L })
+        assertThat(never.current().map { it.trackId }).containsExactly(7L)
+        never.put(8L, liked = true, destinations = setOf(Destination.SPOTIFY), now = now)
+        assertThat(never.current().map { it.trackId }).containsExactly(7L, 8L)
         scope.coroutineContext[Job]!!.cancelAndJoin()
     }
 

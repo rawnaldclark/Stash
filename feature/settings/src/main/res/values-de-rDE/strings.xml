@@ -226,7 +226,7 @@
     <string name="settings_download_mode_opus_desc">Von YouTube.</string>
     <string name="settings_flac_quality_title">FLAC-Qualität</string>
     <string name="settings_youtube_quality_title">YouTube-Qualität</string>
-    <string name="settings_download_quality_rates_desc">Legt die unten aufgeführten Bitraten für YouTube-Downloads fest. Für JioSaavn gelten 96 kbit/s bei „Niedrig“ und „Normal“, 160 kbit/s bei „Hoch“ sowie 320 kbit/s bei „Beste“ und „Max“.</string>
+    <string name="settings_download_quality_rates_desc">Legt die oben aufgeführten Bitraten für YouTube-Downloads fest. Für JioSaavn gelten 96 kbit/s bei „Niedrig“, 160 kbit/s bei „Normal“ sowie 320 kbit/s bei „Max“.</string>
     <string name="settings_save_data_title">Datensparmodus</string>
     <string name="settings_lossless_title">Verlustfrei</string>
     <string name="settings_lossless_subtitle_off">Aus: Songs werden von JioSaavn oder YouTube abgespielt</string>
@@ -310,8 +310,6 @@
     <!-- Settings > Audio & Quality > AudioQualityPicker -->
     <string name="settings_audio_quality_bitrate_size">%1$d kbps ~%2$s MB/min</string>
     <string name="settings_quality_tier_max">Max</string>
-    <string name="settings_quality_tier_best">Am besten</string>
-    <string name="settings_quality_tier_high">Hoch</string>
     <string name="settings_quality_tier_normal">Normal</string>
     <string name="settings_quality_tier_low">Niedrig</string>
     <!-- Settings > Audio & Quality > LosslessRoutingStatus -->
@@ -1045,7 +1043,7 @@
     <string name="settings_mode_online">Online</string>
     <string name="settings_search_battery_saver">Energiesparmodus</string>
     <string name="settings_send_computer_usb_no_mtp">Angeschlossen, aber „Dateiübertragung“ ist aus: Tippe auf die USB-Benachrichtigung und wähle „Dateiübertragung“.</string>
-    <string name="settings_send_computer_waiting_desc">Öffne Stash an deinem Computer: Er beginnt von selbst, sie zu übernehmen.</string>
+    <string name="settings_send_computer_waiting_desc">Öffne Stash auf deinem Computer und wähle aus, welche Songs du mitnehmen möchtest.</string>
     <string name="update_sheet_close">Schließen</string>
     <string name="settings_picker_likes">„Gefällt mir“</string>
     <string name="settings_picker_playlists_none">keine</string>

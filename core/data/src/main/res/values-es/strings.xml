@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notif_downloads_progress_waiting">%1$d de %2$d · %3$d esperando audio Lossless</string>
+    <string name="notif_rate_limited_title">Descargas ralentizadas</string>
+    <string name="update_notification_title">Stash %1$s ya está disponible</string>
+    <string name="update_ready_notification_title">Ya puedes instalar Stash %1$s</string>
+    <string name="notif_action_pause">Pausar</string>
+    <string name="notif_action_resume">Reanudar</string>
+    <string name="notif_storage_full_title">Descargas pausadas</string>
+    <string name="notif_storage_full_text">Tu teléfono se quedó sin espacio. Libera espacio y toca Reanudar.</string>
+    <string name="notif_rate_limited_text">YouTube nos pidió esperar. Reintentando alrededor de %1$s.</string>
+    <string name="notif_summary_failed">%1$d fallaron</string>
+    <string name="notif_summary_paused">%1$d pausadas</string>
+    <string name="update_notification_tap_to_see">Toca para ver las novedades.</string>
+    <string name="notif_summary_try_later">%1$d se reintentarán más tarde</string>
+    <string name="update_notification_tap_to_download">Toca para descargarla desde GitHub.</string>
+    <string name="update_ready_notification_text">Toca para instalarla.</string>
+    <string name="notif_downloads_title">Descargando canciones</string>
+    <string name="notif_downloads_progress">%1$d de %2$d</string>
+    <plurals name="notif_summary_downloaded">
+        <item quantity="one">Se descargó %d canción</item>
+        <item quantity="many">Se descargaron %d canciones</item>
+        <item quantity="other">Se descargaron %d canciones</item>
+    </plurals>
+    <string name="notif_summary_no_space">%1$d esperando espacio</string>
+    <string name="notif_downloads_preparing">Preparando…</string>
+    <string name="auto_backup_channel">Copias de seguridad automáticas</string>
+    <string name="auto_backup_problem_title">Tu copia de seguridad no se guardó</string>
+    <string name="auto_backup_folder_gone_text">Stash no puede abrir la carpeta de copias de seguridad. Elígela de nuevo en Ajustes, en Biblioteca y almacenamiento.</string>
+    <string name="auto_backup_not_saved_text">Revisa que haya espacio en la carpeta de copias de seguridad. Stash lo intentará de nuevo cuando toque la próxima.</string>
+</resources>

@@ -224,6 +224,7 @@ class TidalClient @Inject constructor(
                         query,
                         sameRecording.ifEmpty { lossless }.map { it to confidence(query, it) },
                         explicit = { it.explicit },
+                        credits = { it.title to it.artist },
                     ) { it.durationSec }
                     if (best == null) {
                         Log.d(TAG, "no confident match among ${rows.size} for '${query.artist} - ${query.title}'")
@@ -416,6 +417,7 @@ class TidalClient @Inject constructor(
             trackId = match.remoteId,
             codec = if (aac) "aac" else "flac",
             catalog = catalogOf(match),
+            level = s.level,
         )
     }
 

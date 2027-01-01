@@ -5,7 +5,7 @@ package com.stash.core.data.mix
  * canonical tags the TAG_GRAPH engine seeds from. Bump [VERSION] on change.
  */
 object MoodTagMap {
-    const val VERSION = 1
+    const val VERSION = 2
 
     val MAP: Map<String, List<String>> = mapOf(
         "chill"      to listOf("chill", "chillout", "mellow", "downtempo", "ambient"),
@@ -14,6 +14,9 @@ object MoodTagMap {
         "party"      to listOf("party", "dance", "club", "feel good"),
         "melancholy" to listOf("melancholy", "sad", "moody", "atmospheric"),
         "romantic"   to listOf("romantic", "love", "soul", "smooth"),
+        "drive"      to listOf("driving", "road trip", "driving music", "night drive", "cruising"),
+        "workout"    to listOf("workout", "running", "gym", "high energy", "pump up", "energetic"),
+        "sleep"      to listOf("sleep", "sleepy", "lullaby", "calm", "peaceful", "soothing", "ambient"),
     )
 
     val ALL_MOODS: List<String> = MAP.keys.toList()

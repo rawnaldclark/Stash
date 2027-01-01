@@ -127,7 +127,7 @@
         <item quantity="other">Enregistrer %d albums ?</item>
     </plurals>
     <string name="sync_discover_mixes_off">Désactivé : aucun nouveau Mix n’est ajouté et les synchronisations sont plus courtes</string>
-    <string name="sync_lastfm_explainer">Crée une playlist rotative de titres recommandés par Last.fm, à partir de ce que vous écoutez et scrobblez le plus. Chaque actualisation remplace les suggestions ; les titres sont appariés à YouTube Music ou Spotify puis téléchargés comme toute autre synchronisation, en respectant vos réglages réseau.</string>
+    <string name="sync_lastfm_explainer">Crée une playlist rotative de titres recommandés par Last.fm, à partir de ce que vous écoutez et scrobblez le plus. Chaque actualisation remplace les suggestions ; les titres sont appariés à YouTube Music ou Spotify puis téléchargés comme toute autre synchronisation, en respectant vos paramètres réseau.</string>
     <string name="sync_dismiss_dialog_title">Arrêter de réessayer ce titre ?</string>
     <string name="sync_failed_matches_msg_invalid_video">Impossible d’approuver : cette correspondance n’est pas une vidéo YouTube valide.</string>
     <string name="sync_failed_matches_msg_blocked">Impossible d’approuver : ce titre figure sur votre liste de blocage.</string>
@@ -156,7 +156,6 @@
     </plurals>
     <string name="sync_manage_no_match">Aucune playlist ne correspond à « %1$s »</string>
     <string name="sync_back">Retour</string>
-    <string name="sync_schedule_on_network">" sur "</string>
     <string name="sync_stack_off">N’affiche que les titres de cette semaine</string>
     <string name="sync_connect_youtube">Connecter YouTube Music</string>
     <string name="sync_open_library">Ouvrir la bibliothèque</string>
@@ -483,7 +482,7 @@
     <string name="sync_downloads_waiting_tidal">En attente de Tidal</string>
     <string name="sync_confirm">Confirmer</string>
     <string name="sync_flagged_tap_resync_hint">Touchez Resynchroniser pour trouver des remplacements</string>
-    <string name="sync_schedule_prefix">"Synchroniser "</string>
+    <string name="sync_schedule_summary">Synchroniser %1$s à %2$s sur %3$s</string>
     <string name="sync_syncing_title">Import de votre musique</string>
     <string name="sync_schedule_any_network">n’importe quel réseau</string>
     <string name="sync_flagged_no_replacement">Aucun remplacement trouvé</string>
@@ -517,7 +516,6 @@
     <string name="sync_cd_collapse">Réduire</string>
     <string name="sync_history_mode_online">En ligne</string>
     <string name="sync_failed_matches_empty_subtitle">Aucun titre sans correspondance.</string>
-    <string name="sync_schedule_at_time">" à "</string>
     <string name="sync_schedule_preset_daily">Chaque jour</string>
     <string name="sync_schedule_preset_weekdays">En semaine</string>
     <string name="sync_schedule_preset_weekends">Week-end</string>

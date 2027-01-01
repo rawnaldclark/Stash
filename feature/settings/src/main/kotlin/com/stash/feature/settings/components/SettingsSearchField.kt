@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,12 +21,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.components.tvFocusRingAround
+import com.stash.core.ui.components.tvFocusRingOf
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.settings.R
 
@@ -43,9 +47,11 @@ fun SettingsSearchField(
     modifier: Modifier = Modifier,
 ) {
     val extendedColors = StashTheme.extendedColors
+    val source = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .tvFocusRingOf(source, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .background(extendedColors.glassBackground)
             .border(BorderStroke(1.dp, extendedColors.glassBorder), RoundedCornerShape(14.dp))
@@ -70,6 +76,7 @@ fun SettingsSearchField(
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
+                interactionSource = source,
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(
                     color = MaterialTheme.colorScheme.onSurface,
@@ -85,6 +92,7 @@ fun SettingsSearchField(
                 contentDescription = stringResource(R.string.settings_search_clear),
                 modifier = Modifier
                     .size(18.dp)
+                    .tvFocusRingAround(corner = 9.dp)
                     .clickable { onValueChange("") },
                 tint = extendedColors.textTertiary,
             )

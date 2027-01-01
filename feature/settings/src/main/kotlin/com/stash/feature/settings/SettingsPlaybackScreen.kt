@@ -1,5 +1,6 @@
 package com.stash.feature.settings
 
+import com.stash.core.ui.components.tvSliderNavigation
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.annotation.StringRes
@@ -61,7 +62,10 @@ fun SettingsPlaybackScreen(
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
     lyricsViewModel: LyricsSettingsViewModel = hiltViewModel(),
+    translationViewModel: LyricsTranslationSettingsViewModel = hiltViewModel(),
 ) {
+    val lyricsTranslation by translationViewModel.state.collectAsStateWithLifecycle()
+    var translateIntoSheetOpen by remember { mutableStateOf(false) }
     val lyricsSourcePreference by lyricsViewModel.sourcePreference.collectAsStateWithLifecycle()
     val lyricsRecheckState by lyricsViewModel.recheckState.collectAsStateWithLifecycle()
     val streamingEnabled by viewModel.streamingEnabled.collectAsStateWithLifecycle()
@@ -76,6 +80,7 @@ fun SettingsPlaybackScreen(
     val isDebuggableBuild = remember(context) {
         context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
     }
+    val songTapRadio by viewModel.songTapRadio.collectAsStateWithLifecycle()
     val autoplayRadioEnabled by viewModel.autoplayRadioEnabled.collectAsStateWithLifecycle()
     val radioEngine by viewModel.radioEngine.collectAsStateWithLifecycle()
     val radioEngineOptions by viewModel.radioEngineOptions.collectAsStateWithLifecycle()
@@ -188,6 +193,15 @@ fun SettingsPlaybackScreen(
                         subtitle = stringResource(R.string.settings_autoplay_radio_desc),
                         checked = autoplayRadioEnabled,
                         onCheckedChange = viewModel::onAutoplayRadioToggle,
+                    )
+                }
+                add {
+                    SettingsToggleRow(
+                        title = stringResource(R.string.settings_song_tap_radio_title),
+                        modifier = Modifier.settingsTarget(SettingsKey.SONG_TAP_RADIO),
+                        subtitle = stringResource(R.string.settings_song_tap_radio_desc),
+                        checked = songTapRadio,
+                        onCheckedChange = viewModel::onSongTapRadioToggle,
                     )
                 }
                 // Which engine "Start radio" and autoplay use. Sits with autoplay because it
@@ -312,6 +326,14 @@ fun SettingsPlaybackScreen(
                         )
                     }
                 }
+                addAll(
+                    lyricsTranslationRows(
+                        state = lyricsTranslation,
+                        onTurn = translationViewModel::turn,
+                        onPickLanguage = { translateIntoSheetOpen = true },
+                        onRemove = translationViewModel::remove,
+                    ),
+                )
             },
         )
 
@@ -321,6 +343,14 @@ fun SettingsPlaybackScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.settingsTarget(SettingsKey.BATTERY_SAVER).padding(start = 4.dp, end = 4.dp, top = 12.dp),
+        )
+    }
+
+    if (translateIntoSheetOpen) {
+        LyricsTranslationLanguageSheet(
+            state = lyricsTranslation,
+            onPick = translationViewModel::setInto,
+            onDismiss = { translateIntoSheetOpen = false },
         )
     }
 
@@ -439,6 +469,7 @@ private fun CrossfadeDurationRow(
             onValueChange = { onSecondsChange(it.roundToInt()) },
             valueRange = 1f..12f,
             steps = 10,
+            modifier = Modifier.tvSliderNavigation(),
             colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.primary,
                 activeTrackColor = MaterialTheme.colorScheme.primary,

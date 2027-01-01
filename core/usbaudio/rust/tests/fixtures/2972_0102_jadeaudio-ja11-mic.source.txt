@@ -1,0 +1,11 @@
+Page URL:      https://linux-hardware.org/?probe=01dbb07b72  (Logs -> lsusb)
+               found via https://linux-hardware.org/?id=usb:2972-0102
+Downloaded:    curl "https://linux-hardware.org/?probe=01dbb07b72&log=lsusb"  (HTML page holding the probe's whole-bus lsusb -v
+               log as plain text; no separate raw link offered)
+Fetched:       2026-12-21
+Posted by:     anonymous hw-probe submission (linux-hardware.org)
+Device name:   lsusb: "ID 2972:0102 FiiO Electronics Technology JadeAudio JA11" (bcdDevice 2.20)
+Cut:           this device's block only (Bus line .. Device Status)
+Licence:       none stated on the probe page (linux-hardware.org public probe database)
+Note:          2972_0102_jadeaudio-ja11 with the microphone of a headset: one more streaming interface (1, capture), so that
+               playback is interface 2. Two of the nine public dumps of this id have it.

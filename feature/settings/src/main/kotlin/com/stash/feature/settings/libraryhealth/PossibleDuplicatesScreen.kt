@@ -16,18 +16,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,7 +42,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.data.library.duplicates.DuplicateKind
 import com.stash.core.model.Track
 import com.stash.core.ui.components.GlassCard
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.TrackListItem
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.feature.settings.R
 
 /**
@@ -96,7 +96,7 @@ fun PossibleDuplicatesScreen(
         val filesGo = covered.count { it.removesAFile }
         val versionWords = state.pairs.count { it.kind == DuplicateKind.VERSION_WORDS }
         val cantMerge = state.pairs.size - versionWords - covered.size
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = viewModel::cancelMergeAll,
             title = { Text(stringResource(R.string.settings_duplicates_merge_all_title)) },
             text = {
@@ -121,7 +121,7 @@ fun PossibleDuplicatesScreen(
         val going = pair.going
         val size = if (going.fileSizeBytes > 0) Formatter.formatShortFileSize(context, going.fileSizeBytes) else null
         val what = listOfNotNull(going.fileFormat.uppercase(), size).joinToString(", ")
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = viewModel::cancelConfirm,
             title = { Text(stringResource(R.string.settings_duplicates_confirm_title)) },
             text = { Text(stringResource(R.string.settings_duplicates_confirm_text, pair.kept.title, what)) },

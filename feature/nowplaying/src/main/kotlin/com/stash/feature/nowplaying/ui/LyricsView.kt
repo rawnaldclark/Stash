@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.res.stringResource
+import com.stash.feature.nowplaying.R
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -9,9 +11,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,11 +32,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -40,8 +46,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -52,10 +65,13 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.stash.core.ui.components.isTv
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.SpaceGrotesk
 import com.stash.data.lyrics.parser.LrcLine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /*
@@ -119,6 +135,10 @@ internal fun LyricsLineRenderer(
     playbackSpeed: Float = 1f,
     /** Selecting lines to copy; null where copying isn't offered. */
     selection: LyricsSelection? = null,
+    /** A TV's remote in the lyrics; null on a phone. */
+    remote: LyricsRemote? = null,
+    /** The lines' translations, by the line; drawn under each that has one. */
+    translated: Map<String, String> = emptyMap(),
 ) {
     val listState = rememberLazyListState()
     // The line is chosen on the smoothed clock the word renderer uses, not the raw 250ms poll:
@@ -130,7 +150,7 @@ internal fun LyricsLineRenderer(
     val currentIndexState = remember(lines) { derivedStateOf { currentLineIndex(lines, clock.value) } }
     val currentIndex = currentIndexState.value
     val active = rememberUpdatedState(currentIndex)
-    FollowLiveLine(listState, active, lines.size, paused = selection?.active == true)
+    FollowLiveLine(listState, active, lines.size, paused = selection?.active == true, remote = remote, grown = translated.size)
 
     LazyColumn(
         state = listState,
@@ -156,14 +176,16 @@ internal fun LyricsLineRenderer(
                 animationSpec = tween(LINE_STATE_MS),
                 label = "line-alpha",
             )
-            // While selecting nothing blurs: every line has to be readable to be picked.
+            // While selecting nothing blurs: every line has to be readable to be picked. Nor while a TV's remote is on one.
             val blur by animateFloatAsState(
-                if (selecting) 0f else lyricBlurDp(abs(index - currentIndex), look.fontSize.value),
+                if (selecting || remote?.inside == true) 0f else lyricBlurDp(abs(index - currentIndex), look.fontSize.value),
                 tween(BLUR_FADE_MS),
                 label = "line-blur",
             )
             val rowModifier = Modifier
                 .fillMaxWidth()
+                // Before the line's own dimming and blur, which would take the ring with them.
+                .tvFocusRing(color = npInk())
                 .graphicsLayer { this.alpha = alpha }
                 .then(if (blur > 0.25f) Modifier.blur(blur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
                 .lyricRowTouch(selection, index, line.text) { onLineTap(line.timestampMs) }
@@ -183,10 +205,29 @@ internal fun LyricsLineRenderer(
             } else {
                 // Full size on every line: a line longer than the width wraps between words.
                 val style = remember(look) { look.lineStyle() }
-                Text(text = line.text, style = style, color = color, modifier = rowModifier)
+                val translation = translated.translationOf(line.text)
+                if (translation == null) {
+                    Text(text = line.text, style = style, color = color, modifier = rowModifier)
+                } else {
+                    Column(modifier = rowModifier) {
+                        Text(text = line.text, style = style, color = color, modifier = Modifier.fillMaxWidth())
+                        TranslatedLine(translation, line.text, color, look)
+                    }
+                }
             }
         }
     }
+}
+
+/** [translation] under its [line], in the line's own colour, a little fainter. */
+@Composable
+internal fun TranslatedLine(translation: String, line: String, color: Color, look: LyricsLook, modifier: Modifier = Modifier) {
+    Text(
+        text = translation,
+        style = remember(look, line) { look.translationStyle(line) },
+        color = color.copy(alpha = color.alpha * TRANSLATION_ALPHA),
+        modifier = modifier.fillMaxWidth().padding(top = 2.dp),
+    )
 }
 
 /**
@@ -220,8 +261,9 @@ internal fun InstrumentalBreakNotes(
     } else {
         null
     }
+    val breakDesc = stringResource(R.string.np_instrumental_break)
     Row(
-        modifier = modifier.clearAndSetSemantics { contentDescription = INSTRUMENTAL_BREAK_DESCRIPTION },
+        modifier = modifier.clearAndSetSemantics { contentDescription = breakDesc },
         horizontalArrangement = Arrangement.spacedBy(spacing, alignment),
     ) {
         for (note in 0 until BREAK_NOTES) {
@@ -248,6 +290,8 @@ internal fun LyricsPlainRenderer(
     modifier: Modifier = Modifier,
     /** Selecting lines to copy; null where copying isn't offered. */
     selection: LyricsSelection? = null,
+    /** The lines' translations, by the line; drawn under each that has one. */
+    translated: Map<String, String> = emptyMap(),
 ) {
     // One list item per line of the text (the selection's rows are the same lines), so a line can be
     // picked on its own. A blank line keeps the height of a text line.
@@ -263,21 +307,29 @@ internal fun LyricsPlainRenderer(
     }
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize().lyricsSelectDrag(listState, selection),
+        modifier = modifier.fillMaxSize().remoteScrolls(listState).lyricsSelectDrag(listState, selection),
         // Start below the top fade, so the first line is fully opaque at rest.
         contentPadding = PaddingValues(top = LYRICS_FADE_TOP + 8.dp, bottom = LYRICS_FADE_BOTTOM),
     ) {
         itemsIndexed(lines) { index, line ->
             val selected = selection?.isSelected(index) == true
-            Text(
-                text = line.ifEmpty { " " },
-                style = style,
-                color = if (selected) selectedInk(look) else look.bright,
+            val color = if (selected) selectedInk(look) else look.bright
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .lyricRowTouch(selection, index, line, onSeek = null)
                     .lyricRowFrame(look, selected, vertical = 0.dp),
-            )
+            ) {
+                Text(text = line.ifEmpty { " " }, style = style, color = color, modifier = Modifier.fillMaxWidth())
+                translated.translationOf(line)?.let {
+                    Text(
+                        text = it,
+                        style = remember(look, line) { look.translationStyle(line).copy(fontSize = PLAIN_TRANSLATION_FONT) },
+                        color = color.copy(alpha = color.alpha * TRANSLATION_ALPHA),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -290,9 +342,23 @@ internal fun LyricsPlainRenderer(
  * for [USER_SCROLL_GRACE_MS] after they let go, then the list glides back to the live line on
  * its own, even when the line hasn't changed meanwhile. Only real drags count: our own scroll
  * also sets isScrollInProgress, so the drag interactions are what's watched.
+ *
+ * A TV's [remote] among the lines holds following off the same way, from its last key press. Then the highlight leaves the
+ * lines before the list moves on, or it would be carried off the screen with its line.
+ *
+ * [grown] changes when lines above the live one have (translations arriving under them), which
+ * pushes it off its place: it then glides back.
  */
 @Composable
-internal fun FollowLiveLine(listState: LazyListState, activeIndex: State<Int>, itemCount: Int, paused: Boolean = false) {
+internal fun FollowLiveLine(
+    listState: LazyListState,
+    activeIndex: State<Int>,
+    itemCount: Int,
+    paused: Boolean = false,
+    remote: LyricsRemote? = null,
+    grown: Int = 0,
+) {
+    val grownState = rememberUpdatedState(grown)
     val pausedState = rememberUpdatedState(paused)
     var dragging by remember { mutableStateOf(false) }
     var lastDragEndAt by remember { mutableLongStateOf(0L) }
@@ -307,10 +373,14 @@ internal fun FollowLiveLine(listState: LazyListState, activeIndex: State<Int>, i
             }
         }
     }
-    LaunchedEffect(listState, itemCount) {
+    LaunchedEffect(listState, itemCount, remote) {
         if (itemCount == 0) return@LaunchedEffect
         var placed = false
-        snapshotFlow { Triple(activeIndex.value, dragging || pausedState.value, lastDragEndAt) }.collectLatest { (index, drag, endAt) ->
+        snapshotFlow {
+            val remoteAt = remote?.takeIf { it.inside }?.lastKeyAt ?: 0L
+            grownState.value to Triple(activeIndex.value, dragging || pausedState.value, maxOf(lastDragEndAt, remoteAt))
+        }.collectLatest { (_, live) ->
+            val (index, drag, endAt) = live
             // A finger on the list, or lines being picked to copy: don't move it.
             if (drag) return@collectLatest
             val target = index.coerceIn(0, itemCount - 1)
@@ -322,9 +392,60 @@ internal fun FollowLiveLine(listState: LazyListState, activeIndex: State<Int>, i
             }
             val wait = endAt + USER_SCROLL_GRACE_MS - System.currentTimeMillis()
             if (wait > 0) delay(wait)
+            if (remote?.inside == true) remote.leave()
             runCatching { listState.glideTo(target) }
         }
     }
+}
+
+/** A TV's remote in the lyrics: whether a line has the highlight, and when a key was last pressed there. */
+@Stable
+internal class LyricsRemote(
+    /** Moves the highlight out of the lines, to the transport. */
+    val leave: () -> Unit,
+) {
+    var inside by mutableStateOf(false)
+        private set
+    var lastKeyAt by mutableLongStateOf(0L)
+
+    fun keyPressed() {
+        lastKeyAt = System.currentTimeMillis()
+    }
+
+    fun highlight(inside: Boolean) {
+        if (inside && !this.inside) keyPressed()
+        this.inside = inside
+    }
+}
+
+/** Tells [remote] of the keys pressed in the lyrics it wraps. */
+internal fun Modifier.watchedBy(remote: LyricsRemote?): Modifier = if (remote == null) {
+    this
+} else {
+    onFocusChanged { remote.highlight(it.hasFocus) }.onPreviewKeyEvent { remote.keyPressed(); false }
+}
+
+/**
+ * A TV: unsynced lyrics have no line to stand on, so the highlight takes the whole text, and up and down scroll it. At
+ * either end the key moves on, to what's above or below the lyrics.
+ */
+@Composable
+private fun Modifier.remoteScrolls(listState: LazyListState): Modifier {
+    if (!isTv()) return this
+    val scope = rememberCoroutineScope()
+    return this
+        .tvFocusRing(color = npInk())
+        .onKeyEvent { event ->
+            val way = when (event.key) {
+                Key.DirectionDown -> if (listState.canScrollForward) 1 else 0
+                Key.DirectionUp -> if (listState.canScrollBackward) -1 else 0
+                else -> 0
+            }
+            if (way == 0 || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+            scope.launch { listState.animateScrollBy(way * listState.layoutInfo.viewportSize.height * REMOTE_SCROLL) }
+            true
+        }
+        .focusable()
 }
 
 /**
@@ -359,6 +480,9 @@ internal fun currentLineIndex(lines: List<LrcLine>, positionMs: Long): Int =
  */
 private const val USER_SCROLL_GRACE_MS = 5_000L
 
+/** How much of the text a remote's up or down scrolls. */
+private const val REMOTE_SCROLL = 0.4f
+
 /** The web column's move to a new line. */
 private const val FOLLOW_MS = 400
 
@@ -373,6 +497,7 @@ internal const val UPCOMING_ALPHA = 0.51f
 internal const val SUNG_ALPHA = 0.497f
 
 private val PLAIN_FONT = 18.sp
+private val PLAIN_TRANSLATION_FONT = 14.sp
 
 /** The ♪ row's notes against a lyric line: a touch smaller, so the row reads as a pause. */
 private const val BREAK_NOTE_FIT = 0.8f
@@ -382,9 +507,6 @@ private const val BREAK_NOTE_SPACING = 0.45f
 
 /** One slow breath of the ♪ row (a resting pulse, not a beat). */
 private const val BREAK_BREATH_MS = 2_400
-
-/** TalkBack's action on a lyric line ("Double-tap to play from this line"): tap-to-seek. */
-internal const val LYRIC_LINE_CLICK_LABEL = "Play from this line"
 
 /** The edge fades over the lyrics area: the web's 24px top, 120px bottom. */
 internal val LYRICS_FADE_TOP = 24.dp

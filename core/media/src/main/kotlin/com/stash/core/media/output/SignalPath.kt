@@ -1,6 +1,8 @@
 package com.stash.core.media.output
 
+import com.stash.core.common.onThisDevice
 import com.stash.core.data.prefs.HiResOutputMode
+import com.stash.core.media.output.usb.ExclusiveMiss
 import com.stash.core.model.TuningMath
 
 /** Where the audio physically goes, as far as the signal path cares. */
@@ -18,6 +20,9 @@ enum class MixerPath {
 
     /** The bit-perfect mixer: samples reach the DAC unaltered. */
     BIT_PERFECT,
+
+    /** No mixer: Stash's own USB driver plays to the DAC, at the song's rate. */
+    EXCLUSIVE,
 }
 
 /**
@@ -50,6 +55,8 @@ data class OutputPathState(
     val offeredRates: List<Int> = emptyList(),
     /** The reference (A4, Hz) this stream is actually retuned to, or null when it isn't. */
     val tuningHz: Float? = null,
+    /** Stash's own USB driver was asked for and Android plays this song instead, and why. */
+    val exclusiveMiss: ExclusiveMiss? = null,
 )
 
 /** What the source is, from the decoder's input format. */
@@ -128,15 +135,24 @@ object SignalPathExplainer {
     /** Title of a Bluetooth device's stage. */
     const val BLUETOOTH_TITLE = "Bluetooth"
 
+    /** Title of the stage in the Android mixer's place when Stash's own USB driver plays. */
+    const val DRIVER_TITLE = "Stash USB driver"
+
     /**
      * @param dspActive the EQ or normalization is shaping the sound.
      * @param tuningHz the reference playback is retuned to, or null at standard (440 Hz).
+     * @param untouched on Stash's own USB driver: it changes no sample either, the DAC does the volume.
+     * @param boosted the volume boost is up.
+     * @param songVolume the song plays at a volume of its own.
      */
     fun explain(
         source: SourceFormat?,
         output: OutputPathState?,
         dspActive: Boolean,
         tuningHz: Float? = null,
+        untouched: Boolean = false,
+        boosted: Boolean = false,
+        songVolume: Boolean = false,
     ): SignalVerdict? {
         if (output == null) return null
         val stages = ArrayList<SignalStage>(5)
@@ -156,15 +172,20 @@ object SignalPathExplainer {
         val bitPerfect = output.mixer == MixerPath.BIT_PERFECT
         val eqInPath = dspActive && !bitPerfect
         val retuned = tuningHz != null && TuningMath.isRetuned(tuningHz) && !bitPerfect
-        val dspInPath = eqInPath || retuned
+        val boostInPath = boosted && !bitPerfect
+        val ownVolume = songVolume && !bitPerfect
+        val dspInPath = eqInPath || retuned || boostInPath || ownVolume
         val float = SampleFormat.FLOAT.label
         stages += SignalStage(
             title = "Stash",
             detail = when {
                 bitPerfect -> "Untouched · EQ and normalization bypassed for bit-perfect"
-                retuned && eqInPath -> "${retunedTo(tuningHz!!)} · EQ / normalization in $float (no truncation)"
-                retuned -> "${retunedTo(tuningHz!!)} in $float (no truncation)"
-                eqInPath -> "EQ / normalization in $float (no truncation)"
+                dspInPath -> listOfNotNull(
+                    if (retuned) retunedTo(tuningHz!!) else null,
+                    if (eqInPath) "EQ / normalization" else null,
+                    if (ownVolume) "Volume for this song" else null,
+                    if (boostInPath) "Volume boost" else null,
+                ).joinToString(" · ") + " in $float (no truncation)"
                 else -> "Untouched · decoded to ${output.decodedFormat.label}"
             },
             ok = !dspInPath,
@@ -186,14 +207,17 @@ object SignalPathExplainer {
         val mixerBits = output.mixerFormat?.takeIf { output.mixer != MixerPath.SHARED }?.bits
         val sourceBits = source?.bitsPerSample
         val narrowed = mixerBits != null && sourceBits != null && mixerBits < sourceBits
-        val matchedNarrowed = output.mixer == MixerPath.MATCHED && narrowed
+        val exclusive = output.mixer == MixerPath.EXCLUSIVE
+        val matchedNarrowed = (output.mixer == MixerPath.MATCHED || exclusive) && narrowed
         stages += SignalStage(
-            title = ANDROID_TITLE,
+            title = if (exclusive) DRIVER_TITLE else ANDROID_TITLE,
             detail = when (output.mixer) {
+                MixerPath.EXCLUSIVE -> exclusiveDetail(output, matchedNarrowed, untouched)
                 MixerPath.BIT_PERFECT -> "Bit-perfect · ${output.mixerFormat?.label ?: ""}".trimEnd(' ', '·')
                 MixerPath.MATCHED -> matchedDetail(output, srcRate, matchedNarrowed)
                 MixerPath.SHARED -> when {
-                    resampled -> "Resampled to ${khz(output.mixerSampleRate!!)}" + sharedHint(output)
+                    resampled -> "Resampled to ${khz(output.mixerSampleRate!!)}" +
+                        (output.exclusiveMiss?.let { " (${missNote(it, output.sampleRate)})" } ?: sharedHint(output))
                     output.mixerSampleRate != null -> "Shared mixer at ${khz(output.mixerSampleRate)}, no resampling"
                     else -> "Shared mixer"
                 }
@@ -219,6 +243,7 @@ object SignalPathExplainer {
             output.mixer == MixerPath.BIT_PERFECT && bitDepthKept &&
                 output.device?.kind == OutputDeviceKind.USB -> SignalQuality.BIT_PERFECT
             dspInPath -> SignalQuality.ENHANCED
+            exclusive && untouched && bitDepthKept -> SignalQuality.BIT_PERFECT
             else -> SignalQuality.LOSSLESS
         }
         // Counted from what reaches the DAC: a 24-bit file on a 16-bit DAC isn't hi-res there.
@@ -228,9 +253,14 @@ object SignalPathExplainer {
             SignalQuality.BIT_PERFECT -> "Bit-perfect"
             SignalQuality.LOSSLESS -> if (hiRes) "Hi-Res, not resampled" else "Lossless, not resampled"
             SignalQuality.ENHANCED -> when {
-                retuned && eqInPath -> "Lossless + retuned + your EQ"
-                retuned -> "Lossless + retuned to A = ${TuningMath.number(tuningHz!!)} Hz"
-                else -> "Lossless + your EQ"
+                retuned && !eqInPath && !boostInPath && !ownVolume -> "Lossless + retuned to A = ${TuningMath.number(tuningHz!!)} Hz"
+                else -> listOfNotNull(
+                    "Lossless",
+                    if (retuned) "retuned" else null,
+                    if (eqInPath) "your EQ" else null,
+                    if (ownVolume) "song volume" else null,
+                    if (boostInPath) "volume boost" else null,
+                ).joinToString(" + ")
             }
             SignalQuality.RESAMPLED -> "Resampled to ${khz(output.mixerSampleRate ?: 0)} by Android"
             SignalQuality.LOSSY -> "Lossy source"
@@ -264,8 +294,31 @@ object SignalPathExplainer {
         val notes = listOfNotNull(
             "your DAC's maximum".takeIf { narrowed },
             o.bitPerfectMiss?.let { missNote(it) },
+            o.exclusiveMiss?.let { missNote(it, o.sampleRate) },
         )
         if (notes.isNotEmpty()) append(" (").append(notes.joinToString("; ")).append(')')
+    }
+
+    /**
+     * "44.1 kHz / 24-bit, past Android's mixer". Low down on the volume scale (or all the way on a DAC without a volume
+     * control) Stash turns the samples down itself: never resampled, but not untouched either.
+     */
+    private fun exclusiveDetail(o: OutputPathState, narrowed: Boolean, untouched: Boolean): String = buildString {
+        append(khz(o.mixerSampleRate ?: o.sampleRate))
+        o.mixerFormat?.let { append(" / ").append(it.label) }
+        if (narrowed) append(" (your DAC's maximum)")
+        append(", past Android's mixer")
+        if (!untouched) append(" · volume set by Stash")
+    }
+
+    /** Why Stash's own USB driver isn't playing this song of [rate]. Here the DAC itself was asked, not the phone. */
+    private fun missNote(miss: ExclusiveMiss, rate: Int): String = when (miss) {
+        ExclusiveMiss.NOT_ALLOWED -> "Stash may not use your DAC yet: tap OK when Android asks, or plug it in again"
+        ExclusiveMiss.MICROPHONE_OFF -> "Android blocks this DAC while microphone access is off: turn it on in quick settings"
+        ExclusiveMiss.SPEED -> "Stash's USB driver needs 1x speed"
+        ExclusiveMiss.LISTEN_TOGETHER -> "Stash's USB driver is off during a session"
+        ExclusiveMiss.RATE_NOT_ON_DAC -> "your DAC has no ${khz(rate)}"
+        ExclusiveMiss.FAILED -> "your DAC didn't work with Stash's USB driver"
     }
 
     private fun missNote(miss: BitPerfectMiss): String = when (miss) {
@@ -274,7 +327,7 @@ object SignalPathExplainer {
         BitPerfectMiss.SPEED -> "bit-perfect needs 1x speed"
         BitPerfectMiss.TUNING -> "bit-perfect needs standard tuning"
         BitPerfectMiss.EQUALIZER -> "bit-perfect is off for the equalizer"
-        BitPerfectMiss.LISTEN_TOGETHER -> "bit-perfect is off during Listen Together"
+        BitPerfectMiss.LISTEN_TOGETHER -> "bit-perfect is off during a session"
     }
 
     /** "Retuned to A = 432 Hz". */
@@ -299,7 +352,7 @@ object SignalPathExplainer {
         MixerDecision.Reason.UNSUPPORTED_ANDROID ->
             if (o.device?.kind == OutputDeviceKind.USB) " (needs Android 14 to avoid)" else ""
         else -> ""
-    }
+    }.onThisDevice()
 
     private fun deviceTitle(kind: OutputDeviceKind) = when (kind) {
         OutputDeviceKind.USB -> "USB DAC"

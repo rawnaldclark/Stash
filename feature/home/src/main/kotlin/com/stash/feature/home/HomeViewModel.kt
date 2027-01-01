@@ -11,12 +11,14 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.stash.core.data.db.PlaylistCoverFiles
 import com.stash.core.data.db.dao.DiscoveryQueueDao
 import com.stash.core.data.db.dao.StashMixRecipeDao
 import com.stash.core.data.discovery.GenreCatalog
 import com.stash.core.data.discovery.HomeDiscoveryRepository
 import com.stash.core.data.home.HomeShownSongs
 import com.stash.core.data.mix.MixBuildState
+import com.stash.core.data.mix.feels
 import com.stash.core.data.mix.mixBuildState
 import com.stash.core.data.prefs.DownloadNetworkPreference
 import com.stash.core.data.prefs.StreamingPreference
@@ -195,6 +197,11 @@ class HomeViewModel @Inject constructor(
         _heroMinimized.value = minimized
     }
 
+    /** Saves the hero pager's cards in the order of [keys], the ones on Home now ([HeroCard.key]). */
+    fun setCardOrder(keys: List<String>) {
+        viewModelScope.launch { homeSectionsPreference.setCardOrder(keys) }
+    }
+
     init {
         publishDailyDiscoverSongs()
     }
@@ -233,6 +240,8 @@ class HomeViewModel @Inject constructor(
         val yourMixes: List<HomeMix>,
         val customMixPlaylistIds: Set<Long>,
         val yourPlaylists: List<HomeMix>,
+        /** Rides along to [uiState]: the listener's order for the hero pager's cards. */
+        val cardOrder: List<String> = emptyList(),
     )
 
     /** What the service rails' order depends on besides the playlists: see [rotated]. */
@@ -273,6 +282,7 @@ class HomeViewModel @Inject constructor(
         val builtinIds = builtinIdList.toSet()
         val customRecipes = recipes.filter { !it.isBuiltin && it.playlistId != null }
         val customMixPlaylistIds = customRecipes.mapNotNull { it.playlistId }.toSet()
+        val feels = customRecipes.associate { it.playlistId to it.feels() }
 
         // Per-custom-mix build state (Building… / No tracks) — mirrors LibraryViewModel.
         val trackCounts = playlists.associate { it.id to it.trackCount }
@@ -340,7 +350,8 @@ class HomeViewModel @Inject constructor(
                         p.id in emptyMixIds -> MixBuildState.EMPTY
                         else -> MixBuildState.READY
                     }
-                    yourMixes += p.toHomeMix(state)
+                    // A picture the listener chose for it stays its picture, and one with no song yet has no record.
+                    yourMixes += p.toHomeMix(state).copy(feels = feels[p.id].takeUnless { p.artUrl == null || PlaylistCoverFiles.isPicked(p.artUrl) }, covers = p.artTileUrls)
                 }
                 null -> Unit
             }
@@ -488,6 +499,10 @@ class HomeViewModel @Inject constructor(
      * instantly via the loading emission (null rows = keep previous), and
      * the loaded emission replaces wholesale — even when empty — so stale
      * content never survives a completed fetch. Fail-soft as before.
+     *
+     * Rows that failed for want of internet are asked for again once the
+     * phone is back online ([HomeDiscoveryRepository.reconnects]); the ones
+     * that loaded come from its cache.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val discoveryFlow: Flow<DiscoveryUi> = combine(
@@ -510,7 +525,7 @@ class HomeViewModel @Inject constructor(
                     ),
                 )
             } else {
-                genreFilter
+                combine(genreFilter, homeDiscoveryRepository.reconnects) { label, _ -> label }
                     .flatMapLatest { label ->
                         flow<Pair<String, DiscoveryUi?>> {
                             val genreId = GenreCatalog.idFor(label)
@@ -544,8 +559,8 @@ class HomeViewModel @Inject constructor(
 
     val uiState: StateFlow<HomeUiState> = combine(
         // Grouped so uiState stays within the 5-flow typed combine overload.
-        combine(homePlaylistFlow, likedCardFlow, streamingPreference.enabled) { home, liked, online ->
-            Triple(home, liked, online)
+        combine(homePlaylistFlow, likedCardFlow, streamingPreference.enabled, homeSectionsPreference.cardOrder) { home, liked, online, cardOrder ->
+            Triple(home.copy(cardOrder = cardOrder), liked, online)
         },
         losslessBannersFlow,
         tipJarRepository.state,
@@ -572,6 +587,7 @@ class HomeViewModel @Inject constructor(
             moodDecades = home.moodDecades,
             yourMixes = home.yourMixes,
             customMixPlaylistIds = home.customMixPlaylistIds,
+            cardOrder = home.cardOrder,
             yourPlaylists = home.yourPlaylists,
             likedCard = likedCard,
         )
@@ -692,6 +708,8 @@ class HomeViewModel @Inject constructor(
             val uniqueName = "${StashMixRefreshWorker.ONE_SHOT_WORK_NAME}_${recipe.id}"
             WorkManager.getInstance(context)
                 .enqueueUniqueWork(uniqueName, ExistingWorkPolicy.REPLACE, request)
+            // A mix made offline still has its search waiting for a connection: this refresh does it.
+            WorkManager.getInstance(context).cancelUniqueWork(StashMixRefreshWorker.laterWorkName(recipe.id))
 
             // v0.9.20: fire the full discovery pipeline. queueDiscoveryForRecipe
             // inside the mix refresh worker enqueues new Last.fm candidates into
@@ -733,19 +751,12 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
-     * Delete a user-built Stash Mix: removes the materialized playlist (via
-     * the protected-playlist cascade, NOT blacklisting), then deletes the
-     * backing recipe row.
-     *
-     * Order matters: capture the recipe BEFORE the cascade runs, because
-     * `deletePlaylistWithCascade` nulls the recipe's `playlist_id` FK
-     * (SET_NULL), after which `findByPlaylistId` would no longer resolve it.
+     * Delete a user-built Stash Mix and the recipe behind it. Only the mix goes: its songs, their
+     * downloads and their listening history stay ([MusicRepository.deleteMix]).
      */
     fun deleteCustomMix(playlist: Playlist) {
         viewModelScope.launch {
-            val recipe = recipeDao.findByPlaylistId(playlist.id) // capture BEFORE cascade nulls the FK
-            musicRepository.deletePlaylistWithCascade(playlist.id, alsoBlacklist = false)
-            recipe?.let { recipeDao.deleteCustom(it.id) }
+            musicRepository.deleteMix(playlist.id)
             val msg = runCatching {
                 context.getString(R.string.home_msg_deleted, playlist.name)
             }.getOrNull() ?: "Deleted “${playlist.name}”"

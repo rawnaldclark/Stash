@@ -37,19 +37,26 @@ class LikeDestinationDispatcherOwnershipTest {
     }
     private val likedThere = mockk<LikedThereCheck>()
 
-    /** The ownership record and the stamp epoch, in memory. */
+    /** The ownership record and the stamp epoch, in memory, and whether a restore has swapped the library under them. */
     private val owned = mutableSetOf<Pair<Destination, Long>>()
     private var epoch: Long? = null
+    private var swapped = false
+    private var accountBefore: String? = null
+    private var accountSince: Long? = null
+    private val accounts = FakeLikeAccounts()
     private val ownership = mockk<LikeOwnership> {
+        every { swapped() } answers { swapped }
         coEvery { markLikedByService(any(), any()) } answers { owned += firstArg<Destination>() to secondArg<Long>() }
         coEvery { clear(any(), any()) } answers { owned -= firstArg<Destination>() to secondArg<Long>() }
         coEvery { isLikedByService(any(), any()) } answers { (firstArg<Destination>() to secondArg<Long>()) in owned }
         coEvery { stampEpoch(any()) } answers { epoch ?: firstArg<Long>().also { epoch = it } }
         coEvery { epoch() } answers { epoch }
+        coEvery { account(any()) } answers { accountBefore }
+        coEvery { accountSince(any()) } answers { accountSince }
     }
 
     private val dispatcher = LikeDestinationDispatcher(
-        spotify, ytMusic, mockk<StashLikedPlaylistRepository>(relaxed = true), trackDao, lastFm, lastFmSession, likedThere, ownership,
+        spotify, ytMusic, mockk<StashLikedPlaylistRepository>(relaxed = true), trackDao, lastFm, lastFmSession, likedThere, ownership, accounts,
     )
 
     private val song = Track(id = 7L, title = "t", artist = "a", spotifyUri = "spotify:track:abc", youtubeId = "vid")
@@ -191,6 +198,99 @@ class LikeDestinationDispatcherOwnershipTest {
         assertThat(result[Destination.SPOTIFY]!!.isFailure).isTrue()
         coVerify(exactly = 0) { trackDao.markSpotifySaved(any(), any()) }
         assertThat(owned).isEmpty()
+    }
+
+    // -- Another account ------------------------------------------------------------------------------------------------------
+
+    @Test fun `a like given in another account is never taken back in this one`() = runBlocking<Unit> {
+        epoch = 1L
+        accountSince = 500L
+        accounts.signedIn = all.associateWith { "second" }
+
+        dispatcher.unlike(song.copy(spotifySavedAt = 499L, ytMusicSavedAt = 499L, lastFmLovedAt = 499L), all)
+
+        verifyNothingUnliked()
+        coVerify(exactly = 1) { trackDao.clearSpotifySaved(7L) }
+        coVerify(exactly = 1) { trackDao.clearYtMusicSaved(7L) }
+        coVerify(exactly = 1) { trackDao.clearLastFmLoved(7L) }
+
+        dispatcher.unlike(song.copy(spotifySavedAt = 500L), setOf(Destination.SPOTIFY)) // given in this one
+        coVerify(exactly = 1) { spotify.removeTracks(listOf("spotify:track:abc")) }
+    }
+
+    @Test fun `a song liked in another account is asked about and liked in this one too`() = runBlocking<Unit> {
+        answer(LikedThere.NO, LikedThere.YES, LikedThere.NO)
+        accountSince = 500L
+        accounts.signedIn = all.associateWith { "second" }
+
+        dispatcher.like(song.copy(spotifySavedAt = 499L, ytMusicSavedAt = 499L, lastFmLovedAt = 500L), all)
+
+        coVerify(exactly = 1) { spotify.saveTracks(listOf("spotify:track:abc")) }
+        coVerify(exactly = 0) { ytMusic.likeVideo(any()) }
+        assertThat(owned).containsExactly(Destination.YT_MUSIC to 7L)
+        coVerify(exactly = 0) { lastFm.setLoved(any(), any(), any(), any()) } // that one is this account's already
+    }
+
+    @Test fun `while it can't be told whose account it is, nothing there is Stash's`() = runBlocking<Unit> {
+        answer(LikedThere.NO, LikedThere.NO, LikedThere.NO)
+        epoch = 1L
+        accountBefore = "first"
+
+        dispatcher.unlike(song.copy(spotifySavedAt = 5L), setOf(Destination.SPOTIFY))
+        coVerify(exactly = 0) { spotify.removeTracks(any()) }
+
+        dispatcher.like(song, setOf(Destination.SPOTIFY))
+        coVerify(exactly = 1) { spotify.saveTracks(any()) }
+        assertThat(owned).containsExactly(Destination.SPOTIFY to 7L)
+    }
+
+    // -- A restore that swaps the library while a like is on its way ---------------------------------------------------------
+
+    @Test fun `a restore while the service is asked - nothing goes out, and the backup's row is left alone`() = runBlocking<Unit> {
+        answer(LikedThere.NO, LikedThere.NO, LikedThere.NO)
+        coEvery { likedThere.onSpotify(any()) } answers { swapped = true; LikedThere.NO }
+
+        dispatcher.like(song, all)
+
+        coVerify(exactly = 0) { spotify.saveTracks(any()) }
+        coVerify(exactly = 0) { ytMusic.likeVideo(any()) }
+        coVerify(exactly = 0) { lastFm.setLoved(any(), any(), any(), true) }
+        coVerify(exactly = 0) { trackDao.markSpotifySaved(any(), any()) }
+        assertThat(epoch).isNull()
+    }
+
+    @Test fun `a restore while the like goes out - row 7 is another song by then, and isn't stamped`() = runBlocking<Unit> {
+        answer(LikedThere.UNKNOWN, LikedThere.UNKNOWN, LikedThere.UNKNOWN)
+        coEvery { spotify.saveTracks(any()) } answers { swapped = true }
+
+        val result = dispatcher.like(song, setOf(Destination.SPOTIFY))
+
+        assertThat(result[Destination.SPOTIFY]!!.isSuccess).isTrue() // the right song's like did go out
+        coVerify(exactly = 0) { trackDao.markSpotifySaved(any(), any()) }
+        assertThat(owned).isEmpty()
+        assertThat(epoch).isNull()
+    }
+
+    @Test fun `a restore while an un-like goes out - row 7 is another song by then, and keeps its stamps`() = runBlocking<Unit> {
+        epoch = 1L
+        coEvery { spotify.removeTracks(any()) } answers { swapped = true }
+
+        val result = dispatcher.unlike(song.copy(spotifySavedAt = 1L), setOf(Destination.SPOTIFY))
+
+        assertThat(result[Destination.SPOTIFY]!!.isSuccess).isTrue()
+        coVerify(exactly = 1) { spotify.removeTracks(any()) }
+        coVerify(exactly = 0) { trackDao.clearSpotifySaved(any()) }
+    }
+
+    @Test fun `a restore between the epoch and the record of whose like it is never un-likes the listener's own`() = runBlocking<Unit> {
+        epoch = 1L
+        owned += Destination.SPOTIFY to 7L
+        // From the restore on the record reads as empty, which alone would say the like is Stash's
+        coEvery { ownership.epoch() } answers { swapped = true; owned.clear(); 1L }
+
+        dispatcher.unlike(song.copy(spotifySavedAt = 1L), setOf(Destination.SPOTIFY))
+
+        coVerify(exactly = 0) { spotify.removeTracks(any()) }
     }
 
     @Test fun `Last_fm is asked with the artist it will be loved under`() = runBlocking<Unit> {

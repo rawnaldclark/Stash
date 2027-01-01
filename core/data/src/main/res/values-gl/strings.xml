@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="notif_summary_downloaded">
+        <item quantity="one">Descargada %d canción</item>
+        <item quantity="many">Descargadas %d cancións</item>
+        <item quantity="other">Descargadas %d cancións</item>
+    </plurals>
+    <string name="notif_rate_limited_title">As descargas ralentizáronse</string>
+    <string name="update_notification_tap_to_download">Preme para obtelo de Github.</string>
+    <string name="notif_downloads_preparing">Preparando…</string>
+    <string name="notif_downloads_progress">%1$d de %2$d</string>
+    <string name="notif_action_pause">Pausa</string>
+    <string name="notif_action_resume">Reanudar</string>
+    <string name="notif_storage_full_title">Descargas pausadas</string>
+    <string name="notif_storage_full_text">O teu teléfono quedou sen espacio. Libera espacio, logo preme Reanudar.</string>
+    <string name="notif_rate_limited_text">Youtube pedíunos agardar. Téntao de novo a iso das %1$s.</string>
+    <string name="notif_summary_try_later">%1$d tentarase de novo máis tarde</string>
+    <string name="update_notification_title">Stash %1$s está lista</string>
+    <string name="update_notification_tap_to_see">Preme para ver que hai de novo.</string>
+    <string name="update_ready_notification_title">Stash %1$s esta listo para instalar</string>
+    <string name="notif_downloads_title">Descargando cancións</string>
+    <string name="notif_downloads_progress_waiting">%1$d de %2$d • %3$d agardando por unha versión sen perda</string>
+    <string name="notif_summary_paused">%1$d pausada</string>
+    <string name="notif_summary_failed">%1$d fallou</string>
+    <string name="update_ready_notification_text">Preme para instalalo.</string>
+    <string name="notif_summary_no_space">%1$d agardando por espacio</string>
+</resources>

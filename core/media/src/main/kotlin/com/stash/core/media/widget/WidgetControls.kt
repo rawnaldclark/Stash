@@ -21,12 +21,13 @@ data class WidgetTransport(
     val skipFirst: Boolean = false,
 )
 
-/** The widget's two buttons for one state. */
+/** The widget's buttons for one state. */
 data class WidgetButtons(
     /** Show the Pause glyph (else Play). */
     val showsPause: Boolean,
     val playPause: WidgetTransport,
-    val next: WidgetTransport,
+    /** Null on a live station, which has nothing after it. */
+    val next: WidgetTransport?,
 )
 
 /**
@@ -46,6 +47,9 @@ data class WidgetButtons(
  */
 object WidgetControls {
 
+    /** Next while nothing plays: skip one song, then play. */
+    val NEXT_WHILE_PAUSED = WidgetTransport(KeyEvent.KEYCODE_MEDIA_PLAY, foreground = true, skipFirst = true)
+
     /**
      * The buttons for [state], or null when there is no song (the widget then only opens the app).
      *
@@ -59,13 +63,13 @@ object WidgetControls {
             WidgetButtons(
                 showsPause = true,
                 playPause = WidgetTransport(KeyEvent.KEYCODE_MEDIA_PAUSE, foreground = false),
-                next = WidgetTransport(KeyEvent.KEYCODE_MEDIA_NEXT, foreground = false),
+                next = WidgetTransport(KeyEvent.KEYCODE_MEDIA_NEXT, foreground = false).takeUnless { state.isStation },
             )
         } else {
             WidgetButtons(
                 showsPause = false,
                 playPause = WidgetTransport(KeyEvent.KEYCODE_MEDIA_PLAY, foreground = true),
-                next = WidgetTransport(KeyEvent.KEYCODE_MEDIA_PLAY, foreground = true, skipFirst = true),
+                next = NEXT_WHILE_PAUSED.takeUnless { state.isStation },
             )
         }
     }

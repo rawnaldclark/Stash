@@ -34,9 +34,15 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class NowPlayingLyricsExportTest {
 
     private val dispatcher = UnconfinedTestDispatcher()
@@ -195,7 +201,7 @@ class NowPlayingLyricsExportTest {
         lyricsPreference = mockk(relaxed = true),
         nowPlayingPreference = mockk(relaxed = true),
         lyricsSidecarWriter = lyricsSidecarWriter,
-        appContext = mockk<Context>(relaxed = true),
+        appContext = RuntimeEnvironment.getApplication(),
         sleepTimerController = mockk(relaxed = true),
         ytMusicApiClient = mockk<YTMusicApiClient>(relaxed = true),
     )

@@ -64,6 +64,7 @@ class CrossfadeEngine(
     fun isTransitioning(): Boolean = transitioning
 
     // ── Manual audio focus (shared across both players) ──────────────────────
+    /** What Stash is on Android's list with: it has the sound, or gets it when a short loss or a call ends. */
     private var focusRequest: AudioFocusRequest? = null
     private var pausedForFocusLoss = false
 
@@ -88,6 +89,9 @@ class CrossfadeEngine(
             refreshFocusRequest()
         }
 
+    /** The volume boost is up, or a song of this fade is turned up: both may play right up to the ceiling ([boostedFadeVolumes]). */
+    var boosted: () -> Boolean = { false }
+
     private fun asksToHearOfLowering() = otherAppSound != OtherAppSound.LOWER
 
     private fun refreshFocusRequest() {
@@ -101,16 +105,23 @@ class CrossfadeEngine(
         pausedForFocusLoss = playerA.playWhenReady || (transitioning && playerB.playWhenReady)
         playerA.playWhenReady = false
         playerB.playWhenReady = false
+        onSilenceAsked?.invoke()
         onFocusPause?.invoke()
     }
 
     /**
-     * Listen Together: focus paused the master (a call, another app, a denied request), or a transient
+     * Listen Together: focus paused the master (a call or another app), or a transient
      * loss ended and the master resumed itself. Needed because these pauses set playWhenReady directly,
      * so the player reports them as PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST, indistinguishable from a
      * tap. Main thread (the focus listener has no handler, so it runs on the main looper).
      */
     var onFocusPause: (() -> Unit)? = null
+
+    /**
+     * Another app has asked for silence, for good or for a while (a call, a voice message, another player): what it plays
+     * belongs on the headphones, so Stash's own USB driver must let go of the DAC. Main thread.
+     */
+    var onSilenceAsked: (() -> Unit)? = null
     var onFocusResume: (() -> Unit)? = null
 
     /** Internal for tests: [AudioFocusRequest]'s listener getter is hidden API. */
@@ -128,6 +139,7 @@ class CrossfadeEngine(
                 playerA.playWhenReady = false
                 playerB.playWhenReady = false
                 abandonFocus()
+                onSilenceAsked?.invoke()
                 onFocusPause?.invoke()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
@@ -233,8 +245,9 @@ class CrossfadeEngine(
             // handled above) leaves the incoming audible — abandoning would
             // drop the whole app out of the focus stack while music keeps
             // playing (#251 car-route ghost).
-            if (playWhenReady) requestFocus()
-            else if (!pausedForFocusLoss && !transitioning) abandonFocus()
+            if (playWhenReady) {
+                if (requestFocus()) renewOutputsForCall()
+            } else if (!pausedForFocusLoss && !transitioning) abandonFocus()
         }
 
         override fun onPositionDiscontinuity(
@@ -261,26 +274,42 @@ class CrossfadeEngine(
         playerA.addListener(masterFocusListener)
     }
 
-    private fun requestFocus() {
-        if (focusRequest != null) return
+    private fun newFocusRequest(hearsOfLowering: Boolean): AudioFocusRequest {
         val attrs = android.media.AudioAttributes.Builder()
             .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
             .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
             .build()
-        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        return AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(attrs)
             .setOnAudioFocusChangeListener(focusListener)
             // Without this Android lowers the music itself and never says so (see [otherAppSound]).
-            .setWillPauseWhenDucked(asksToHearOfLowering())
+            .setWillPauseWhenDucked(hearsOfLowering)
+            // Asked during a call, Android puts Stash in line behind it instead of turning it away.
+            .setAcceptsDelayedFocusGain(true)
             .build()
-        if (audioManager.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            focusRequest = req
-            requestHearsOfLowering = asksToHearOfLowering()
-            focusAway = false
-        } else {
-            playerA.playWhenReady = false
-            onFocusPause?.invoke()
+    }
+
+    /**
+     * A start asks for the sound whenever Stash doesn't have it, on Android's list or not: a short loss leaves
+     * Stash on the list, but the listener wants the music now. Android knows a request by its listener, so a new
+     * one takes the old one's place and the old one must not be abandoned.
+     *
+     * True when Stash had to ask, and a call is on: Android put Stash in line behind it, or the phone's mode says so.
+     */
+    private fun requestFocus(): Boolean {
+        if (focusRequest != null && !focusAway) return false
+        val hears = asksToHearOfLowering()
+        val request = focusRequest?.takeIf { requestHearsOfLowering == hears } ?: newFocusRequest(hears)
+        val answer = audioManager.requestAudioFocus(request)
+        if (answer != AudioManager.AUDIOFOCUS_REQUEST_FAILED) {
+            focusRequest = request
+            requestHearsOfLowering = hears
+            focusAway = answer == AudioManager.AUDIOFOCUS_REQUEST_DELAYED
         }
+        // Also when a call keeps the sound to itself: the listener pressed play, so Stash plays through it
+        // (#1092), and what the call had paused is no longer the call's to bring back.
+        onPlayPauseRequested()
+        return answer == AudioManager.AUDIOFOCUS_REQUEST_DELAYED || audioManager.mode != AudioManager.MODE_NORMAL
     }
 
     private fun abandonFocus() {
@@ -333,12 +362,46 @@ class CrossfadeEngine(
         }
     }
 
+    /**
+     * Play was pressed during a call. Android silences every output that is there when a call begins, until the call ends, but
+     * none that is made later: the song the call had paused played on without a sound. So the players get new outputs, by the
+     * same seek as above; the spare too, or the next song would fade in silent.
+     *
+     * Every Play in a call does it: nothing says whether an output is older than the call, or whether this is still the same
+     * call, and the millisecond isn't heard. A song still being opened makes its output now, a stopped player (Cast, the Tidal
+     * app) has none, and on Stash's own USB driver Android has nothing to silence. One that can't be sought in would start over.
+     */
+    private fun renewOutputsForCall() {
+        if (onOwnDriver) return
+        for (p in listOf(playerA, playerB)) {
+            if (p.playbackState != Player.STATE_READY || !p.isCurrentMediaItemSeekable) continue
+            val at = p.currentPosition
+            android.util.Log.i("Crossfade", "play during a call: re-seeking ${tag(p)} at $at ms for an output the call doesn't silence")
+            p.seekTo(rebuildSeekTarget(at))
+        }
+    }
+
     /** Whether the spare has buffered enough to start the fade. */
     fun isNextReady(): Boolean =
         ::playerB.isInitialized && playerB.playbackState == Player.STATE_READY
 
+    /** Stash's own USB driver has the DAC. */
+    private var onOwnDriver = false
+
+    /** Whether "headphones unplugged" pauses the players: not while Stash's own USB driver has the DAC. */
+    fun setHandleAudioBecomingNoisy(handle: Boolean) {
+        onOwnDriver = !handle
+        if (!::playerA.isInitialized || !::playerB.isInitialized) return
+        playerA.setHandleAudioBecomingNoisy(handle)
+        playerB.setHandleAudioBecomingNoisy(handle)
+    }
+
     /** Diagnostics: the spare's current playbackState and primed item. */
     fun spareState(): Int = if (::playerB.isInitialized) playerB.playbackState else -1
+    /** The songs on the two players: during a fade, the one that goes and the one that comes. */
+    fun fadingItems(): List<MediaItem> =
+        if (::playerA.isInitialized && ::playerB.isInitialized) listOfNotNull(playerA.currentMediaItem, playerB.currentMediaItem) else emptyList()
+
     fun spareId(): String? = if (::playerB.isInitialized) playerB.currentMediaItem?.mediaId else null
 
     /**
@@ -463,7 +526,8 @@ class CrossfadeEngine(
                     handBackToOutgoing()
                     return@launch
                 }
-                val (out, inc) = equalPowerVolumes(elapsed.toFloat() / fadeMs)
+                val at = elapsed.toFloat() / fadeMs
+                val (out, inc) = if (boosted()) boostedFadeVolumes(at) else equalPowerVolumes(at)
                 if (!promoted) outgoing.volume = out
                 incoming.volume = inc
                 // A speed picked mid-fade lands on the outgoing master (the session's player);
@@ -522,7 +586,9 @@ class CrossfadeEngine(
         playerB = outgoing
         // Only a player that is meant to play takes focus: requesting it for
         // a paused one would pause whatever app holds focus now, for nothing.
-        if (incoming.playWhenReady) requestFocus()
+        // On Android's list already, it asks for nothing: during directions
+        // that would take the sound from them mid-sentence.
+        if (incoming.playWhenReady && focusRequest == null) requestFocus()
         val onSwap = pendingSwap
         pendingSwap = null
         onSwap?.invoke(playerA)
@@ -648,7 +714,7 @@ class CrossfadeEngine(
 }
 
 /**
- * Where [CrossfadeEngine.rebuildIdleOutputs] seeks a player standing at [positionMs]: 1 ms back, or
+ * Where [CrossfadeEngine] seeks a player standing at [positionMs] for a new output: 1 ms back, or
  * 1 ms forward from the start. Never the position itself, which ExoPlayer would skip as a no-op.
  */
 internal fun rebuildSeekTarget(positionMs: Long): Long = if (positionMs >= 1L) positionMs - 1L else 1L

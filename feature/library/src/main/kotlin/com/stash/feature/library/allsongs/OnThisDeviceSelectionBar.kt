@@ -6,10 +6,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -19,13 +17,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.stash.core.common.extensions.pluralize
 import com.stash.core.ui.components.ListenTogetherRole
 import com.stash.core.ui.components.LocalListenTogetherRole
+import com.stash.core.ui.components.StashAlertDialog
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.selection.SelectionAction
 import com.stash.core.ui.selection.SelectionScaffoldOverlay
 import com.stash.core.ui.selection.SelectionState
+import com.stash.feature.library.R
 
 /**
  * The bottom bar for songs selected on "On this device": Play next, Add to queue, Share (the files
@@ -51,19 +53,19 @@ fun BoxScope.OnThisDeviceSelectionBar(
     // Scanned songs can't be queued into a Listen Together session (they stay on this phone).
     val canQueue = LocalListenTogetherRole.current == ListenTogetherRole.NONE
     val actions = listOfNotNull(
-        SelectionAction("play_next", "Play next", Icons.Default.PlaylistPlay) {
+        SelectionAction("play_next", stringResource(R.string.allsongs_action_play_next), Icons.Default.PlaylistPlay) {
             viewModel.playNext(selected); selection.clear()
         }.takeIf { canQueue },
-        SelectionAction("add_queue", "Add to queue", Icons.Default.PlaylistAdd) {
+        SelectionAction("add_queue", stringResource(R.string.allsongs_action_add_queue), Icons.Default.PlaylistAdd) {
             viewModel.addToQueue(selected); selection.clear()
         }.takeIf { canQueue },
-        SelectionAction("share", "Share", Icons.Default.Share) {
+        SelectionAction("share", stringResource(R.string.allsongs_action_share), Icons.Default.Share) {
             val toShare = selected.take(MAX_SHARE)
-            if (selected.size > MAX_SHARE) viewModel.say("Sharing the first $MAX_SHARE of ${selected.size}")
-            if (!shareSongs(context, toShare)) viewModel.say("Couldn't open the share sheet")
+            if (selected.size > MAX_SHARE) viewModel.say(context.getString(R.string.allsongs_msg_share_capped, MAX_SHARE, selected.size))
+            if (!shareSongs(context, toShare)) viewModel.say(context.getString(R.string.allsongs_msg_share_failed))
             selection.clear()
         },
-        SelectionAction("delete", "Delete", Icons.Default.Delete) {
+        SelectionAction("delete", stringResource(R.string.allsongs_action_delete), Icons.Default.Delete) {
             confirmDelete = true
         },
     )
@@ -75,10 +77,10 @@ fun BoxScope.OnThisDeviceSelectionBar(
 
     if (confirmDelete) {
         val doomed = selected
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete ${pluralize(doomed.size, "song")}?") },
-            text = { Text("The files are deleted from your phone. This can't be undone.") },
+            title = { Text(pluralStringResource(R.plurals.allsongs_delete_dialog_title, doomed.size, doomed.size)) },
+            text = { Text(stringResource(R.string.allsongs_delete_dialog_body)) },
             confirmButton = {
                 TextButton(
                     enabled = doomed.isNotEmpty(),
@@ -87,9 +89,9 @@ fun BoxScope.OnThisDeviceSelectionBar(
                         confirmDelete = false
                         selection.clear()
                     },
-                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                ) { Text(stringResource(R.string.allsongs_action_delete), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.library_cancel)) } },
         )
     }
 }

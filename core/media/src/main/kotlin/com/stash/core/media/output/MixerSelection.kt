@@ -1,6 +1,8 @@
 package com.stash.core.media.output
 
 import com.stash.core.data.prefs.HiResOutputMode
+import com.stash.core.media.output.usb.AttachedDac
+import com.stash.core.media.output.usb.DacFormat
 
 /**
  * One entry of `AudioManager.getSupportedMixerAttributes(device)`, stripped of
@@ -73,6 +75,9 @@ sealed interface MixerDecision {
         /** Bit-perfect was asked for and this stream is rate-matched instead. */
         val bitPerfectUnavailable: Boolean get() = bitPerfectMiss != null
     }
+
+    /** No mixer at all: Stash's own USB driver plays to [dac] in [format] ([com.stash.core.media.output.usb.ExclusiveDac]). */
+    data class Exclusive(val dac: AttachedDac, val format: DacFormat) : MixerDecision
 
     enum class Reason {
         MODE_STANDARD,

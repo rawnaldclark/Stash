@@ -169,10 +169,16 @@ class CommunityViewModel @Inject constructor(
         }
     }
 
+    /** The votes of a post not heard yet were tapped (they show no arrows): wakes the pill, or says to play it first. */
+    fun wake(post: CommunityPost) {
+        if (!post.mine && !post.heard) listenFirst(post, tapped = 0)
+    }
+
     /**
      * A dimmed arrow was tapped. When one of the post's songs was played anywhere in Stash since it went up, it counts
      * as heard after all ([CommunityRepository.heardFromHistory], which saves its mark): the pill wakes and the vote goes
-     * as usual. Otherwise the note says to play it first. Another tap on the post while it checks is dropped.
+     * as usual ([tapped] 0: only the pill wakes). Otherwise the note says to play it first. Another tap on the post while
+     * it checks is dropped.
      */
     private fun listenFirst(post: CommunityPost, tapped: Int) {
         if (!checking.add(post.id)) return
@@ -183,6 +189,7 @@ class CommunityViewModel @Inject constructor(
                 return@launch
             }
             patch(post.id) { it.copy(heard = true) }
+            if (tapped == 0) return@launch
             vote((_state.value.posts?.firstOrNull { it.id == post.id } ?: post).copy(heard = true), tapped)
         }
     }

@@ -3,6 +3,7 @@ package com.stash.data.cloud.provider.gdrive
 import android.content.Intent
 import android.content.IntentSender
 import com.stash.core.auth.model.ServiceToken
+import com.stash.data.cloud.auth.CloudSignIn
 import com.stash.data.cloud.auth.CloudTokenStore
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -12,6 +13,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A tiny Google Drive v3 behind an OkHttp interceptor: `about`, `files.get` (metadata) and
@@ -119,10 +121,23 @@ class FakeAuthorizer(var next: String? = "tok2") : GoogleAuthorizer {
 }
 
 class MemoryTokenStore : CloudTokenStore {
-    val map = mutableMapOf<String, ServiceToken>()
-    override suspend fun get(key: String) = map[key]
-    override suspend fun save(key: String, token: ServiceToken) { map[key] = token }
-    override suspend fun clear(key: String) { map.remove(key) }
+    val map: MutableMap<String, ServiceToken> = ConcurrentHashMap()
+
+    /** Whose each sign-in is. One that isn't in here is as 0.9.128 kept it. */
+    val owners: MutableMap<String, String> = ConcurrentHashMap()
+
+    override suspend fun get(key: String) = map[key]?.let { CloudSignIn(it, owners[key]) }
+    override suspend fun save(key: String, token: ServiceToken, owner: String?) {
+        if (owner != null) owners[key] = owner else owners.remove(key)
+        map[key] = token
+    }
+
+    /** For the tests that aren't about whose sign-in it is: as 0.9.128 kept it. */
+    suspend fun save(key: String, token: ServiceToken) = save(key, token, owner = null)
+    override suspend fun clear(key: String) {
+        map.remove(key)
+        owners.remove(key)
+    }
 }
 
 class InMemoryGooglePickStore : GooglePickStore {

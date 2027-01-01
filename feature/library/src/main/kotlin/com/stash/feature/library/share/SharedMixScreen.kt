@@ -21,14 +21,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,19 +33,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.stash.core.common.extensions.pluralize
 import com.stash.core.model.share.ShareConfig
 import com.stash.core.model.share.SharedTrack
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.ui.util.formatDuration
 import com.stash.core.ui.util.formatTotalDuration
+import com.stash.feature.library.R
 
 /**
  * A playlist someone shared (a Stash mix link), with a Library-style header: its covers full width (a
@@ -73,7 +76,7 @@ fun SharedMixScreen(
         is SharedMixUiState.Error -> {
             BareScreen(onBack) {
                 Text(st.message, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                if (st.retryable) { Spacer(Modifier.height(16.dp)); Button(onClick = viewModel::load) { Text("Retry") } }
+                if (st.retryable) { Spacer(Modifier.height(16.dp)); Button(onClick = viewModel::load) { Text(stringResource(R.string.link_import_retry)) } }
             }
             return
         }
@@ -87,7 +90,8 @@ fun SharedMixScreen(
             SharedHeroCover(covers, onBack)
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                 Text(
-                    text = s.doc.sharedBy?.let { "Shared by $it" } ?: "Shared playlist",
+                    text = s.doc.sharedBy?.let { stringResource(R.string.shared_mix_shared_by, it) }
+                        ?: stringResource(R.string.shared_mix_shared_playlist),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -104,12 +108,21 @@ fun SharedMixScreen(
                 val total = s.doc.tracks.sumOf { it.durationMs ?: 0L }
                 val updated = s.doc.updatedAt.takeIf { it > 0 }?.let {
                     val now = System.currentTimeMillis()
-                    if (now - it * 1000 < DateUtils.MINUTE_IN_MILLIS) "updated just now"
-                    else "updated " + DateUtils.getRelativeTimeSpanString(it * 1000, now, DateUtils.MINUTE_IN_MILLIS)
+                    if (now - it * 1000 < DateUtils.MINUTE_IN_MILLIS) {
+                        stringResource(R.string.shared_mix_updated_just_now)
+                    } else {
+                        stringResource(
+                            R.string.shared_mix_updated_ago,
+                            DateUtils.getRelativeTimeSpanString(it * 1000, now, DateUtils.MINUTE_IN_MILLIS).toString(),
+                        )
+                    }
                 }
                 Text(
-                    listOfNotNull(pluralize(s.doc.tracks.size, "track"), total.takeIf { it > 0 }?.let(::formatTotalDuration), updated)
-                        .joinToString(" · "),
+                    listOfNotNull(
+                        pluralStringResource(R.plurals.library_tracks_count, s.doc.tracks.size, s.doc.tracks.size),
+                        total.takeIf { it > 0 }?.let(::formatTotalDuration),
+                        updated,
+                    ).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -128,11 +141,11 @@ fun SharedMixScreen(
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Play")
+                        Text(stringResource(R.string.library_play))
                     }
                     when {
                         s.isOwnMix -> Text(
-                            "This is your mix",
+                            stringResource(R.string.shared_mix_your_mix),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -146,7 +159,7 @@ fun SharedMixScreen(
                         ) {
                             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Following")
+                            Text(stringResource(R.string.shared_mix_following))
                         }
                         else -> {
                             OutlinedButton(
@@ -155,13 +168,13 @@ fun SharedMixScreen(
                                 modifier = Modifier.weight(1f),
                                 contentPadding = PaddingValues(vertical = 12.dp),
                                 shape = RoundedCornerShape(12.dp),
-                            ) { Text("Follow") }
+                            ) { Text(stringResource(R.string.shared_mix_follow)) }
                             IconButton(
                                 onClick = { viewModel.saveCopy(onJoinedPlaylist) },
                                 enabled = !s.busy,
-                                modifier = Modifier.size(48.dp).background(glass, RoundedCornerShape(12.dp)),
+                                modifier = Modifier.tvFocusRing(RoundedCornerShape(12.dp)).size(48.dp).background(glass, RoundedCornerShape(12.dp)),
                             ) {
-                                Icon(Icons.Default.LibraryAdd, contentDescription = "Save a copy", tint = MaterialTheme.colorScheme.onSurface)
+                                Icon(Icons.Default.LibraryAdd, contentDescription = stringResource(R.string.shared_mix_cd_save_copy), tint = MaterialTheme.colorScheme.onSurface)
                             }
                         }
                     }
@@ -171,7 +184,7 @@ fun SharedMixScreen(
                     TextButton(
                         onClick = { if (confirmUnfollow) viewModel.unfollow() else confirmUnfollow = true },
                         enabled = !s.busy,
-                    ) { Text(if (confirmUnfollow) "Tap again to unfollow" else "Unfollow") }
+                    ) { Text(stringResource(if (confirmUnfollow) R.string.shared_mix_unfollow_confirm else R.string.shared_mix_unfollow)) }
                 }
                 s.message?.let {
                     Spacer(Modifier.height(8.dp))

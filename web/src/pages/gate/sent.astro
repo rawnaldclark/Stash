@@ -4,10 +4,8 @@ import GateShell from '../../components/gate/GateShell.astro';
 import CodeForm from '../../components/gate/CodeForm.astro';
 ---
 
-<GateShell title="Check your email" path="/gate/sent">
+<GateShell title="Check your email" path="/gate/sent" out={0.85}>
   <div class="gate-card glass">
-    <p class="overline" data-if="not-open">Early access</p>
-    <p class="overline" data-if="open">Open to everyone</p>
     <h1>Check your email</h1>
     <p data-if="not-open">
       If <strong data-fill="email">that email</strong> has early access, a code is on its way. It works for 10 minutes,
@@ -18,12 +16,12 @@ import CodeForm from '../../components/gate/CodeForm.astro';
     </p>
     <CodeForm />
     <p class="gate-small" data-if="not-open">
-      Nothing after a few minutes? Check your spam folder, or <a href="/access">try again</a>. Not on the list?
+      Nothing after a few minutes? Check your spam folder, or <a href="/access#sign-in">try again</a>. Not on the list?
       <a href="/request">Request access</a>.
     </p>
     <p class="gate-small" data-if="open">
       Nothing after a few minutes? Check your spam folder. Lots of people are signing up, so if it still hasn't come,
-      <a href="/access">try again</a> a little later.
+      <a href="/access#sign-in">try again</a> a little later.
     </p>
   </div>
 </GateShell>

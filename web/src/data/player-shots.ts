@@ -13,10 +13,11 @@ const dark = import.meta.glob<ImageModule>('../assets/player/dark/*.webp', { eag
 const light = import.meta.glob<ImageModule>('../assets/player/light/*.webp', { eager: true });
 
 const ALT = {
-  home: 'The Stash web player in a browser: Home, with Daily Discover, your likes and playlists, and the lyrics beside them',
+  home: 'The Stash web player in a browser: Home, with Daily Discover, what you played last and your playlists',
   'now-playing': 'The web player’s Now Playing: the album cover beside big lyrics',
+  artist: 'An artist page in the web player: a wide photo with the name over it, and their popular songs',
   search: 'Searching in the web player: the top result, songs and artists',
-  album: 'An album page in the web player, with its songs',
+  album: 'An album page in the web player, with its songs and the equalizer beside them',
 } as const;
 
 export type PlayerShotName = keyof typeof ALT;

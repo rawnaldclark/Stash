@@ -156,6 +156,35 @@ class PlayerSheetStateTest {
         assertEquals(1f, s.progress, 0f)
     }
 
+    /** Pixel 5, Dec 30: three quick swipes up pushed the player 920 px up and left it there until a swipe down. */
+    @Test
+    fun `quick swipes up on the open player leave it where it is`() = runTest {
+        val s = sheet()
+        s.snapTo(PlayerSheetAnchor.FULL)
+        repeat(3) {
+            s.beginDrag()
+            assertEquals(PlayerSheetAnchor.FULL, s.targetAnchor)
+            s.dragBy(300f)
+            assertTrue("in the rubber band: ${s.progress}", s.progress > 1f)
+            s.endDrag(velocityUpDpS = 2000f)
+            advanceTimeBy(32) // the next one starts before this one has sprung back
+            runCurrent()
+        }
+        settle()
+        assertEquals(PlayerSheetAnchor.FULL, s.settledAnchor)
+        assertEquals(1f, s.progress, 0f)
+
+        // One caught in the rubber band and let go again, and one flicked down from there.
+        s.beginDrag(); s.dragBy(300f); s.endDrag(2000f)
+        s.beginDrag(); s.cancelDrag()
+        settle()
+        assertEquals(1f, s.progress, 0f)
+        s.beginDrag(); s.dragBy(300f); s.endDrag(2000f)
+        s.beginDrag(); s.dragBy(-100f); s.endDrag(-2000f)
+        settle()
+        assertEquals(PlayerSheetAnchor.MINI, s.settledAnchor)
+    }
+
     @Test
     fun `a touch during a snap catches the sheet where it is`() = runTest {
         val s = sheet()
@@ -320,6 +349,17 @@ class PlayerSheetStateTest {
         val art = s.miniArtRect()
         assertEquals(card.right - 8f * density, art.right, 1e-3f)
         assertEquals(44f * density, art.width, 1e-3f)
+    }
+
+    @Test
+    fun `in a card made taller by large text the cover stays in the middle`() = runTest {
+        val s = sheet()
+        val card = Rect(22f, 1800f, 1058f, 2035f)
+        s.miniCardRect = card
+        val art = s.miniArtRect()
+        assertEquals(card.center.y, art.center.y, 1e-3f)
+        assertEquals(44f * density, art.height, 1e-3f)
+        assertEquals(card.left + 8f * density, art.left, 1e-3f)
     }
 
     @Test

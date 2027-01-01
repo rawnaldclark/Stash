@@ -13,7 +13,8 @@ import com.stash.data.download.lossless.LosslessQualityTier
  * @property spotifyAuthState Current Spotify authentication lifecycle state.
  * @property youTubeAuthState Current YouTube Music authentication lifecycle state.
  * @property audioQuality Selected download / streaming quality tier.
- * @property totalStorageBytes Total bytes occupied by the music library on disk (filesystem walk via [com.stash.data.download.files.LibrarySizeHolder]).
+ * @property totalStorageBytes Total bytes the downloads take up, wherever they are ([com.stash.data.download.files.LibrarySizeHolder]).
+ * @property storageInStashBytes The part of [totalStorageBytes] in Stash's own folder on the phone, not in a picked one.
  * @property totalTracks Number of tracks currently stored in the library.
  * @property showYouTubeCookieDialog Whether the YouTube cookie input dialog should be visible.
  * @property showSpotifyCookieDialog Whether the Spotify sp_dc cookie input dialog should be visible.
@@ -105,6 +106,7 @@ data class SettingsUiState(
      */
     val streamingSaveData: Boolean = false,
     val totalStorageBytes: Long = 0,
+    val storageInStashBytes: Long = 0,
     val totalTracks: Int = 0,
     val showYouTubeCookieDialog: Boolean = false,
     val showYouTubeWebLogin: Boolean = false,

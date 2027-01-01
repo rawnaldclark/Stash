@@ -132,11 +132,14 @@ class NowPlayingWidgetStore @Inject constructor(
         return locked { applyCover(url, result) }
     }
 
-    /** The service stopped: the stored song is paused. Returns whether that changed anything. */
+    /**
+     * The service stopped: the stored song is paused. A live station can't be resumed, so the song Play brings back takes
+     * its place. Returns whether that changed anything.
+     */
     suspend fun markPaused(): Boolean = locked {
         val before = stored!!
-        val state = before.state?.takeIf { it.isPlaying } ?: return@locked false
-        stored = before.copy(state = state.copy(isPlaying = false))
+        val state = before.state?.takeIf { it.isPlaying || it.isStation } ?: return@locked false
+        stored = if (state.isStation) seedFromSavedQueue() else before.copy(state = state.copy(isPlaying = false))
         save()
         emit()
         true

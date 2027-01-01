@@ -74,7 +74,10 @@ fun TidalAppScreen(onBack: () -> Unit, viewModel: TidalAppViewModel = hiltViewMo
         viewModel.refresh()
         onPauseOrDispose { }
     }
-    fun open(intent: Intent) = runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+    fun open(intent: Intent, flags: Int = Intent.FLAG_ACTIVITY_NEW_TASK) = runCatching { context.startActivity(intent.addFlags(flags)) }.isSuccess
+    // Android's settings start afresh: left open, they come back at the page they were left on, so the second tap on Allow
+    // control, which the note below asks for, showed App info and no switch.
+    fun openSettings(intent: Intent) = open(intent, Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
 
     AccountGround {
         Box(Modifier.fillMaxSize()) {
@@ -90,9 +93,9 @@ fun TidalAppScreen(onBack: () -> Unit, viewModel: TidalAppViewModel = hiltViewMo
                 },
                 onAllow = {
                     asked = true
-                    open(viewModel.accessScreen()) || open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    openSettings(viewModel.accessScreen()) || openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 },
-                onAppInfo = { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) },
+                onAppInfo = { openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) },
                 onStart = {
                     viewModel.setEnabled(true)
                     onBack()

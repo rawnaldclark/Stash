@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.components.tvFocusRing
 
 /**
  * A horizontal segmented control. Renders [options] as equal-width segments over a
@@ -49,6 +50,7 @@ fun SettingsSegmented(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .tvFocusRing(RoundedCornerShape(8.dp), if (active) MaterialTheme.colorScheme.onPrimary else null)
                     .clip(RoundedCornerShape(8.dp))
                     .then(
                         if (active) {

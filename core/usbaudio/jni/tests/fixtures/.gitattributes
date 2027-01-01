@@ -1,0 +1,2 @@
+# The descriptions are compared byte for byte: no line-ending conversion.
+*.txt -text

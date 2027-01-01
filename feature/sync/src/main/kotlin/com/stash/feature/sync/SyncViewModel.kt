@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stash.core.auth.TokenManager
 import com.stash.core.auth.model.AuthState
+import com.stash.core.data.db.dao.SavedSongsOnPhone
 import com.stash.core.data.db.dao.SyncHistoryDao
 import com.stash.core.data.db.entity.SyncHistoryEntity
 import com.stash.core.data.sync.AuthExpiryState
@@ -319,7 +320,7 @@ class SyncViewModel @Inject constructor(
     private val spotifyAccountDao: com.stash.core.data.db.dao.SpotifyAccountDao,
     /** What the download queue is doing, for the Downloads row; "Sync now" ends a Pause. */
     private val downloadQueueResumer: com.stash.core.data.sync.DownloadQueueResumer,
-    @param:ApplicationContext private val context: Context? = null,
+    @param:ApplicationContext private val context: Context,
 ) : ViewModel() {
 
     /** The Sync tab's Downloads row: how many run, wait and failed, and how far the running ones are. */
@@ -385,6 +386,18 @@ class SyncViewModel @Inject constructor(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000),
                 initialValue = 0,
+            )
+
+    /** Each saved playlist's songs and how many are on the phone, by playlist id. Empty until they've been counted. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val savedSongsOnPhone: StateFlow<Map<Long, SavedSongsOnPhone>> =
+        streamingPreference.enabled.distinctUntilChanged()
+            .flatMapLatest { streamOnly -> playlistDao.observeSavedSongsOnPhone(withSynced = !streamOnly) }
+            .map { rows -> rows.associateBy { it.playlistId } }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = emptyMap(),
             )
 
     /**
@@ -486,7 +499,7 @@ class SyncViewModel @Inject constructor(
 
     private suspend fun undoLastSync(): String {
         val point = syncUndoDao.latestPointNow()
-            ?: return context?.getString(R.string.sync_undo_nothing) ?: "Nothing to undo."
+            ?: return context.getString(R.string.sync_undo_nothing)
         val changed = try {
             val changed = syncUndoDao.countChangedPlaylists(point.syncId, point.createdAtEpochMs)
             syncScheduler.cancelPendingSync()
@@ -496,7 +509,7 @@ class SyncViewModel @Inject constructor(
             throw e
         } catch (e: Exception) {
             android.util.Log.w("SyncViewModel", "Undo of sync ${point.syncId} failed", e)
-            return context?.getString(R.string.sync_undo_error) ?: "Couldn't undo that sync. Nothing was changed."
+            return context.getString(R.string.sync_undo_error)
         }
         // After the restore, and never failing it: the library is already back.
         try {
@@ -506,18 +519,13 @@ class SyncViewModel @Inject constructor(
         } catch (e: Exception) {
             android.util.Log.w("SyncViewModel", "Couldn't pause Auto-sync after the undo", e)
         }
-        val playlists = if (context != null) {
-            context.resources.getQuantityString(R.plurals.sync_undo_playlists_count, changed, changed)
-        } else {
-            if (changed == 1) "1 playlist is" else "$changed playlists are"
-        }
+        val playlists = context.resources.getQuantityString(R.plurals.sync_undo_playlists_count, changed, changed)
         val paused = if (_uiState.value.syncPreferences.autoSyncEnabled) {
-            context?.getString(R.string.sync_undo_paused_suffix) ?: " Auto-sync is paused until you tap Sync."
+            context.getString(R.string.sync_undo_paused_suffix)
         } else {
             ""
         }
-        return context?.getString(R.string.sync_undo_result, playlists, paused)
-            ?: "Undone — $playlists back to how they were before that sync.$paused"
+        return context.getString(R.string.sync_undo_result, playlists, paused)
     }
 
     /** Clear the one-shot undo message once the UI has shown it. */
@@ -527,10 +535,18 @@ class SyncViewModel @Inject constructor(
      * Per-source auth expiry state from SyncStateManager. The Sync tab's
      * AuthExpiredBanner subscribes to this flow and renders nothing when
      * `anyExpired == false`, so re-auth surfaces only when probes flag a
-     * problem at sync start.
+     * problem at sync start. A flag counts only while its service is connected,
+     * as on the Accounts screen: it is kept over a restart, and a sign-in that is
+     * gone altogether is not one that ran out.
      */
     val authExpiry: StateFlow<AuthExpiryState> =
-        syncStateManager.authExpiry
+        combine(
+            syncStateManager.authExpiry,
+            spotifyAccounts.spotifyAuthState,
+            tokenManager.youTubeAuthState,
+        ) { expiry, spotify, youtube ->
+            expiry.cleared(spotify = spotify !is AuthState.Connected, youtube = youtube !is AuthState.Connected)
+        }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000),
@@ -667,7 +683,8 @@ class SyncViewModel @Inject constructor(
      * is Stream only plus new playlists on Home: the whole account shows up
      * after one sync and nothing downloads. "Save to this phone" is Download
      * mode, and opens the first account's playlists so the user can pick what
-     * to save while the sync reads them. Either way the sync starts now.
+     * to save while the sync reads them; playlists made in Stash wait to be
+     * picked too. Either way the sync starts now.
      */
     fun onArrivalChosen(streamEverything: Boolean) {
         _uiState.update { it.copy(showArrivalSheet = false) }
@@ -675,6 +692,7 @@ class SyncViewModel @Inject constructor(
             // Written before the sync starts: DiffWorker reads both once per run.
             streamingPreference.setEnabled(streamEverything)
             syncPreferencesManager.setArrivalChosen(pinNewPlaylists = streamEverything)
+            if (!streamEverything) playlistDao.leaveOwnPlaylistsUnpicked()
             startSync()
             if (!streamEverything) {
                 val state = _uiState.value

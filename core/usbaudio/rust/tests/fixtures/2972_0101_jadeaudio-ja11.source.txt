@@ -1,0 +1,15 @@
+Page URL:      https://linux-hardware.org/?probe=08fb4e9e0c  (Logs -> lsusb)
+               found via https://linux-hardware.org/?id=usb:2972-0101 -> computer hwid 4cda30adc423 (HP ZBook Firefly 14,
+               CachyOS rolling, probe dated Jun 20, 2026)
+Downloaded:    curl "https://linux-hardware.org/?probe=08fb4e9e0c&log=lsusb"  (HTML page holding the probe's whole-bus lsusb -v
+               log as plain text; no separate raw link offered)
+Fetched:       2026-12-21
+Posted by:     anonymous hw-probe submission (linux-hardware.org)
+Device name:   lsusb: "ID 2972:0101 FiiO Electronics Technology JadeAudio JA11" (bcdDevice 2.20; the same id/bcdDevice appear
+               in https://github.com/Chronosauros/contour/issues/24 "Device report: JadeAudio JA11")
+Cut:           lines 1924-2156 of the downloaded page (Bus line .. Device Status). No '<', '>' or '&' in the range, so the
+               bytes are exactly the server's. No line-ending change needed.
+Licence:       none stated on the probe page (linux-hardware.org public probe database)
+Note:          enumerated at Full Speed as UAC1 (bcdADC 1.00). The playback endpoint is ASYNCHRONOUS with bSynchAddress 0 and
+               NO feedback endpoint anywhere (only HID interrupt endpoints besides it). Alt 2 lists its rates out of order
+               (44100, 88200, 48000, 96000). Newer usbutils ("Negotiated speed:" line).

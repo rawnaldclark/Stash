@@ -133,6 +133,7 @@ class SearchDownloadCoordinator @Inject constructor(
     private val losslessQuota: LosslessQuota,
     /** Records the cover a download embedded, kept on the phone, in the song's row. */
     private val downloadedArt: com.stash.data.download.files.DownloadedArtRecorder? = null,
+    private val songEdits: com.stash.core.data.library.SongEdits? = null,
 ) {
     // App-lifetime scope. Class is @Singleton.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -204,7 +205,7 @@ class SearchDownloadCoordinator @Inject constructor(
         // another song; another upload of the same song is not (see libraryCopyOf).
         libraryCopyOf(track)?.let { copy ->
             Log.d(TAG, "already in the library as track ${copy.id}: ${track.videoId}")
-            emit(SearchDownloadStatus.AlreadyInLibrary)
+            emit(SearchDownloadStatus.AlreadyInLibrary(copy.id))
             return@flow
         }
 
@@ -687,7 +688,7 @@ class SearchDownloadCoordinator @Inject constructor(
 
     /**
      * The Tidal AAC query for [track]: the one streaming makes for this video's library row
-     * (TidalStreamResolver: the row's words, ISRC and length through [forLibrarySource]), so
+     * (TidalStreamResolver: the words the row came with, ISRC and length through [forLibrarySource]), so
      * both read one cached Tidal match and agree on whether the length is the song's.
      *
      * Without a row (a search result never played), the row this download would create:
@@ -697,7 +698,7 @@ class SearchDownloadCoordinator @Inject constructor(
      */
     private suspend fun tidalAacQuery(track: TrackItem): TrackQuery {
         val row = try {
-            trackDao.findByYoutubeIdOrAlias(track.videoId)
+            trackDao.findByYoutubeIdOrAlias(track.videoId)?.let { songEdits?.asItCame(it) ?: it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

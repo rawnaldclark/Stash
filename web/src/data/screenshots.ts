@@ -15,8 +15,8 @@ const dark = import.meta.glob<ImageModule>('../assets/screenshots/dark/*.webp', 
 const light = import.meta.glob<ImageModule>('../assets/screenshots/light/*.webp', { eager: true });
 
 const ALT = {
-  home: 'Home: Daily Discover, your mixes and radios',
-  'now-playing': 'Now Playing: the colour wash follows the album art',
+  home: 'Home: Daily Discover, and songs picked from what you like',
+  'now-playing': 'Now Playing: the screen takes its colours from the album cover',
   lyrics: 'Lyrics that light up word by word',
   library: "Library: songs from Spotify and YouTube, with each one's quality",
   playlists: "The Library's Playlists tab",
@@ -25,7 +25,7 @@ const ALT = {
   discography: "An artist's albums, singles and EPs",
   album: 'An album page',
   search: 'Search: an artist and their songs',
-  queue: "The queue, with each song's FLAC quality",
+  queue: 'The queue: the song playing, in FLAC, and what comes next',
   sync: 'Sync: your library at a glance',
   settings: 'Settings, from Playback and Audio & Quality to Accounts & Sync and Appearance',
   appearance: 'Appearance: dark, light or follow system, and pure black for the dark theme',

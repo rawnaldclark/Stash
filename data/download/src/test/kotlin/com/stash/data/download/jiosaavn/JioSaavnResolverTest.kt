@@ -36,9 +36,7 @@ class JioSaavnResolverTest {
     fun `download quality picks the JioSaavn variant for every tier`() {
         assertThat(QualityTier.entries.associateWith { it.toJioSaavnKbps() }).containsExactly(
             QualityTier.MAX, 320,
-            QualityTier.BEST, 320,
-            QualityTier.HIGH, 160,
-            QualityTier.NORMAL, 96,
+            QualityTier.NORMAL, 160,
             QualityTier.LOW, 96,
         )
     }

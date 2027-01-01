@@ -152,9 +152,7 @@
     <string name="sync_failed_downloads_title_artist">%1$s — %2$s</string>
     <string name="sync_failed_downloads_playlist_reason">%1$s · %2$s</string>
     <string name="sync_failed_downloads_cd_retry">重试</string>
-    <string name="sync_schedule_prefix">"同步 "</string>
-    <string name="sync_schedule_at_time">" 在 "</string>
-    <string name="sync_schedule_on_network">" 使用 "</string>
+    <string name="sync_schedule_summary">同步 %1$s 在 %2$s 使用 %3$s</string>
     <string name="sync_schedule_wifi_only">仅 Wi-Fi</string>
     <string name="sync_schedule_any_network">任意网络</string>
     <string name="sync_schedule_tap_hint">点按任意选项即可更改</string>
@@ -260,7 +258,7 @@
     <string name="sync_downloads_waiting_reset_item">等待每日重置</string>
     <string name="sync_downloads_waiting_tidal_item">Tidal 正忙，稍后会再试。</string>
     <string name="sync_downloads_waiting_fallback_item">等待开启有损回退</string>
-    <string name="sync_downloads_waiting_lossless_item">等待无损来源</string>
+    <string name="sync_downloads_waiting_lossless_item">等待 Lossless 来源</string>
     <string name="sync_downloads_phase_cancelled">已取消</string>
     <string name="sync_downloads_phase_matching">正在查找匹配</string>
     <string name="sync_downloads_phase_downloading">下载中</string>
@@ -306,7 +304,7 @@
     <string name="failed_matches_find_placeholder">艺人和歌曲</string>
     <string name="failed_matches_find_clear">清除搜索</string>
     <string name="sync_downloads_waiting_fallback">等待有损回退</string>
-    <string name="sync_downloads_waiting_lossless">等待无损版本</string>
+    <string name="sync_downloads_waiting_lossless">等待 Lossless 版本</string>
     <string name="sync_downloads_waiting_aac_item">暂时没有 AAC 版本</string>
     <string name="sync_history_downloaded">已下载</string>
     <string name="sync_history_cancelled">已取消</string>
@@ -461,5 +459,5 @@
     </plurals>
     <string name="sync_switch_to_refresh_body">“刷新”会镜像你的歌单和已点赞的歌曲：在服务上被移除的歌曲，这里也会被移除。当所有账号都设为“刷新”后，其下载内容会被删除；只要还有账号保留歌曲，就不会删除任何内容。你在 Stash 中添加的歌曲会保留。混音遵循自己的“堆叠”设置。</string>
     <string name="sync_lastfm_explainer">根据你最常播放和收听的歌曲，生成一个由 Last.fm 推荐曲目组成的轮换歌单。每次刷新都会换入新的推荐；曲目会与 YouTube Music / Spotify 匹配，并像普通同步一样下载，同时遵守你的网络设置。</string>
-    <string name="sync_undo_dialog_body">你的曲库会回到上次同步之前的状态：它隐藏的歌单会回来，它添加的歌单会被隐藏，它清空的歌单会按原来的顺序重新填满%1$s。\n\n你自己添加或移除的曲目，以及你改动过的下载开关，都会保留。已被删除的下载文件无法找回。\n\n随后自动同步会暂停，直到你点按“同步”，以免重复执行。</string>
+    <string name="sync_undo_dialog_body">你的曲库会回到上次同步之前的状态：它隐藏的歌单会回来，它添加的歌单会被隐藏，它清空的歌单会按原来的顺序重新填满 %1$s。\n\n你自己添加或移除的曲目，以及你改动过的下载开关，都会保留。已被删除的下载文件无法找回。\n\n随后自动同步会暂停，直到你点按“同步”，以免重复执行。</string>
 </resources>

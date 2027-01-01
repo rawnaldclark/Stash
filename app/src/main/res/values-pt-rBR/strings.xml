@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Stash</string>
-    <string name="resume_playback_short">Resumo</string>
+    <string name="resume_playback_short">Retomar</string>
     <string name="resume_playback_long">Retomar Reprodução</string>
     <string name="cast_connect_failed">Não foi possível conectar ao %1$s</string>
     <string name="like_mirror_signed_out">Suas curtidas não estão chegando ao %1$s. Entre de novo em Configurações.</string>
@@ -26,4 +26,14 @@
     <string name="widget_now_playing_label">Tocando agora</string>
     <string name="widget_preview_artist">Artista</string>
     <string name="widget_open_stash">Abrir o Stash</string>
+    <string name="music_page_looking_album">Procurando o álbum…</string>
+    <string name="music_page_looking_artist">Procurando o artista…</string>
+    <string name="music_page_artist_not_found">Não foi possível encontrar este artista</string>
+    <string name="music_page_album_not_found">Não foi possível encontrar este álbum</string>
+    <string name="nav_sync">Sincronizar</string>
+    <string name="cast_speaker_failing">A caixa de som não conseguiu tocar estas músicas. Verifique se ela e este celular estão na mesma rede Wi-Fi e tente de novo.</string>
+    <string name="nav_home">Início</string>
+    <string name="nav_library">Biblioteca</string>
+    <string name="nav_search">Buscar</string>
+    <string name="nav_settings">Configurações</string>
 </resources>

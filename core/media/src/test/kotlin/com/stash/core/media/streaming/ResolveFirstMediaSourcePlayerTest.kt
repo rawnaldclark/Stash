@@ -16,6 +16,7 @@ import androidx.media3.test.utils.TestExoPlayerBuilder
 import androidx.media3.test.utils.robolectric.TestPlayerRunHelper
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.media.playTo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
@@ -71,7 +72,7 @@ class ResolveFirstMediaSourcePlayerTest {
         player.setMediaItems(items)
         player.prepare()
         player.play()
-        TestPlayerRunHelper.playUntilPosition(player, 0, 10_000)
+        playTo(player, 10_000)
     }
 
     @Test fun `new metadata for the playing song is taken in place - it plays on`() {

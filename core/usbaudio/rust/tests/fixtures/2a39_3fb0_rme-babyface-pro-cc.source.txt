@@ -1,0 +1,9 @@
+Page URL:      https://github.com/PortAudio/portaudio/issues/353
+Downloaded:    gh api repos/PortAudio/portaudio/issues/353 --jq .body
+               (= https://api.github.com/repos/PortAudio/portaudio/issues/353, field "body")
+Fetched:       2026-12-21
+Posted by:     GitHub user "Be-ing", 2020-11-21T21:34:12Z (issue body; Fedora 33)
+Device name:   lsusb: "ID 2a39:3fb0 RME Babyface Pro (Class Compliant Mode)"
+Command shown: none shown (lsusb -v text in a code fence, taken without root)
+Cut:           lines 37-502 of the issue body (Bus line .. last MIDIStreaming endpoint descriptor); no line-ending change needed.
+Licence:       none stated for issue text (repository licence reported by GitHub as NOASSERTION; GitHub ToS applies)

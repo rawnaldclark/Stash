@@ -139,7 +139,7 @@ class CloudLibrary @Inject constructor(
         }
     }
 
-    /** False when the account's sign-in is gone (e.g. after restoring a backup): show "Reconnect". */
+    /** False when the account has no sign-in of its own (gone, or another account's after restoring a backup): show "Reconnect". */
     suspend fun isSignedIn(account: CloudAccount): Boolean = tokens.hasToken(account.provider, account.id)
 
     /** How many of the account's songs a disconnect would remove, and how many stay as downloads. */

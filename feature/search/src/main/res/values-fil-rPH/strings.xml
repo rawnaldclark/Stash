@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="artist_latest_releases">Mga pinakabagong paglabas</string>
+    <string name="artist_latest_release">Mga pinakabagong paglabas</string>
+    <string name="artist_release_album">Album</string>
+    <string name="artist_release_single">Single</string>
+    <string name="artist_release_ep">EP</string>
+    <string name="artist_release_mixtape">Mixtape</string>
+    <string name="artist_release_compilation">Kompilasyon</string>
+    <string name="search_moods">Mga mood &amp; sandali</string>
+    <string name="search_genres">Genres</string>
+    <string name="mood_back">Balik</string>
+    <string name="mood_load_failed">Hindi ma-load ang pahinang ito. Suriin ang iyong koneksyon at subukang muli.</string>
+    <string name="mood_retry">Subukan muli</string>
+    <string name="mood_empty">Walang mapapanood dito ngayon.</string>
+    <string name="mood_offline">Ipe-play lang ng offline ang mga download mo. Lumipat sa Online para mag-browse ng mga mood at genre.</string>
+    <string name="mood_song_card">%1$s by %2$s</string>
+    <string name="search_hint">Mga kanta, artista, album…</string>
+    <string name="search_section_songs">Mga Kanta</string>
+    <string name="search_section_artists">Mga Artista</string>
+    <string name="search_section_albums">Mga Album</string>
+    <string name="search_track_view_album">Tingnan ang Album</string>
+    <string name="search_track_view_artist">Tingnan ang Artist</string>
+    <plurals name="artist_monthly_listeners">
+        <item quantity="one">%1$s buwanang tagapakinig</item>
+        <item quantity="other">%1$s buwanang tagapakinig</item>
+    </plurals>
+</resources>

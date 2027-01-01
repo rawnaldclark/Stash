@@ -1,5 +1,7 @@
 package com.stash.core.media.tuning
 
+import android.content.Context
+import com.stash.core.data.db.LibrarySwaps
 import java.io.File
 
 /**
@@ -13,8 +15,15 @@ import java.io.File
  * One line per song, tab-separated: key, cents, confidence, settled (1/0), when. The newest [max] are kept.
  * Read once, then held in memory; each change writes the whole file to a sibling and renames it over. Losing the
  * file loses nothing that isn't measured again as the songs play. Callers come from a background dispatcher.
+ *
+ * @param former the files of the libraries before this one ([of]); they go when this one is read.
  */
-class SongReadingNotes(private val file: File, private val max: Int = 4_000, private val nowMs: () -> Long = System::currentTimeMillis) {
+class SongReadingNotes(
+    private val file: File,
+    private val max: Int = 4_000,
+    private val former: List<File> = emptyList(),
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
 
     /** @param settled as [SongReading.Known.settled]: a minute of the song as it played, not a piece read ahead. */
     data class Note(val cents: Float, val confidence: Float, val settled: Boolean, val atMs: Long)
@@ -36,6 +45,7 @@ class SongReadingNotes(private val file: File, private val max: Int = 4_000, pri
 
     private fun loaded(): LinkedHashMap<String, Note> {
         notes?.let { return it }
+        former.forEach { it.delete() }
         val all = LinkedHashMap<String, Note>()
         try {
             if (file.exists()) file.forEachLine { line ->
@@ -69,6 +79,19 @@ class SongReadingNotes(private val file: File, private val max: Int = 4_000, pri
             }
         } catch (e: java.io.IOException) {
             // Kept in memory for this run; measured again another time.
+        }
+    }
+
+    companion object {
+        private const val NAME = "tuning-readings"
+
+        /**
+         * The app's notes. A library song's key is its row id, which a restore gives to another song, and that one would play
+         * out of tune by the old one's reading. So each library has a file of its own ([LibrarySwaps.nameFor]).
+         */
+        fun of(context: Context): SongReadingNotes {
+            fun file(name: String) = File(context.noBackupFilesDir, "$name.tsv")
+            return SongReadingNotes(file(LibrarySwaps.nameFor(context, NAME)), former = LibrarySwaps.formerNames(context, NAME).map(::file))
         }
     }
 }

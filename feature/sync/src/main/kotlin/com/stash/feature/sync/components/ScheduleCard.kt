@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,12 +26,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.stash.core.data.sync.DayOfWeekSet
 import com.stash.core.ui.components.GlassCard
+import com.stash.core.ui.components.isTv
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.sync.R
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ScheduleCard(
     autoSyncEnabled: Boolean,
@@ -49,7 +55,8 @@ fun ScheduleCard(
     val errorColor = Color(0xFFEF4444)
 
     GlassCard(modifier = modifier) {
-        Column(modifier = Modifier.animateContentSize()) {
+        // It cuts what's outside it while it's there: on a TV, the highlight's ring round what starts at its edge.
+        Column(modifier = if (isTv()) Modifier else Modifier.animateContentSize()) {
             // Auto-sync row — never dimmed, so users can always re-enable
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -70,7 +77,7 @@ fun ScheduleCard(
                         text = stringResource(R.string.sync_schedule_not_scheduled),
                         style = MaterialTheme.typography.bodyMedium,
                         color = errorColor,
-                        modifier = Modifier.clickable { daysExpanded = true },
+                        modifier = Modifier.tvFocusRingAround().clickable { daysExpanded = true },
                     )
                 } else {
                     val presetText = when {
@@ -80,26 +87,47 @@ fun ScheduleCard(
                         syncDays.isEmpty -> stringResource(R.string.sync_schedule_none)
                         else -> syncDays.compactLabel()
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.sync_schedule_prefix), style = MaterialTheme.typography.bodyMedium)
-                        ScheduleChip(
-                            text = presetText,
-                            active = daysExpanded,
-                            onClick = { daysExpanded = !daysExpanded },
-                        )
-                        Text(stringResource(R.string.sync_schedule_at_time), style = MaterialTheme.typography.bodyMedium)
-                        ScheduleChip(
-                            text = formatTime(syncHour, syncMinute),
-                            active = false,
-                            onClick = { showTimeSheet = true },
-                        )
-                        Text(stringResource(R.string.sync_schedule_on_network), style = MaterialTheme.typography.bodyMedium)
-                        ScheduleChip(
-                            text = stringResource(if (wifiOnly) R.string.sync_schedule_wifi_only else R.string.sync_schedule_any_network),
-                            active = false,
-                            onClick = { onToggleWifiOnly() },
-                            muted = true,
-                        )
+                    val networkText = stringResource(
+                        if (wifiOnly) R.string.sync_schedule_wifi_only else R.string.sync_schedule_any_network,
+                    )
+                    val template = stringResource(
+                        R.string.sync_schedule_summary,
+                        SCHEDULE_TOKEN_DAYS,
+                        SCHEDULE_TOKEN_TIME,
+                        SCHEDULE_TOKEN_NET,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.Start,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        for ((part, spaceAfter) in scheduleParts(template)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                when (part) {
+                                    SCHEDULE_TOKEN_DAYS -> ScheduleChip(
+                                        text = presetText,
+                                        active = daysExpanded,
+                                        onClick = { daysExpanded = !daysExpanded },
+                                    )
+                                    SCHEDULE_TOKEN_TIME -> ScheduleChip(
+                                        text = formatTime(syncHour, syncMinute),
+                                        active = false,
+                                        onClick = { showTimeSheet = true },
+                                    )
+                                    SCHEDULE_TOKEN_NET -> ScheduleChip(
+                                        text = networkText,
+                                        active = false,
+                                        onClick = { onToggleWifiOnly() },
+                                        muted = true,
+                                    )
+                                    else -> Text(part, style = MaterialTheme.typography.bodyMedium)
+                                }
+                                if (spaceAfter.isNotEmpty()) {
+                                    // Nothing for a screen reader to stop at.
+                                    Text(spaceAfter, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -168,4 +196,39 @@ private fun formatTime(hour: Int, minute: Int): String {
         else -> hour
     }
     return String.format("%d:%02d %s", display, minute, period)
+}
+
+private const val SCHEDULE_TOKEN_DAYS = "\u0000DAYS\u0000"
+private const val SCHEDULE_TOKEN_TIME = "\u0000TIME\u0000"
+private const val SCHEDULE_TOKEN_NET = "\u0000NET\u0000"
+private val SCHEDULE_TOKEN_REGEX = Regex("(\u0000DAYS\u0000|\u0000TIME\u0000|\u0000NET\u0000)")
+
+/** Words of the schedule sentence or a chip's token, and the space between it and the words that come next. */
+internal data class SchedulePart(val text: String, val spaceAfter: String = "")
+
+/**
+ * The sentence's words and chips in order. The space in front of words goes with the chip before them: when the
+ * sentence wraps there, it ends the line and the next one starts with the words, in line with the one above.
+ */
+internal fun scheduleParts(template: String): List<SchedulePart> {
+    val pieces = splitScheduleTemplate(template)
+    return pieces.mapIndexedNotNull { i, piece ->
+        val text = if (i > 0) piece.trimStart(' ') else piece
+        if (text.isEmpty()) null else SchedulePart(text, pieces.getOrNull(i + 1)?.takeWhile { it == ' ' }.orEmpty())
+    }
+}
+
+/** Splits a formatted schedule template into alternating literal text and chip-token segments. */
+internal fun splitScheduleTemplate(template: String): List<String> = buildList {
+    var cursor = 0
+    for (match in SCHEDULE_TOKEN_REGEX.findAll(template)) {
+        if (match.range.first > cursor) {
+            add(template.substring(cursor, match.range.first))
+        }
+        add(match.value)
+        cursor = match.range.last + 1
+    }
+    if (cursor < template.length) {
+        add(template.substring(cursor))
+    }
 }

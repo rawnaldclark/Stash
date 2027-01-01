@@ -55,6 +55,10 @@ class StashAudioOutputProvider(
         var plan = planNow()
         var refusals = 0
         var inner: AudioOutput? = null
+        (plan.decision as? MixerDecision.Exclusive)?.let {
+            // No AudioTrack: the DAC's stream takes its place, and takes nothing from Android before it plays.
+            inner = controller.exclusiveDac.stream(it, config.audioSessionId)
+        }
         while (inner == null) {
             try {
                 inner = super.getAudioOutput(trackConfig(config, inFormat, plan.trackFormat, channels, tier))

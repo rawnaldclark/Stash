@@ -74,6 +74,7 @@ class StashMediaSourceFactoryTest {
         resolver = mockk(relaxed = true),
         urlCache = mockk(relaxed = true),
         trackDao = mockk(relaxed = true),
+        resolveDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
     )
 
     @Test
@@ -82,11 +83,18 @@ class StashMediaSourceFactoryTest {
         val factory = newFactory(streamingTrackId = { null })
 
         val source: MediaSource = factory.createMediaSource(lazy)
+        var timeline: androidx.media3.common.Timeline? = null
+        val caller = MediaSource.MediaSourceCaller { _, t -> timeline = t }
+        source.prepareSource(caller, null, androidx.media3.exoplayer.analytics.PlayerId.UNSET)
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
 
-        // Placeholder must not enter the eager YouTube chain, and must produce a
-        // progressive source backed by the lazy factory.
+        // Placeholder must not enter the eager YouTube chain nor a manifest's source. With nothing on that answers a
+        // manifest, its child is the lazy factory's progressive source, which knows its one song before it loads anything.
         verify(exactly = 0) { streamingFactory.create(any()) }
-        assertThat(source).isInstanceOf(ProgressiveMediaSource::class.java)
+        verify(exactly = 0) { streamingFactory.createDashMediaSource(any(), any(), any()) }
+        verify(exactly = 0) { streamingFactory.createHlsMediaSource(any(), any()) }
+        assertThat(timeline?.windowCount).isEqualTo(1)
+        source.releaseSource(caller)
     }
 
     @Test

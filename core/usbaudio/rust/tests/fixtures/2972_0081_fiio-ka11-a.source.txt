@@ -1,0 +1,12 @@
+Page URL:      https://linux-hardware.org/?probe=24cf47471b  (Logs -> lsusb)
+               found via https://linux-hardware.org/?id=usb:2972-0081 -> computer hwid 1b788dc7a856
+Downloaded:    curl "https://linux-hardware.org/?probe=24cf47471b&log=lsusb"  (HTML page holding the whole-bus lsusb -v log
+               of the probe as plain text; the site offers no separate raw link)
+Fetched:       2026-12-21
+Posted by:     anonymous hw-probe submission (linux-hardware.org), ASRock X870 Riptide WiFi desktop, Nobara 40,
+               kernel 6.11.9-200.fsync.fc40.x86_64
+Device name:   lsusb: "ID 2972:0081 FiiO Electronics Technology FIIO KA11" (bcdDevice 0.08)
+Cut:           lines 5855-6242 of the downloaded page (Bus line .. Device Status). The cut range contains no '<', '>' or '&',
+               so no HTML entity decoding was involved: the bytes are exactly the server's. No line-ending change needed.
+Licence:       none stated on the probe page (linux-hardware.org public probe database)
+Note:          alt setting 4 has bmFormats 0x80000000 (TYPE_I_RAW_DATA, i.e. the DSD/raw alt), alts 1-3 are PCM 16/24/32-bit.

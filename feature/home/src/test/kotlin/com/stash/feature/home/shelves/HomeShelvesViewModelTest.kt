@@ -225,7 +225,7 @@ class HomeShelvesViewModelTest {
         vm.playRow(row, 2, "Because you like Africa")
         runCurrent()
         val queue = argumentCaptor<List<Track>>()
-        verifyBlocking(player) { setQueue(queue.capture(), eq(2), eq(PlaybackSource.Listening("Because you like Africa"))) }
+        verifyBlocking(player) { playSongFromList(queue.capture(), eq(2), eq(PlaybackSource.Listening("Because you like Africa"))) }
         assertThat(queue.firstValue.map { it.youtubeId }).isEqualTo(row.songs.map { it.videoId })
         assertThat(queue.firstValue.all { it.source == MusicSource.YOUTUBE && it.isStreamable }).isTrue()
         assertThat(queue.firstValue[2].durationMs).isEqualTo(200_000L)
@@ -359,6 +359,12 @@ class HomeShelvesViewModelTest {
         vm.addAlbumToQueue(album)
         runCurrent()
         assertThat(toasts).containsExactly(R.string.home_album_add_failed)
+        // A live station says itself why it takes no songs
+        whenever(player.stationPlays).doReturn(true)
+        vm.addAlbumToQueue(album)
+        runCurrent()
+        assertThat(toasts).containsExactly(R.string.home_album_add_failed)
+        whenever(player.stationPlays).doReturn(false)
         whenever(player.addToQueue(any<List<Track>>())).doReturn(true)
         whenever(delegate.inListenTogether).doReturn(true)
         vm.addAlbumToQueue(album)

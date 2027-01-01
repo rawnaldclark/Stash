@@ -220,6 +220,8 @@ class PlaylistFetchWorker @AssistedInject constructor(
     private val spotifyAccountDao: com.stash.core.data.db.dao.SpotifyAccountDao? = null,
     /** The clock of [EXTRA_ACCOUNTS_BACKGROUND_BUDGET_MS]; the phone's own when not given (tests give theirs). */
     syncClock: com.stash.core.data.sync.SyncElapsedClock? = null,
+    /** The YouTube Music playlists Stash made itself, left out while what they were made from is here (#1111). */
+    private val exportedPlaylists: com.stash.core.data.youtube.ExportedYouTubePlaylists? = null,
 ) : CoroutineWorker(appContext, params) {
 
     companion object {
@@ -464,6 +466,17 @@ class PlaylistFetchWorker @AssistedInject constructor(
                 youtubeProbe = youtubeAuthHealthProbe,
             )
             syncStateManager.onAuthExpiryProbed(probeResult.state)
+            if (probeResult.state.youtubeExpired) {
+                // Next to the banner: the live log, and the steps Sync History keeps. A sync that skips a
+                // library must never read as one that found nothing new (ParaliyzedEvo/Stash#481).
+                syncLog.warn("YouTube Music — sign in again to sync it (kept as it was)")
+                diagnostics.add(
+                    SyncStepResult(
+                        "YOUTUBE", "signIn", StepStatus.ERROR,
+                        errorMessage = "The YouTube Music sign-in ran out, so nothing there was read",
+                    ),
+                )
+            }
             if (probeResult.shortCircuit && soundCloudSession == null) {
                 Log.i(
                     TAG,
@@ -496,7 +509,9 @@ class PlaylistFetchWorker @AssistedInject constructor(
             } else {
                 noteExtraSpotifyAccountsNotRead(diagnostics)
             }
-            var youtubeComplete = true
+            // Not read over a sign-in that ran out: this run knows nothing about that library, so the diff
+            // may not take any of it for gone.
+            var youtubeComplete = !probeResult.state.youtubeExpired
             if (probeResult.fetchYoutube) {
                 youtubeComplete = fetchYouTubePlaylists(syncId, diagnostics)
             }
@@ -1731,25 +1746,36 @@ class PlaylistFetchWorker @AssistedInject constructor(
                 when (val result = ytMusicApiClient.getUserPlaylists()) {
                     is SyncResult.Success -> {
                         val paged = result.data
-                        val userPlaylists = paged.playlists
-                        val partialMsg = if (paged.partial) "partial library list: ${paged.partialReason}" else null
-                        diagnostics.add(
-                            SyncStepResult(
-                                "YOUTUBE",
-                                "getUserPlaylists",
-                                StepStatus.SUCCESS,
-                                userPlaylists.size,
-                                errorMessage = partialMsg,
-                            )
-                        )
+                        val doubles = exportedDoubles()
+                        val userPlaylists = paged.playlists.filterNot { it.playlistId in doubles }
+                        val leftOut = paged.playlists.size - userPlaylists.size
                         if (paged.partial) {
                             Log.w(TAG, "fetchYouTubePlaylists: user playlists list partial — ${paged.partialReason}")
                             markYoutubeIncomplete("getUserPlaylists partial: ${paged.partialReason}")
                         }
                         Log.d(TAG, "fetchYouTubePlaylists: found ${userPlaylists.size} user playlists")
-                        userPlaylists.map { playlist ->
-                            async { sem.withPermit { fetchAndSnapshotUserPlaylist(playlist, syncId, diagnostics) } }
+                        val read = userPlaylists.map { playlist ->
+                            async { sem.withPermit { fetchAndSnapshotUserPlaylist(playlist, syncId) } }
                         }.awaitAll()
+                        // Kept as they were and read again next sync, and named, as Spotify's are: the songs added
+                        // to one of these don't show up, and that needs a reason.
+                        val unread = userPlaylists.filterIndexed { i, _ -> !read[i] }.map { it.title }
+                        unread.forEach { syncLog.warn("$it — couldn't read its songs (kept as it was)") }
+                        diagnostics.add(
+                            SyncStepResult(
+                                "YOUTUBE",
+                                "getUserPlaylists",
+                                if (unread.isEmpty()) StepStatus.SUCCESS else StepStatus.ERROR,
+                                userPlaylists.size - unread.size,
+                                errorMessage = listOfNotNull(
+                                    if (paged.partial) "partial library list: ${paged.partialReason}" else null,
+                                    unread.takeIf { it.isNotEmpty() }?.let(::unreadPlaylistsMessage),
+                                ).joinToString("; ").ifEmpty { null },
+                                note = if (leftOut > 0) "$leftOut made with Add to YouTube Music left out, the originals are here" else null,
+                                unreadPlaylists = unread.take(SyncStepResult.UNREAD_NAMES_STORED),
+                                unreadPlaylistCount = unread.size,
+                            )
+                        )
                     }
                     is SyncResult.Empty -> {
                         diagnostics.add(SyncStepResult("YOUTUBE", "getUserPlaylists", StepStatus.EMPTY, errorMessage = result.reason))
@@ -1776,6 +1802,19 @@ class PlaylistFetchWorker @AssistedInject constructor(
             innerTubeClient.endSyncSession()
         }
         return youtubeInventoryComplete.get()
+    }
+
+    /**
+     * The account's playlists that Stash made from ones still here
+     * ([com.stash.core.data.youtube.ExportedYouTubePlaylists.doubles]). None when that
+     * can't be read: a playlist shown twice is better than one that stops syncing.
+     */
+    private suspend fun exportedDoubles(): Set<String> = try {
+        exportedPlaylists?.doubles().orEmpty()
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        Log.w(TAG, "fetchYouTubePlaylists: couldn't read the exported playlists, leaving none out", e)
+        emptySet()
     }
 
     /**
@@ -2085,12 +2124,11 @@ class PlaylistFetchWorker @AssistedInject constructor(
     /**
      * Fetches tracks for a single user playlist and writes snapshot rows.
      * Own try/catch so one failure does not abort the parallel group.
+     *
+     * @return false when its songs couldn't be read (an empty playlist was read).
      */
-    private suspend fun fetchAndSnapshotUserPlaylist(
-        playlist: YTMusicPlaylist,
-        syncId: Long,
-        diagnostics: MutableList<SyncStepResult>,
-    ) {
+    private suspend fun fetchAndSnapshotUserPlaylist(playlist: YTMusicPlaylist, syncId: Long): Boolean {
+        var read = true
         try {
             // Fetch tracks FIRST so we know partial/expectedCount before inserting snapshot row.
             when (val tracksResult = ytMusicApiClient.getPlaylistTracks(playlist.playlistId)) {
@@ -2141,16 +2179,19 @@ class PlaylistFetchWorker @AssistedInject constructor(
                     remoteSnapshotDao.insertPlaylistSnapshot(emptyYouTubePlaylistSnapshot(playlist, syncId))
                 }
                 is SyncResult.Error -> {
+                    read = false
                     Log.e(TAG, "fetchAndSnapshotUserPlaylist: failed tracks for '${playlist.title}': ${tracksResult.message}")
                     markYoutubeIncomplete("playlist '${playlist.title}' tracks: ${tracksResult.message}")
                 }
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
+            read = false
             Log.e(TAG, "fetchAndSnapshotUserPlaylist: exception for '${playlist.title}'", e)
             markYoutubeIncomplete("playlist '${playlist.title}' exception: ${e.message}")
         }
         reportPlaylistFetched()
+        return read
     }
 }
 

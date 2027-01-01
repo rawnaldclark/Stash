@@ -9,9 +9,17 @@ import com.stash.data.lyrics.parser.TtmlParser
 import com.stash.data.lyrics.source.LyricsResult
 import com.stash.data.lyrics.source.LyricsCredits
 import com.stash.data.lyrics.source.SpicyLyricsSource
+import com.stash.data.lyrics.source.UnisonLyricsSource
 
 /** Who a lyrics body is credited to, shown as a footer. Null where the source needs no credit. */
-data class LyricsAttribution(val provider: String?, val credits: LyricsCredits?)
+data class LyricsAttribution(
+    val provider: String?,
+    val credits: LyricsCredits?,
+    /** Where "Lyrics from <provider>" links to (Unison: the song's page); null = plain text. */
+    val providerUrl: String? = null,
+    /** True when the provider's terms bar copying the lyrics out of the app (Spicy Lyrics; not Unison). */
+    val termsBarCopy: Boolean = true,
+)
 
 /**
  * v0.9.36 Task 12 — Now Playing lyrics view state.
@@ -73,7 +81,7 @@ internal fun lyricsViewStateFor(track: Track, row: LyricsEntity?): LyricsViewSta
         val synced = row.syncedLrc!!
         val lines = LrcParser.parse(synced)
         val plain = row.plainText
-        val attribution = attributionFor(row.source, row.creditProvider, row.credits())
+        val attribution = attributionFor(row.source, row.creditProvider, row.credits(), row.sourceLyricsId)
         when {
             lines.isNotEmpty() -> LyricsViewState.Synced(lines, plain.orEmpty(), row.ttml?.let(TtmlParser::parse), attribution)
             !plain.isNullOrBlank() -> LyricsViewState.Plain(plain, attribution)
@@ -81,7 +89,7 @@ internal fun lyricsViewStateFor(track: Track, row: LyricsEntity?): LyricsViewSta
         }
     }
     row != null && !row.plainText.isNullOrBlank() ->
-        LyricsViewState.Plain(row.plainText!!, attributionFor(row.source, row.creditProvider, row.credits()))
+        LyricsViewState.Plain(row.plainText!!, attributionFor(row.source, row.creditProvider, row.credits(), row.sourceLyricsId))
     else -> LyricsViewState.None
 }
 
@@ -101,7 +109,7 @@ internal fun lyricsViewStateForResult(result: LyricsResult?): LyricsViewState = 
         val synced = result.syncedLrc!!
         val lines = LrcParser.parse(synced)
         val plain = result.plainText
-        val attribution = attributionFor(result.sourceId, result.provider, result.credits)
+        val attribution = attributionFor(result.sourceId, result.provider, result.credits, result.sourceLyricsId)
         when {
             lines.isNotEmpty() -> LyricsViewState.Synced(lines, plain.orEmpty(), result.ttml?.let(TtmlParser::parse), attribution)
             !plain.isNullOrBlank() -> LyricsViewState.Plain(plain, attribution)
@@ -109,13 +117,26 @@ internal fun lyricsViewStateForResult(result: LyricsResult?): LyricsViewState = 
         }
     }
     !result.plainText.isNullOrBlank() ->
-        LyricsViewState.Plain(result.plainText!!, attributionFor(result.sourceId, result.provider, result.credits))
+        LyricsViewState.Plain(result.plainText!!, attributionFor(result.sourceId, result.provider, result.credits, result.sourceLyricsId))
     else -> LyricsViewState.None
 }
 
-/** Spicy Lyrics' terms (§6): always name the provider that answered, or say it's unknown; uploader/maker only from its own catalogue. */
-private fun attributionFor(sourceId: String?, provider: String?, credits: LyricsCredits?): LyricsAttribution? =
-    if (sourceId == SpicyLyricsSource.SOURCE_ID) LyricsAttribution(provider, credits) else null
+/**
+ * Spicy Lyrics' terms (§6): always name the provider that answered, or say it's unknown; uploader/maker only from its own catalogue.
+ * Unison's terms: "Lyrics from Unison" linked to the song's page, and the submitter linked to their page. The name and
+ * the label come from the source, never from the stored provider, so the credit can't go missing or read as another provider's.
+ */
+private fun attributionFor(sourceId: String?, provider: String?, credits: LyricsCredits?, sourceLyricsId: String?): LyricsAttribution? =
+    when (sourceId) {
+        SpicyLyricsSource.SOURCE_ID -> LyricsAttribution(provider, credits)
+        UnisonLyricsSource.SOURCE_ID -> LyricsAttribution(
+            provider = UnisonLyricsSource.DISPLAY_NAME,
+            credits = credits,
+            providerUrl = UnisonLyricsSource.songUrl(sourceLyricsId),
+            termsBarCopy = false,
+        )
+        else -> null
+    }
 
 private fun LyricsEntity.credits(): LyricsCredits? =
     if (creditUploaderName == null && creditMakerName == null) null

@@ -2,6 +2,7 @@ package com.stash.core.data.di
 
 import android.content.Context
 import androidx.room.Room
+import com.stash.core.data.db.LibraryGate
 import com.stash.core.data.db.StashDatabase
 import com.stash.core.data.db.dao.ArtistProfileCacheDao
 import com.stash.core.data.db.dao.DownloadQueueDao
@@ -27,7 +28,7 @@ object DatabaseModule {
 
     @Provides
     @Singleton
-    fun provideDatabase(@ApplicationContext context: Context): StashDatabase {
+    fun provideDatabase(@ApplicationContext context: Context, gate: LibraryGate): StashDatabase {
         return Room.databaseBuilder(
             context,
             StashDatabase::class.java,
@@ -38,6 +39,8 @@ object DatabaseModule {
             // file with this same array, so an older backup can be rolled
             // forward to the live schema before rows are copied out of it.
             .addMigrations(*StashDatabase.ALL_MIGRATIONS)
+            // Android's own helper, as without this, until a restore closes the library for good.
+            .openHelperFactory(gate)
             // No fallbackToDestructiveMigration() — if a migration is missing,
             // the app will crash on startup instead of silently wiping the
             // user's entire library. This forces us to write proper migrations

@@ -23,6 +23,10 @@ import com.stash.core.data.mapper.toDomain
 import com.stash.core.data.prefs.StreamingPreference
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.media.diagnostics.PlaybackDiagnosticsLog
+import com.stash.core.media.radio.InternetStation
+import com.stash.core.media.radio.broadcastInfo
+import com.stash.core.media.radio.isBroadcast
+import com.stash.core.media.radio.mediaItem
 import com.stash.core.media.service.StashPlaybackService
 import com.stash.core.media.streaming.ConnectivityMonitor
 import com.stash.core.media.streaming.PlayingAs
@@ -57,6 +61,8 @@ import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_TRACK_I
 import com.stash.core.media.service.StashPlaybackService.Companion.EXTRA_TRACK_YOUTUBE_ID
 import com.stash.core.model.TrackItem
 import com.stash.core.model.isUnavailableForDisplay
+import com.stash.core.data.db.dao.OwnFile
+import com.stash.core.data.library.OwnFiles
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -82,6 +88,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -89,8 +96,10 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -153,6 +162,8 @@ class PlayerRepositoryImpl @Inject constructor(
     // The phone's Tidal app plays the songs that stream, when that is set up: this phone looks none of those up itself.
     // Null in hand-built tests (never set up).
     private val tidalApp: com.stash.core.media.tidal.TidalApp? = null,
+    // "Play my own files first": the listener's own file plays in place of a stream. Null in hand-built tests (never).
+    private val ownFiles: OwnFiles? = null,
 ) : PlayerRepository {
 
     /**
@@ -197,6 +208,14 @@ class PlayerRepositoryImpl @Inject constructor(
      */
     private val listenTogetherOwnsQueue: Boolean
         get() = listenTogether?.let { it.active.value || it.restorePending } == true
+
+    /** This phone is in someone else's session, or joining it: what's added goes to a queue that isn't its own. */
+    private fun inSomeonesSession(together: com.stash.core.media.listen.ListenTogetherController): Boolean =
+        together.active.value && when (val state = together.state.value) {
+            is com.stash.core.media.listen.ListenTogetherState.InRoom -> !state.isHost
+            is com.stash.core.media.listen.ListenTogetherState.Connecting -> !state.hosting
+            com.stash.core.media.listen.ListenTogetherState.Idle -> false
+        }
 
     /**
      * Last-known queue/timeline sizes, mirrored out of [updateState] for
@@ -341,6 +360,11 @@ class PlayerRepositoryImpl @Inject constructor(
                     }
                 }
             }
+            // In someone else's session, the queue this phone was playing from isn't the one playing ([queueReplaced]), nor
+            // is it if this phone is handed the room later. Its own source comes back with its queue ([resumeQueue]).
+            scope.launch {
+                combine(together.active, together.state) { _, _ -> inSomeonesSession(together) }.collect { if (it) leaveOwnQueue() }
+            }
             // A session runs at the room's pace: the service puts the player back to 1x as it enters
             // (and drift correction owns the speed from then on), so the picker shows Normal again.
             scope.launch {
@@ -429,7 +453,8 @@ class PlayerRepositoryImpl @Inject constructor(
             kotlinx.coroutines.flow.combine(playerState, autoplayRadioPreference.enabled) { state, on -> state to on }
                 .collect { (state, on) ->
                     if (listenTogetherOwnsQueue) return@collect
-                    if (!shouldAutoplayRadio(on, radioActive, libraryShuffleActive, state, autoplayTriedTrackId)) return@collect
+                    val tapped = tapRadioSeedId != null && state.currentTrack?.id == tapRadioSeedId && state.queue.size == 1
+                    if (!shouldAutoplayRadio(on, radioActive, libraryShuffleActive, state, autoplayTriedTrackId, tapped)) return@collect
                     // Mobile data with Stream on cellular off: a station could not play, so none is built (as in Download mode).
                     // Not marked tried: back on Wi-Fi, the next state change starts it.
                     if (connectivity.isCellular() && !streamingPreference.streamOnCellular.first()) return@collect
@@ -611,6 +636,8 @@ class PlayerRepositoryImpl @Inject constructor(
     @Volatile
     private var libraryShuffleActive: Boolean = false
 
+    // Only the selected song can use the tap setting. Later manual additions use queue-end autoplay.
+    private var tapRadioSeedId: Long? = null
     /** The last track autoplay tried to seed a radio from, so a miss is not retried every tick. */
     @Volatile private var autoplayTriedTrackId: Long? = null
 
@@ -642,7 +669,7 @@ class PlayerRepositoryImpl @Inject constructor(
     private val radioGrowMutex = Mutex()
 
     /** What actually played, for Back under shuffle ([skipPrevious]). Main thread. */
-    private val playHistory = PlayHistory()
+    private var playHistory = PlayHistory()
 
     /**
      * The LOGICAL playback queue — the user-intended track order. Since the
@@ -727,6 +754,16 @@ class PlayerRepositoryImpl @Inject constructor(
         if (!container && currentQueueTracks.any { it.id == trackId }) return source
         return com.stash.core.model.PlaybackSource.Unknown
     }
+
+    /** Said at once, not with the room's first song: whoever asks in between would add to the room. */
+    private fun leaveOwnQueue() {
+        currentSource = com.stash.core.model.PlaybackSource.Unknown
+        _playerState.update { it.copy(source = com.stash.core.model.PlaybackSource.Unknown) }
+    }
+
+    /** A linked computer keeps a queue of its own, which no session reaches: what comes for it goes on being added. */
+    override fun queueReplaced(source: com.stash.core.model.PlaybackSource): Boolean =
+        computer?.current() == null && currentSource != source
 
     private val _userMessages = kotlinx.coroutines.flow.MutableSharedFlow<String>(
         extraBufferCapacity = 4,
@@ -978,6 +1015,15 @@ class PlayerRepositoryImpl @Inject constructor(
         ensureController()?.seekTo(positionMs)
     }
 
+    override suspend fun playSongFromList(
+        tracks: List<Track>,
+        startIndex: Int,
+        source: com.stash.core.model.PlaybackSource,
+    ) {
+        if (computer?.setQueue(tracks, startIndex, source) == true) return
+        setQueueInternal(tracks, startIndex, startPositionMs = 0L, source = source, songTap = true)
+    }
+
     override suspend fun setQueue(
         tracks: List<Track>,
         startIndex: Int,
@@ -1006,10 +1052,13 @@ class PlayerRepositoryImpl @Inject constructor(
         source: com.stash.core.model.PlaybackSource = com.stash.core.model.PlaybackSource.Unknown,
         play: Boolean = true,
         restore: Boolean = false,
+        songTap: Boolean = false,
+        ownModes: Boolean = restore,
+        walk: GhostWalk? = null,
     ) {
         queueBuildsInFlight.incrementAndGet()
         try {
-            setQueueBuilding(tracks, startIndex, startPositionMs, source, play, restore)
+            setQueueBuilding(tracks, startIndex, startPositionMs, source, play, restore, songTap, ownModes, walk)
         } finally {
             queueBuildsInFlight.decrementAndGet()
         }
@@ -1024,6 +1073,11 @@ class PlayerRepositoryImpl @Inject constructor(
         play: Boolean,
         /** A saved session coming back ([loadPlan], [loadGhost]): the only queue that may take a window back. */
         restore: Boolean,
+        songTap: Boolean,
+        /** The caller has set shuffle and repeat for this queue; any other keeps what's on ([takeOverGhostModes]). */
+        ownModes: Boolean,
+        /** The shuffled order the screen already lists this queue in; null leaves it to the service. */
+        walk: GhostWalk?,
     ) {
         // Any explicit setQueue (playlist tap, single-song play, etc.) leaves
         // library-shuffle mode behind. Snapshot is cleared so a stale Track
@@ -1036,17 +1090,30 @@ class PlayerRepositoryImpl @Inject constructor(
         _radioSeedLabel.value = null
         // A new queue has a new end: its last song may seed a station even if it did before (an album played again).
         autoplayTriedTrackId = null
-        currentSource = source
+        tapRadioSeedId = null
+        // A guest's tap to play something is refused by the room, so it starts no queue of its own there.
+        currentSource = if (listenTogether?.let(::inSomeonesSession) == true) com.stash.core.model.PlaybackSource.Unknown else source
         // The ids as asked; the build below swaps stream ids for library ids, and names those once it has them.
         sourceTrackIds = requested.mapTo(HashSet()) { it.id }
         val generation = setQueueGeneration.incrementAndGet()
 
         val controller = ensureController() ?: return
         if (requested.isEmpty()) return
+        if (!ownModes) takeOverGhostModes(controller)
         // Read on the main thread (MediaController is main-thread only): a big queue is shuffled
         // over its whole order here, not by Media3 over the window.
         val shuffleOn = controller.shuffleModeEnabled
         val streamOk = streamAllowed()
+
+        // An explicit tap can turn the song into a one-item queue. The existing autoplay
+        // watcher then appends discoveries without restarting it or racing manual additions.
+        val tapped = requested.getOrNull(startIndex)
+        val seed = if (songTap && tapped != null && streamOk && !listenTogetherOwnsQueue &&
+            autoplayRadioPreference.songTapRadio.first() && connectivity.isConnected() &&
+            !mobileDataBlocksStreams() && controller.repeatMode == Player.REPEAT_MODE_OFF &&
+            (!tapped.isScannedSong || tapped.hasRadioTags())
+        ) tapped else null
+        val selection = if (seed == null) requested else listOf(seed)
 
         // Full timeline up to QUEUE_WINDOW_SIZE playable songs: EVERY playable track becomes a
         // MediaItem now. Downloaded → file://; stream → stash-resolve:// placeholder resolved
@@ -1064,7 +1131,7 @@ class PlayerRepositoryImpl @Inject constructor(
             // Synthetic stream ids (an artist page's or a YouTube album's songs) become library ids,
             // so the saved queue resumes after the app is closed (withQueueIdentity). A real id is a
             // pure check, no DB. Id 0 is left as it was: those callers persist their own tracks.
-            val tracks = requested.map { if (it.id == 0L) it else it.withQueueIdentity() }
+            val tracks = selection.map { if (it.id == 0L) it else it.withQueueIdentity() }
             val safeStart = startIndex.coerceIn(0, tracks.size - 1)
             tracks.mapTo(HashSet()) { it.id } to buildInitialQueue(tracks, safeStart, streamOk, shuffleOn)
         }
@@ -1076,7 +1143,7 @@ class PlayerRepositoryImpl @Inject constructor(
             return
         }
         // The songs as the player will name them (library ids), the ids as asked kept too.
-        sourceTrackIds = sourceTrackIds + queuedIds
+        sourceTrackIds = if (seed == null) sourceTrackIds + queuedIds else queuedIds + seed.id
         val items = built.items
         if (built.playableCount == 0) {
             _userMessages.tryEmit(if (streamOk) "Nothing in this queue is playable right now." else DOWNLOAD_MODE_MESSAGE)
@@ -1115,6 +1182,23 @@ class PlayerRepositoryImpl @Inject constructor(
         // Asked every time a window is made (the service may be a new one); "off" only when one
         // ends, so ordinary queues send nothing.
         if (window != null || hadWindow) setKeepTimelineOrder(controller, window != null)
+        tapRadioSeedId = if (seed != null) items.single().queueTrackId() else null
+        // A song tapped in a list, or Play All, is a deliberate pick like Play: songs that failed before it don't count
+        // against it. After a stop its first failure stopped the music again, though the next song could play.
+        if (play) cascadeGuard.onUserTransport()
+        // A big queue's window has its order in its timeline (above); any other plays on as the ghost listed it.
+        val order = if (window == null) walk?.slots(items, built.startSlot) else null
+        toldWalk = order?.toList()
+        // Ahead of the songs: sent after them it still arrives first.
+        if (order != null) {
+            controller.sendCustomCommand(
+                SessionCommand(StashPlaybackService.COMMAND_SET_SHUFFLE_ORDER, Bundle.EMPTY),
+                Bundle().apply {
+                    putIntArray(StashPlaybackService.EXTRA_SHUFFLE_ORDER, order)
+                    putBoolean(StashPlaybackService.EXTRA_ORDERS_NEXT_QUEUE, true)
+                },
+            )
+        }
         controller.setMediaItems(items, built.startSlot, startPositionMs)
         // After Listen Together the user's queue comes back paused and unprepared, like the cold-start
         // ghost: nothing resolves until they press play (Media3 prepares an idle player on play).
@@ -1145,7 +1229,7 @@ class PlayerRepositoryImpl @Inject constructor(
         // The first songs play in order; the real shuffle order comes with the rest, once the whole timeline is in.
         controller.shuffleModeEnabled = false
         controller.repeatMode = plan.repeat.toPlayerRepeatMode()
-        setQueueInternal(plan.first, startIndex = 0, startPositionMs = plan.positionMs, source = plan.source, play = true)
+        setQueueInternal(plan.first, startIndex = 0, startPositionMs = plan.positionMs, source = plan.source, play = true, ownModes = true)
         if (currentSource !== plan.source) return false
         val mine = currentQueueTracks
         scope.launch {
@@ -1218,7 +1302,7 @@ class PlayerRepositoryImpl @Inject constructor(
         // Re-check after the suspension: a tap may have loaded a real queue meanwhile.
         if (_playerState.value.currentTrack != null || (controllerDeferred?.mediaItemCount ?: 0) > 0) return
         ghostSession = true
-        _playerState.value = PlayerState(
+        val shown = PlayerState(
             currentTrack = current,
             isPlaying = false,
             positionMs = plan.positionMs.coerceAtLeast(0L),
@@ -1230,6 +1314,8 @@ class PlayerRepositoryImpl @Inject constructor(
             isStreaming = !current.isDownloaded,
             source = plan.source,
         )
+        // The order shuffle played it in isn't saved, only the queue's own: a new one, made here, is what the screen lists.
+        _playerState.value = if (plan.isShuffled) shuffledGhost(shown) else shown
         Log.i(TAG, "cold start: showing last session paused (${tracks.size} tracks, index=$index)")
     }
 
@@ -1286,18 +1372,24 @@ class PlayerRepositoryImpl @Inject constructor(
         }
     }
 
-    /** Loads a persisted [plan] into the player with its shuffle, repeat and source, starting at [startIndex]. */
+    /**
+     * Loads a persisted [plan] into the player with its shuffle, repeat and source, starting at [startIndex]. Shuffle and
+     * repeat are the ones on screen while the ghost shows it: one just pressed there may still be on its way to the store.
+     * Under shuffle the ghost's rows are the order it plays in, from [row] (the paused song's when null).
+     */
     private suspend fun loadPlan(
         plan: PlaybackResumer.ResumePlan,
         startIndex: Int,
         startPositionMs: Long,
         play: Boolean,
+        row: Int? = null,
     ) {
         val tracks = plan.tracks.map { it.toDomain() }
+        val shown = _playerState.value.takeIf { ghostQueueActive() }
         val controller = ensureController()
-        controller?.shuffleModeEnabled = plan.isShuffled
-        controller?.repeatMode = plan.repeatMode.toPlayerRepeatMode()
-        setQueueInternal(tracks, startIndex, startPositionMs, plan.source, play, restore = true)
+        controller?.shuffleModeEnabled = shown?.isShuffleEnabled ?: plan.isShuffled
+        controller?.repeatMode = (shown?.repeatMode ?: plan.repeatMode).toPlayerRepeatMode()
+        setQueueInternal(tracks, startIndex, startPositionMs, plan.source, play, restore = true, walk = shown?.walkFrom(row))
     }
 
     /**
@@ -1356,6 +1448,12 @@ class PlayerRepositoryImpl @Inject constructor(
                 if (next !== queued) playNextFromFile(controller, nextTimelineIndex, next)
                 return
             }
+        }
+        // The listener's own file: queued already, nothing to warm. One that has gone leaves its place to a stream.
+        next.ownFile()?.let { own ->
+            if (withContext(Dispatchers.IO) { filePathExistsOnDisk(own.uri) }) return
+            ownFiles?.markFailed(own.uri)
+            if (streamAllowed()) replaceMediaItemKeepingShuffle(controller, nextTimelineIndex, next.toStreamPlaceholderMediaItem())
         }
         // Download mode never streams, so there is nothing to warm.
         if (!streamAllowed()) return
@@ -1464,12 +1562,17 @@ class PlayerRepositoryImpl @Inject constructor(
     /**
      * An add-on that leaves [addons] (removed, switched off, turned off by Stash) is not asked again,
      * and no link it handed out plays again: [resolveAgainLinksFrom]. The song playing plays to its end.
+     * A Mornye extension that comes back (its page is passed again) is asked for the songs others stood in for meanwhile, the one
+     * playing among them, on their next play.
      */
     internal suspend fun resolveAgainWhenAnAddonLeaves(addons: kotlinx.coroutines.flow.Flow<List<com.stash.core.addons.InstalledAddon>>) {
         var on = emptySet<String>()
         addons.collect { list ->
             val now = list.mapTo(HashSet()) { it.id }
             val left = on - now
+            if (list.any { it.id !in on && it.dialect == com.stash.core.addons.AddonDialect.MORNYE }) {
+                streamUrlCache.standInsForThisPlayOnly()
+            }
             on = now
             if (left.isEmpty()) return@collect
             val origins = left.mapTo(HashSet()) { com.stash.core.media.streaming.AddonStreamRung.ORIGIN_PREFIX + it }
@@ -2025,6 +2128,187 @@ class PlayerRepositoryImpl @Inject constructor(
         return true
     }
 
+    // A controller can omit localConfiguration. Match the original station by media ID rather than
+    // persisting stream URLs in session metadata or guessing from a possibly duplicated name.
+    private var lastTuned: Pair<String, InternetStation>? = null
+    private val _currentStation = MutableStateFlow<InternetStation?>(null)
+    override val currentStation = _currentStation.asStateFlow()
+
+    // Capture the actual timeline, not the displayed shuffle walk or just persisted IDs.
+    // A scanned file may have no library row, and a large queue includes an off-player window.
+    private inner class MusicBeforeBroadcast(controller: MediaController) {
+        private var items = List(controller.mediaItemCount) { controller.getMediaItemAt(it) }
+        private var index = controller.currentMediaItemIndex
+        private var position = controller.currentPosition.coerceAtLeast(0L)
+        private val shuffle = controller.shuffleModeEnabled
+        private val repeat = controller.repeatMode
+        private val window = queueWindow
+        private val pinned = windowPinned
+        private var order = if (window == null) shuffleWalk(controller) else null
+        private var tracks = currentQueueTracks
+        private val source = currentSource
+        private val sourceIds = sourceTrackIds
+        private val history = playHistory
+        private val library = librarySnapshot
+        private val growingLibrary = libraryShuffleActive
+        private val station = radioStation
+        private val seed = _radioSeedLabel.value
+        private val ghost = _playerState.value.takeIf { items.isEmpty() }
+
+        /** Songs deleted while the station played ([evictFromQueue]) don't come back with the rest. */
+        fun evict(deleted: Set<Long>) {
+            window?.removeIds(deleted)
+            tracks = tracks.filterNot { it.id in deleted }
+            val kept = items.indices.filterNot { items[it].queueTrackId() in deleted }
+            if (kept.size == items.size) return
+            // The song it was on went too: the one after it is up, from its beginning.
+            if (index !in kept) position = 0L
+            index = kept.count { it < index }.coerceAtMost((kept.size - 1).coerceAtLeast(0))
+            order = order?.mapNotNull { was -> kept.indexOf(was).takeIf { it >= 0 } }
+            items = kept.map { items[it] }
+        }
+
+        /** Song [id] was edited while the station played ([showEdited]): it comes back as it is now. */
+        fun edit(id: Long, track: (Track) -> Track, item: (MediaItem) -> MediaItem) {
+            tracks = tracks.map { if (it.id == id) track(it) else it }
+            items = items.map { if (it.queueTrackId() == id) item(it) else it }
+        }
+
+        fun restore(controller: MediaController) {
+            controller.shuffleModeEnabled = shuffle
+            controller.repeatMode = repeat
+            currentQueueTracks = tracks
+            currentSource = source
+            sourceTrackIds = sourceIds
+            playHistory = history
+            librarySnapshot = library
+            libraryShuffleActive = growingLibrary
+            radioStation = station
+            radioActive = station != null
+            _radioSeedLabel.value = seed
+            queueWindow = window
+            windowPinned = pinned
+            windowUnconfirmed = window != null && items.isEmpty()
+            if (ghost != null) {
+                // A cold-start queue has no timeline until Play. Keep it that way.
+                ghostSession = true
+                _playerState.value = ghost
+                controller.clearMediaItems()
+                return
+            }
+            if (items.isEmpty()) return controller.clearMediaItems() // every song of it was deleted meanwhile
+            if (window != null) setKeepTimelineOrder(controller, true)
+            // Ahead of the songs: sent after them it still arrives first, and is refused for the one station playing then.
+            order?.let {
+                controller.sendCustomCommand(
+                    SessionCommand(StashPlaybackService.COMMAND_SET_SHUFFLE_ORDER, Bundle.EMPTY),
+                    Bundle().apply {
+                        putIntArray(StashPlaybackService.EXTRA_SHUFFLE_ORDER, it.toIntArray())
+                        putBoolean(StashPlaybackService.EXTRA_ORDERS_NEXT_QUEUE, true)
+                    },
+                )
+            }
+            controller.setMediaItems(items, index.coerceIn(items.indices), position)
+        }
+    }
+
+    private var musicBeforeBroadcast: MusicBeforeBroadcast? = null
+
+    /** Ends a station when what [tuneIn] checked stops being true ([watchStation]). */
+    private var stationWatch: Job? = null
+
+    /**
+     * Switched to Offline, or on mobile data with streaming there off: the station stops, as [tuneIn] would refuse it now,
+     * and the music is back. A song that already streams plays to its end, but a station has none.
+     */
+    private fun watchStation() {
+        stationWatch?.cancel()
+        stationWatch = scope.launch {
+            merge(streamingPreference.enabled, streamingPreference.streamOnCellular, connectivity.meteredChanges()).collect {
+                val why = when {
+                    !streamAllowed() -> R.string.live_radio_stopped_offline
+                    mobileDataBlocksStreams() -> R.string.live_radio_stopped_mobile_data
+                    else -> return@collect
+                }
+                _userMessages.tryEmit(context.getString(why))
+                stopBroadcast()
+            }
+        }
+    }
+
+    /**
+     * True while a live station plays, telling the listener why their song isn't added: a station has no queue, and one put
+     * after it would never be reached and be gone when the music comes back.
+     */
+    private fun refusedForStation(): Boolean {
+        if (!stationPlays) return false
+        // Play next on a selection asks once for each of its songs: said once.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - refusalSaidAtMs >= REFUSAL_AGAIN_AFTER_MS) {
+            refusalSaidAtMs = now
+            _userMessages.tryEmit(context.getString(R.string.live_radio_no_queue))
+        }
+        return true
+    }
+
+    private var refusalSaidAtMs = -REFUSAL_AGAIN_AFTER_MS
+
+    override val stationPlays: Boolean get() = _playerState.value.broadcast != null
+
+    override suspend fun tuneIn(station: InternetStation): StreamRoutingResult {
+        if (InternetStation.direct(station.url) == null) return StreamRoutingResult.NotAvailable
+        if (!streamAllowed()) return StreamRoutingResult.DownloadMode
+        if (!connectivity.isConnected()) return StreamRoutingResult.NoConnectivity
+        if (mobileDataBlocksStreams()) return StreamRoutingResult.CellularRefused
+        val controller = ensureController() ?: return StreamRoutingResult.NotAvailable
+        if (listenTogetherOwnsQueue || playsOnBrowser || computer?.current() != null ||
+            controller.deviceInfo.playbackType == androidx.media3.common.DeviceInfo.PLAYBACK_TYPE_REMOTE
+        ) return StreamRoutingResult.NotAvailable
+
+        val item = station.mediaItem()
+        if (controller.currentMediaItem?.isBroadcast != true) {
+            musicBeforeBroadcast = if (controller.mediaItemCount > 0 || ghostQueueActive()) {
+                MusicBeforeBroadcast(controller)
+            } else null
+        }
+        setQueueGeneration.incrementAndGet() // a queue still being built mustn't land on the station
+        stopRadio()
+        libraryShuffleActive = false
+        librarySnapshot = emptyList()
+        dropWindow("live radio")
+        currentQueueTracks = emptyList()
+        playHistory = PlayHistory()
+        cascadeGuard.onUserTransport()
+        lastTuned = item.mediaId to station
+        controller.setMediaItem(item)
+        // After the station is on, so the music isn't saved without its repeat. Repeating would offer Next on a station,
+        // and connect to one that went off the air again and again.
+        controller.repeatMode = Player.REPEAT_MODE_OFF
+        controller.prepare()
+        controller.play()
+        watchStation()
+        return StreamRoutingResult.Item(item)
+    }
+
+    /** No station plays: nothing of it is kept, the music put away for it included (it's back, or something else plays). */
+    private fun endOfStation() {
+        musicBeforeBroadcast = null
+        lastTuned = null
+        stationWatch?.cancel()
+        stationWatch = null
+    }
+
+    override fun stopBroadcast() {
+        val controller = controllerDeferred ?: return
+        if (controller.currentMediaItem?.isBroadcast != true) return
+        val music = musicBeforeBroadcast
+        endOfStation()
+        _currentStation.value = null
+        controller.playWhenReady = false
+        controller.stop()
+        music?.restore(controller) ?: controller.clearMediaItems()
+    }
+
     override suspend fun startRadio(
         seed: com.stash.core.data.radio.RadioSeed,
         keepCurrent: Boolean,
@@ -2088,7 +2372,7 @@ class PlayerRepositoryImpl @Inject constructor(
         val songSeed = seed as? com.stash.core.data.radio.RadioSeed.Song
             ?: (seed as? com.stash.core.data.radio.RadioSeed.Many)?.songs?.firstOrNull()
         if (keepCurrent && songSeed != null && controller.currentMediaItem != null &&
-            controller.mediaItemCount > 0
+            controller.mediaItemCount > 0 && _playerState.value.broadcast == null
         ) {
             val seedKey = trackIdentity(songSeed.title, songSeed.artist)
             val seedTrack = firstBatch.firstOrNull { trackIdentity(it.title, it.artist) == seedKey }
@@ -2104,8 +2388,10 @@ class PlayerRepositoryImpl @Inject constructor(
         } else {
             // Fresh station (artist radio, song ⋮ menu on a non-playing row):
             // replace the queue and start from the top.
+            takeOverGhostModes(controller)
             currentQueueTracks = firstBatch
             resetPlayHistory()
+            cascadeGuard.onUserTransport() // a new queue, as in setQueueBuilding
             controller.setMediaItems(firstBatch.map { it.toQueueMediaItem() }, 0, 0L)
             controller.prepare()
             controller.play()
@@ -2164,6 +2450,7 @@ class PlayerRepositoryImpl @Inject constructor(
      * back changes nothing there; the station still waits after the last song. Called from the watcher only.
      */
     private suspend fun autoplayRadioAfter(seed: Track): AutoplayRadioOutcome {
+        val generation = setQueueGeneration.get()
         val controller = ensureController() ?: return AutoplayRadioOutcome.PlayerNotReady
         // A station is songs found online: Download mode plays only what is on the phone.
         if (!streamAllowed()) return AutoplayRadioOutcome.DownloadMode
@@ -2190,6 +2477,7 @@ class PlayerRepositoryImpl @Inject constructor(
             return AutoplayRadioOutcome.MobileData
         }
         // No suspension from here to the append: the queue checked is the queue changed.
+        if (generation != setQueueGeneration.get()) return AutoplayRadioOutcome.QueueMovedOn
         if (!stationStillFollows(controller, seed)) {
             giveBackAutoplayTry(seed)
             return AutoplayRadioOutcome.QueueMovedOn
@@ -2748,12 +3036,20 @@ class PlayerRepositoryImpl @Inject constructor(
     private fun Track.isPlayableForQueueAppend(streamAllowed: Boolean): Boolean =
         if (streamAllowed) !isUnavailableForDisplay else hasUsableLocalFile()
 
-    /** A downloaded (or All Songs) file that is on the phone and big enough to play. */
+    /** A downloaded (or All Songs) file that is on the phone and big enough to play, or the listener's own file for the song. */
     private fun Track.hasUsableLocalFile(): Boolean {
         val localPath = filePath
-        return (isDownloaded || isScannedSong) && !localPath.isNullOrBlank() &&
+        return ((isDownloaded || isScannedSong) && !localPath.isNullOrBlank() &&
             fileSizeBytes !in 1 until StashConstants.MIN_PLAYABLE_LOCAL_BYTES &&
-            filePathExistsOnDisk(localPath)
+            filePathExistsOnDisk(localPath)) || usableOwnFile() != null
+    }
+
+    /** The listener's own file that plays in place of this song ("Play my own files first"), if it has no download. */
+    private fun Track.ownFile(): OwnFile? = ownFiles?.standInFor(this)
+
+    /** [ownFile], when it is still there. One that isn't is not offered again. Reads the disk: call it on IO. */
+    private fun Track.usableOwnFile(): OwnFile? = ownFile()?.let { own ->
+        own.takeIf { filePathExistsOnDisk(it.uri) }.also { if (it == null) ownFiles?.markFailed(own.uri) }
     }
 
     /**
@@ -2830,6 +3126,31 @@ class PlayerRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun showEdited(trackId: Long, words: Boolean, cover: Boolean) {
+        val row = trackDao.getById(trackId)?.toDomain() ?: return
+        val art = row.albumArtPath ?: row.albumArtUrl
+        withContext(Dispatchers.Main.immediate) {
+            fun editedSong(song: Track) = song.copy(
+                title = row.title, artist = row.artist, album = row.album, albumArtist = row.albumArtist,
+                albumArtUrl = row.albumArtUrl, albumArtPath = row.albumArtPath,
+            )
+            fun editedItem(item: MediaItem) = PlayingAs.edited(item, row.title, row.artist, row.album, art, words, cover)
+            currentQueueTracks = currentQueueTracks.map { if (it.id == row.id) editedSong(it) else it }
+            musicBeforeBroadcast?.edit(row.id, ::editedSong, ::editedItem)
+            // Nothing is started for it: with no player there is nothing to show.
+            val controller = controllerDeferred?.takeIf { it.isConnected } ?: return@withContext
+            for (i in 0 until controller.mediaItemCount) {
+                val item = controller.getMediaItemAt(i)
+                // Metadata only, as in [learnArtwork]: the playing song goes on.
+                if (item.queueTrackId() == row.id) {
+                    replaceMediaItemKeepingShuffle(controller, i, editedItem(item))
+                }
+            }
+            timelineDirty = true
+            updateState(controller)
+        }
+    }
+
     /** replaceMediaItem, but under shuffle the play order is put back exactly as it was. */
     private fun replaceMediaItemKeepingShuffle(controller: MediaController, index: Int, replacement: MediaItem) {
         // A rebuilt item (a stream placeholder for a vanished download) keeps its Play next tag,
@@ -2861,7 +3182,10 @@ class PlayerRepositoryImpl @Inject constructor(
      * ([QueueDisplay.walkWithAppended]) through the service's
      * COMMAND_SET_SHUFFLE_ORDER, which checks it against the player's timeline.
      * [walk] is from before the insert. ("Play next" goes through the service in
-     * one step instead, see [playNextThroughService].)
+     * one step instead, see [playNextThroughService].) The service puts songs added at
+     * the end there by itself too (ShuffleFromPlayingSong): this order gets to it before
+     * the songs do, and there is none to send while [walk] is the timeline's own order,
+     * a one-song queue's above all.
      */
     private fun placeAppendedInShuffleOrder(controller: MediaController, walk: List<Int>?, at: Int, count: Int) {
         walk ?: return
@@ -2881,6 +3205,7 @@ class PlayerRepositoryImpl @Inject constructor(
      */
     override suspend fun addNext(track: Track): Boolean {
         computer?.takeIf { it.current() != null }?.let { return it.add(listOf(track), next = true) }
+        if (refusedForStation()) return false
         val controller = ensureController() ?: return false
         val streamOk = streamAllowed()
         val playable = track.takeIf {
@@ -3009,6 +3334,7 @@ class PlayerRepositoryImpl @Inject constructor(
 
     override suspend fun addToQueue(track: Track): Boolean {
         computer?.takeIf { it.current() != null }?.let { return it.add(listOf(track), next = false) }
+        if (refusedForStation()) return false
         val controller = ensureController() ?: return false
         val streamOk = streamAllowed()
         val playable = track.takeIf {
@@ -3050,6 +3376,7 @@ class PlayerRepositoryImpl @Inject constructor(
     override suspend fun addToQueue(tracks: List<Track>): Boolean {
         if (tracks.isEmpty()) return false
         computer?.takeIf { it.current() != null }?.let { return it.add(tracks, next = false) }
+        if (refusedForStation()) return false
         val controller = ensureController() ?: return false
         val streamOk = streamAllowed()
         val playable = withContext(Dispatchers.IO) { tracks.filter { it.isPlayableForQueueAppend(streamOk) } }
@@ -3105,6 +3432,7 @@ class PlayerRepositoryImpl @Inject constructor(
 
     override suspend fun toggleShuffle() {
         if (computer?.toggleShuffle() == true) return
+        if (ghostQueueActive()) return changeGhostModes { it.copy(isShuffleEnabled = !it.isShuffleEnabled) }
         val controller = ensureController() ?: return
         controller.sendCustomCommand(
             SessionCommand(StashPlaybackService.COMMAND_TOGGLE_SHUFFLE, Bundle.EMPTY),
@@ -3114,6 +3442,18 @@ class PlayerRepositoryImpl @Inject constructor(
 
     override suspend fun cycleRepeatMode() {
         if (computer?.cycleRepeat() == true) return
+        if (ghostQueueActive()) {
+            // The service's own cycle (COMMAND_CYCLE_REPEAT).
+            return changeGhostModes {
+                it.copy(
+                    repeatMode = when (it.repeatMode) {
+                        RepeatMode.OFF -> RepeatMode.ALL
+                        RepeatMode.ALL -> RepeatMode.ONE
+                        RepeatMode.ONE -> RepeatMode.OFF
+                    },
+                )
+            }
+        }
         val controller = ensureController() ?: return
         controller.sendCustomCommand(
             SessionCommand(StashPlaybackService.COMMAND_CYCLE_REPEAT, Bundle.EMPTY),
@@ -3161,12 +3501,15 @@ class PlayerRepositoryImpl @Inject constructor(
     ): Boolean {
         val localPath = target.filePath
         val hasRecordedDownload = target.isDownloaded && !localPath.isNullOrBlank()
-        if (!hasRecordedDownload) return true
+        val own = if (hasRecordedDownload) null else target.ownFile()
+        if (!hasRecordedDownload && own == null) return true
 
         val knownTooSmall =
             target.fileSizeBytes in 1 until StashConstants.MIN_PLAYABLE_LOCAL_BYTES
-        val hasUsableLocal = !knownTooSmall && withContext(Dispatchers.IO) {
-            filePathExistsOnDisk(localPath)
+        val hasUsableLocal = if (own != null) {
+            withContext(Dispatchers.IO) { target.usableOwnFile() } != null
+        } else {
+            !knownTooSmall && withContext(Dispatchers.IO) { filePathExistsOnDisk(localPath.orEmpty()) }
         }
         if (hasUsableLocal) return true
 
@@ -3399,13 +3742,14 @@ class PlayerRepositoryImpl @Inject constructor(
             playGhostQueueFrom(index)
             return
         }
+        cascadeGuard.onUserTransport() // a deliberate pick, like Play
         val controller = ensureController() ?: return
         // A big queue: the rows are the window's slots. The window then slides around the new song.
         activeWindow(controller)?.let { window ->
             if (index !in 0 until window.count) return
             val target = currentQueueTracks.getOrNull(index)
             if (target == null || prepareExplicitTimelineTarget(controller, index, target)) {
-                controller.seekToDefaultPosition(index)
+                playSlot(controller, index)
             }
             return
         }
@@ -3415,7 +3759,7 @@ class PlayerRepositoryImpl @Inject constructor(
             if (slot !in 0 until controller.mediaItemCount) return
             val target = queueTrackAtTimelineIndex(controller, slot)
             if (target == null || prepareExplicitTimelineTarget(controller, slot, target)) {
-                controller.seekToDefaultPosition(slot)
+                playSlot(controller, slot)
             }
             return
         }
@@ -3428,7 +3772,7 @@ class PlayerRepositoryImpl @Inject constructor(
             )
             if (timelineIdx >= 0) {
                 if (prepareExplicitTimelineTarget(controller, timelineIdx, target)) {
-                    controller.seekToDefaultPosition(timelineIdx)
+                    playSlot(controller, timelineIdx)
                 }
             } else {
                 // The tapped queue row was dropped from the timeline by the
@@ -3443,9 +3787,19 @@ class PlayerRepositoryImpl @Inject constructor(
         if (index in 0 until controller.mediaItemCount) {
             val target = queueTrackAtTimelineIndex(controller, index)
             if (target == null || prepareExplicitTimelineTarget(controller, index, target)) {
-                controller.seekToDefaultPosition(index)
+                playSlot(controller, index)
             }
         }
+    }
+
+    /**
+     * Plays the queue row the user picked, from its start. A pick is a wish to hear the song, as a tap on it anywhere else:
+     * while the music was paused, or had stopped after songs that failed, the row was only marked and waited for Play.
+     * In a Listen Together session the room decides what plays, so there the pick is only passed on.
+     */
+    private fun playSlot(controller: MediaController, index: Int) {
+        controller.seekToDefaultPosition(index)
+        if (!inListenTogether) controller.play()
     }
 
     /**
@@ -3500,28 +3854,29 @@ class PlayerRepositoryImpl @Inject constructor(
         val ghost = _playerState.value
         val planIds = plan?.tracks?.map { it.id }.orEmpty()
         val planIdSet = planIds.toHashSet()
+        val row = if (tappedId == null) ghost.currentIndex else ghost.queue.map { it.id }.indexOfCopy(tappedId, tappedCopy)
         if (plan != null && ghost.queue.all { it.id in planIdSet }) {
             val start = tappedId?.let { planIds.indexOfCopy(it, tappedCopy) ?: planIds.indexOf(it) } ?: plan.startIndex
-            loadPlan(plan, start, if (tappedId == null) plan.positionMs else 0L, play)
+            loadPlan(plan, start, if (tappedId == null) plan.positionMs else 0L, play, row)
             return true
         }
-        val start = if (tappedId == null) {
-            ghost.currentIndex
-        } else {
-            ghost.queue.map { it.id }.indexOfCopy(tappedId, tappedCopy) ?: return true // the row has gone
-        }
+        val start = row ?: return true // the row has gone
+        // Shuffled here: the player gets the songs in their own order, so turning shuffle off there brings it back.
+        val rows = ghostOwnIds?.takeIf { ghost.isShuffleEnabled }?.let { ghost.rowsInOrderOf(it) }
+            ?: ghost.queue.indices.toList()
         val library = plan?.tracks.orEmpty().associate { it.id to it.toDomain() }
         val logical = currentQueueTracks.associateBy { it.id }
         val controller = ensureController()
         controller?.shuffleModeEnabled = ghost.isShuffleEnabled
         controller?.repeatMode = ghost.repeatMode.toPlayerRepeatMode()
         setQueueInternal(
-            tracks = ghost.queue.map { library[it.id] ?: logical[it.id] ?: it },
-            startIndex = start,
+            tracks = rows.map { ghost.queue[it] }.map { library[it.id] ?: logical[it.id] ?: it },
+            startIndex = rows.indexOf(start),
             startPositionMs = if (tappedId == null) ghost.positionMs else 0L,
             source = ghost.source,
             play = play,
             restore = true,
+            walk = ghost.walkFrom(start),
         )
         return true
     }
@@ -3567,6 +3922,85 @@ class PlayerRepositoryImpl @Inject constructor(
             }
         }
     }
+
+    /**
+     * Gives the empty player the shuffle and repeat the ghost shows, before a new queue starts over it. The player behind
+     * a ghost is a new one with both off: a playlist's Play All after a fresh start turned off the two the screen showed
+     * lit, and saved them as off. Nothing to do on a live queue, whose player has them.
+     */
+    private fun takeOverGhostModes(controller: MediaController) {
+        if (!ghostQueueActive()) return
+        val ghost = _playerState.value
+        controller.shuffleModeEnabled = ghost.isShuffleEnabled
+        controller.repeatMode = ghost.repeatMode.toPlayerRepeatMode()
+    }
+
+    /**
+     * Shuffle or repeat pressed on the ghost: on screen and in the saved session, for whatever loads next ([loadPlan],
+     * [takeOverGhostModes]). The service's own toggle turned a mode of the empty player that nothing showed or kept.
+     * Shuffle turned on shuffles what the ghost lists, at once: Up next stayed in the playlist's order until Play.
+     */
+    private suspend fun changeGhostModes(change: (PlayerState) -> PlayerState) {
+        val before = _playerState.value
+        val after = change(before)
+        if (after.isShuffleEnabled && !before.isShuffleEnabled) {
+            ghostOwnIds = before.queue.map { it.id }
+            _playerState.value = shuffledGhost(after)
+        } else {
+            _playerState.value = after
+        }
+        persistGhost { saved ->
+            val ghost = _playerState.value // as it is now: two quick presses both count
+            if (!ghost.isShuffleEnabled) unshuffleGhost(saved.queueTrackIds)
+            saved.copy(isShuffled = ghost.isShuffleEnabled, repeatMode = ghost.repeatMode)
+        }
+    }
+
+    /**
+     * The ghost's rows back in the queue's own order, which is how it is saved ([savedIds]): one kept from a stopped
+     * service lists Media3's shuffle walk (#468). One the saved queue doesn't hold whole (a radio's) goes back to how it
+     * was when shuffle was pressed on it, or is left alone.
+     */
+    private fun unshuffleGhost(savedIds: List<Long>) {
+        val ghost = _playerState.value
+        if (ghost.currentIndex !in ghost.queue.indices) return
+        val rows = ghost.rowsInOrderOf(savedIds) ?: ghostOwnIds?.let { ghost.rowsInOrderOf(it) } ?: return
+        _playerState.value = ghost.copy(
+            queue = rows.map(ghost.queue::get),
+            currentIndex = rows.indexOf(ghost.currentIndex),
+            shuffleTimelineSlots = null,
+        )
+    }
+
+    /** The ghost's songs in the order they had when shuffle was pressed on it. */
+    private var ghostOwnIds: List<Long>? = null
+
+    /** This queue's rows in the order [ids] has their songs in, copy by copy; null when [ids] doesn't hold them all. */
+    private fun PlayerState.rowsInOrderOf(ids: List<Long>): List<Int>? {
+        val places = ids.indices.groupByTo(HashMap()) { ids[it] }
+        val placeOf = queue.map { places[it.id]?.removeFirstOrNull() ?: return null }
+        return queue.indices.sortedBy { placeOf[it] }
+    }
+
+    /**
+     * [ghost] with its rows as shuffle will play them: the paused song first, so that every other one is still to come (as
+     * the service does for a live queue, [com.stash.core.media.service.ShuffleFromPlayingSong]), then the rest at random.
+     * [loadPlan] and [loadGhost] hand this order to the player. A big queue's rows are left: only a part of it is listed,
+     * and its whole order is shuffled when it plays ([rewindowForShuffle]).
+     */
+    private fun shuffledGhost(ghost: PlayerState): PlayerState {
+        val playing = ghost.queue.getOrNull(ghost.currentIndex) ?: return ghost
+        if (queueWindow != null) return ghost
+        return ghost.copy(
+            queue = listOf(playing) + ghost.queue.filterIndexed { i, _ -> i != ghost.currentIndex }.shuffled(),
+            currentIndex = 0,
+            shuffleTimelineSlots = null,
+        )
+    }
+
+    /** The order this ghost lists its songs in, from [row] on (the paused song's when null); null with shuffle off. */
+    private fun PlayerState.walkFrom(row: Int?): GhostWalk? =
+        if (isShuffleEnabled) GhostWalk(queue.map { it.id }, row ?: currentIndex) else null
 
     /** Position of the [copy]-th (0-based) occurrence of [id] in these ids, or null when there are fewer copies. */
     private fun List<Long>.indexOfCopy(id: Long, copy: Int): Int? =
@@ -3639,30 +4073,37 @@ class PlayerRepositoryImpl @Inject constructor(
         persistGhostQueue { queue.map { it.id } }
     }
 
+    /** Rewrites the persisted queue's ids through [edit], keeping its shuffle, repeat and source ([persistGhost]). */
+    private suspend fun persistGhostQueue(edit: (List<Long>) -> List<Long>) = persistGhost { saved ->
+        edit(saved.queueTrackIds).takeIf { it.isNotEmpty() }?.let { saved.copy(queueTrackIds = it) } ?: saved
+    }
+
     /**
-     * Rewrites the persisted queue's ids through [edit], keeping its shuffle, repeat and source.
-     * Not cancellable by the screen: the edit is on screen already. Skipped once the ghost has
-     * retired, when the live queue's own saves own the store.
+     * Rewrites the persisted queue, shuffle and repeat through [edit]. Not cancellable by the
+     * screen: the edit is on screen already. Skipped once the ghost has retired, when the live
+     * queue's own saves own the store.
      */
-    private suspend fun persistGhostQueue(edit: (List<Long>) -> List<Long>) {
+    private suspend fun persistGhost(edit: (SavedPlaybackState) -> SavedPlaybackState) {
         try {
             withContext(NonCancellable) {
                 restoreMutex.withLock {
                     if (!ghostQueueActive()) return@withLock
                     val saved = playbackStateStore.getLastPlaybackState() ?: return@withLock
                     if (!ghostQueueActive()) return@withLock // it retired during the read
-                    val ids = edit(saved.queueTrackIds)
-                    if (ids.isEmpty() || ids == saved.queueTrackIds) return@withLock
-                    playbackStateStore.saveQueue(ids, saved.isShuffled, saved.repeatMode, saved.source)
+                    val edited = edit(saved)
+                    if (edited == saved) return@withLock
+                    playbackStateStore.saveQueue(edited.queueTrackIds, edited.isShuffled, edited.repeatMode, edited.source)
                     // updateState's "already saved" check must compare against what is stored now.
-                    lastSavedQueueIds = ids
+                    lastSavedQueueIds = edited.queueTrackIds
+                    lastSavedShuffle = edited.isShuffled
+                    lastSavedRepeatMode = edited.repeatMode
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // The edit is on screen already; failing to keep it must not crash the swipe.
-            Log.w(TAG, "ghost queue: saving the edited queue failed", e)
+            // The edit is on screen already; failing to keep it must not crash the swipe or the press.
+            Log.w(TAG, "ghost queue: saving the edit failed", e)
         }
     }
 
@@ -3705,6 +4146,7 @@ class PlayerRepositoryImpl @Inject constructor(
         // that queue again.
         queueWindow?.removeIds(trackIds)
         currentQueueTracks = currentQueueTracks.filterNot { it.id in trackIds }
+        musicBeforeBroadcast?.evict(trackIds)
         val controller = controllerDeferred ?: return
         fun hit(i: Int): Boolean {
             val item = controller.getMediaItemAt(i)
@@ -3770,7 +4212,31 @@ class PlayerRepositoryImpl @Inject constructor(
             val state = controller.playbackState
             val activeStates = setOf(Player.STATE_BUFFERING, Player.STATE_READY)
             if (currentId == targetMediaId && state in activeStates) {
-                return StreamRoutingResult.Item(controller.currentMediaItem!!)
+                val playing = controller.currentMediaItem!!
+                // A Search tap can change the context of the same song. Keep its playback
+                // position and do not touch an existing station or a duplicate tap.
+                if (!radioActive && tapRadioSeedId != trackId && !listenTogetherOwnsQueue &&
+                    autoplayRadioPreference.songTapRadio.first() && streamAllowed() && connectivity.isConnected() &&
+                    !mobileDataBlocksStreams() && controller.repeatMode == Player.REPEAT_MODE_OFF &&
+                    controller.currentMediaItem?.mediaId == targetMediaId
+                ) {
+                    setQueueGeneration.incrementAndGet()
+                    libraryShuffleActive = false
+                    librarySnapshot = emptyList()
+                    dropWindow("song radio from Search")
+                    resetPlayHistory()
+                    currentSource = com.stash.core.model.PlaybackSource.Search
+                    sourceTrackIds = setOf(trackId)
+                    currentQueueTracks = listOfNotNull(currentQueueTracks.firstOrNull { it.id == trackId })
+                    autoplayTriedTrackId = null
+                    tapRadioSeedId = trackId
+                    val index = controller.currentMediaItemIndex
+                    if (index + 1 < controller.mediaItemCount) controller.removeMediaItems(index + 1, controller.mediaItemCount)
+                    if (index > 0) controller.removeMediaItems(0, index)
+                    controller.play()
+                    updateState(controller)
+                }
+                return StreamRoutingResult.Item(playing)
             }
         }
 
@@ -3814,6 +4280,19 @@ class PlayerRepositoryImpl @Inject constructor(
         explicit = explicit,
     )
 
+    /**
+     * Whether this row's download is the song [item] shows, and its file is there to play. A row found by the result's words
+     * may be another cut of the song (an album's, under a music video): the lengths tell, where both are known.
+     */
+    private suspend fun TrackEntity.isTheFileOf(item: TrackItem): Boolean {
+        val path = filePath
+        if (!isDownloaded || path.isNullOrBlank()) return false
+        val itemMs = (item.durationSeconds * 1000).toLong()
+        val sameLength = itemMs <= 0 || durationMs <= 0 || kotlin.math.abs(durationMs - itemMs) <= SAME_CUT_MS
+        if (youtubeId != item.videoId && !sameLength) return false
+        return withContext(Dispatchers.IO) { filePathExistsOnDisk(path) }
+    }
+
     private suspend fun playFromStreamInner(item: TrackItem, trackId: Long): StreamRoutingResult {
 
         // Search-tab tap: no library row yet, so synthesize a transient
@@ -3830,6 +4309,8 @@ class PlayerRepositoryImpl @Inject constructor(
         // the on-stream art swap below judges. The result's own thumbnail is a YouTube video frame,
         // so judging that replaced a good library cover with whatever copy the chain picked.
         val stored = trackDao.getById(trackId)
+        // Downloaded: its file plays, as from the song's album or the Library. Every tap in Search used to stream it again.
+        val onPhone = stored?.takeIf { it.isTheFileOf(item) }
         val transient = TrackEntity(
             id = trackId,
             title = item.title,
@@ -3853,7 +4334,7 @@ class PlayerRepositoryImpl @Inject constructor(
             explicit = item.explicit ?: stored?.explicit,
         )
         // The library row's length when the result has none: the add-on stream check judges a stub by it.
-        val result = buildMediaItemForTrack(transient, knownSongMs = stored?.durationMs ?: 0L)
+        val result = buildMediaItemForTrack(onPhone ?: transient, knownSongMs = stored?.durationMs ?: 0L)
         if (result is StreamRoutingResult.Item) {
             // Single-item replacement: drop the stale logical queue so the
             // queue display falls back to the (one-item) timeline.
@@ -3937,6 +4418,8 @@ class PlayerRepositoryImpl @Inject constructor(
                     .build()
             )
         }
+        val song = track.toDomain()
+        withContext(Dispatchers.IO) { song.usableOwnFile() }?.let { return StreamRoutingResult.Item(song.toOwnFileMediaItem(it)) }
         if (!streamAllowed()) return StreamRoutingResult.DownloadMode
         if (!connectivity.isConnected()) return StreamRoutingResult.NoConnectivity
         // A browser plays it: it finds the song itself (the cast wrapper hands it the song, not a stream). The placeholder
@@ -4054,6 +4537,7 @@ class PlayerRepositoryImpl @Inject constructor(
                             if (stream.isDash) putBoolean(EXTRA_STREAM_DASH, true)
                             stream.songMs?.let { putLong(EXTRA_STREAM_SONG_MS, it) }
                             if (stream.origin == "soundcloud") putBoolean(EXTRA_SOUNDCLOUD_PREVIEW, stream.isPreview)
+                            com.stash.core.media.streaming.StreamStamp.levelOnto(this, stream)
                             PlayingAs.stampOnto(this, stream)
                         })
                         .build()
@@ -4075,6 +4559,7 @@ class PlayerRepositoryImpl @Inject constructor(
      * under a stale "Radio: X" label.
      */
     private suspend fun playSingleMediaItem(mediaItem: MediaItem) {
+        setQueueGeneration.incrementAndGet()
         libraryShuffleActive = false
         librarySnapshot = emptyList()
         radioActive = false
@@ -4082,8 +4567,12 @@ class PlayerRepositoryImpl @Inject constructor(
         _radioSeedLabel.value = null
         autoplayTriedTrackId = null // a new queue, as in setQueueBuilding
         val controller = ensureController() ?: return
+        takeOverGhostModes(controller)
+        val tapRadio = autoplayRadioPreference.songTapRadio.first() && !listenTogetherOwnsQueue
         dropWindow("a single song replaced the queue")
         resetPlayHistory()
+        tapRadioSeedId = if (tapRadio) mediaItem.queueTrackId() else null
+        cascadeGuard.onUserTransport() // a new queue, as in setQueueBuilding
         controller.setMediaItem(mediaItem)
         controller.prepare()
         controller.play()
@@ -4207,7 +4696,13 @@ class PlayerRepositoryImpl @Inject constructor(
             if (queueWindow != null) windowUnconfirmed = true
             // #462: the kept snapshot becomes a paused ghost, or the reconnect's first
             // (empty) refresh wipes it and the app reopens to "Not Playing".
-            if (_playerState.value.currentTrack != null) {
+            if (_playerState.value.broadcast != null) {
+                // A paused station went with the service: the music it stood in front of shows again, paused, as after a cold start.
+                endOfStation()
+                _currentStation.value = null
+                _playerState.value = PlayerState()
+                seedGhostFromPersistedSession()
+            } else if (_playerState.value.currentTrack != null) {
                 ghostSession = true
                 // No spinner either: a snapshot taken mid-load would keep play disabled.
                 _playerState.value = _playerState.value.copy(isPlaying = false, isBuffering = false, playWhenReady = false)
@@ -4217,6 +4712,10 @@ class PlayerRepositoryImpl @Inject constructor(
 
     /** Listener that forwards Media3 player events into [_playerState]. */
     internal val playerListener = object : Player.Listener { // internal: test seam
+
+        override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+            controllerDeferred?.takeIf { it.currentMediaItem?.isBroadcast == true }?.let(::updateState)
+        }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             // Another song, or this one again: its first load is not a stall (resolveAgainIfBusyFallbackStalls).
@@ -4234,8 +4733,9 @@ class PlayerRepositoryImpl @Inject constructor(
             if (heldOverTrackId == null) holdOverIfFromGoneAddon(controller)
             // Safety net: keep the chosen speed across transitions / queue rebuilds. Not in a session,
             // where drift correction nudges the speed on purpose.
-            if (!listenTogetherOwnsQueue && controller.playbackParameters.speed != _playbackSpeed.value) {
-                controller.setPlaybackSpeed(_playbackSpeed.value)
+            val speed = if (mediaItem?.isBroadcast == true) 1f else _playbackSpeed.value
+            if (!listenTogetherOwnsQueue && controller.playbackParameters.speed != speed) {
+                controller.setPlaybackSpeed(speed)
             }
             // Defense in depth: the existing onPlayerError recovery catches
             // PlaybackException-driven failures, but some failure modes (audio
@@ -4312,6 +4812,9 @@ class PlayerRepositoryImpl @Inject constructor(
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
+            // The listener picked another place in the song: loading from there is a first load too, not a stall
+            // (resolveAgainIfBusyFallbackStalls). The player says so before it says it is buffering.
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) playedTrackId = null
             controllerDeferred?.let { updateState(it) }
         }
 
@@ -4322,6 +4825,8 @@ class PlayerRepositoryImpl @Inject constructor(
          */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             val controller = controllerDeferred ?: return
+            // Play after a stop, pressed outside the app (the notification, a headset, a car): it never comes through [play].
+            if (playWhenReady) cascadeGuard.onPlayAgain()
             updateState(controller)
             // Play on a paused song whose audio can't be decoded: it would only "play" in silence.
             if (playWhenReady && undecodableAudioFormat(controller.currentTracks) != null) checkUndecodableSoon()
@@ -4387,6 +4892,11 @@ class PlayerRepositoryImpl @Inject constructor(
         override fun onPlayerError(error: PlaybackException) {
             val controller = controllerDeferred
             val current = controller?.currentMediaItem
+            if (current?.isBroadcast == true) {
+                // No alternate song resolver or queue skip can repair a station that went offline.
+                updateState(controller)
+                return
+            }
             val failingTitle = current?.mediaMetadata?.title?.toString()
             val scheme = current?.localConfiguration?.uri?.scheme
             val streamOrigin = current?.mediaMetadata?.extras?.getString(EXTRA_STREAM_ORIGIN)
@@ -4459,6 +4969,28 @@ class PlayerRepositoryImpl @Inject constructor(
                     note("ADDON_REFUSED (another song's; prepared again)")
                     Log.i(TAG, "onPlayerError: a refusal of another song's add-on stream; playing track $failingId as it is")
                     controller.prepare()
+                }
+                return
+            }
+
+            // Nothing has the song while YouTube's search refuses this phone. Trying it again now would only ask the same
+            // sources again in silence, so it is no same-item retry: the queue moves on and the listener is told why. A run of
+            // such songs stops like any other. Paused, it is left as it is: nobody waits for it, and Play tries it again.
+            if (com.stash.core.media.streaming.YouTubeSearchRefusedException.isIn(error)) {
+                if (!resume) {
+                    note("SEARCH_REFUSED (paused, left as it is)")
+                    return
+                }
+                val verdict = cascadeGuard.onError(null)
+                note("SEARCH_REFUSED → $verdict")
+                Log.i(TAG, "onPlayerError: YouTube refuses searches and nothing else has track $failingId; verdict=$verdict")
+                if (verdict is StreamErrorCascadeGuard.Verdict.Halt) {
+                    controller?.pause()
+                    _userMessages.tryEmit(UnplayableMessages.SEARCH_REFUSED_STOPPED)
+                } else if (controller?.recoverOrStop(resume) == true) {
+                    _userMessages.tryEmit(UnplayableMessages.SEARCH_REFUSED_STOPPED)
+                } else if (cascadeGuard.firstNoticeInRun()) {
+                    _userMessages.tryEmit(UnplayableMessages.searchRefused(failingTitle))
                 }
                 return
             }
@@ -4564,7 +5096,19 @@ class PlayerRepositoryImpl @Inject constructor(
                         // is never consulted — YouTube slots then self-heal via
                         // RefreshingDataSource, while qbdlx slots get
                         // nothing. Closing that is a separate change.
-                        StreamErrorCascadeGuard.Verdict.RetrySameItem -> {
+                        //
+                        // A Mornye extension's kept song that can't be opened (its verification ran out, its service refuses:
+                        // on the Pixel 5, 12-29, two songs in a row, 30 s of silence): its slot may hold that very link, so
+                        // opening it again would only fail again, and the song was skipped. It is resolved again instead, once
+                        // like any retry: the extension answers at once that it can't, and the next source plays the song.
+                        StreamErrorCascadeGuard.Verdict.RetrySameItem -> if (
+                            controller != null && current != null && failingId != null &&
+                            com.stash.core.media.streaming.MornyeSongLostException.isIn(error)
+                        ) {
+                            Log.i(TAG, "onPlayerError: an extension's kept song for track $failingId can't be opened; resolving it again")
+                            val failedIndex = controller.currentMediaItemIndex
+                            scope.launch { resolveAgainAfterRefusal(controller, current, failedIndex, failingId) }
+                        } else {
                             current?.mediaMetadata?.extras
                                 ?.getLong(EXTRA_TRACK_ID, 0L)
                                 ?.takeIf { it != 0L }
@@ -4627,8 +5171,8 @@ class PlayerRepositoryImpl @Inject constructor(
     }
 
     /**
-     * The song the player has played (reached READY on) since it last moved to a song: buffering on
-     * it after that is a stall, not its first load ([resolveAgainIfBusyFallbackStalls]). Main thread.
+     * The song the player has played (reached READY on) since it last moved to a song, or to another
+     * place in it: buffering on it after that is a stall, not its first load ([resolveAgainIfBusyFallbackStalls]). Main thread.
      */
     private var playedTrackId: Long? = null
 
@@ -4686,6 +5230,9 @@ class PlayerRepositoryImpl @Inject constructor(
         val failedId = failedItem.mediaMetadata.extras
             ?.getLong(EXTRA_TRACK_ID, -1L) ?: return false
         if (isScannedTrackId(failedId)) return false
+        // The listener's own file: the song streams from now on.
+        val fromOwnFile = failedItem.mediaMetadata.extras?.getString(EXTRA_STREAM_ORIGIN) == OwnFiles.ORIGIN
+        if (fromOwnFile) failedItem.localConfiguration?.uri?.let { ownFiles?.markFailed(it.toString()) }
         // Download mode never streams: a broken download is skipped, not swapped for a stream.
         if (!streamAllowed()) return false
         if (!connectivity.isConnected()) return false
@@ -4739,7 +5286,7 @@ class PlayerRepositoryImpl @Inject constructor(
                 isrc = track.isrc,
             )
         }
-        val replacement = failedItem.buildUpon().setUri(
+        val replacement = (if (fromOwnFile) track.toStreamPlaceholderMediaItem() else failedItem).buildUpon().setUri(
             if (track.soundCloudId != null) placeholder.buildUpon().appendQueryParameter("sc", "1").build() else placeholder,
         ).build()
         replaceMediaItemKeepingShuffle(controller, failedIndex, replacement)
@@ -4947,10 +5494,11 @@ class PlayerRepositoryImpl @Inject constructor(
      * http(s) [scheme] is the obvious case (kennyy/squid/youtube), but a
      * non-null [streamOrigin] also counts: antra plays its FLAC from a
      * `file://` cache file yet is a stream. Downloaded rows play `file://`
-     * with NO stream origin, so they correctly read as not-streaming.
+     * with NO stream origin, so they correctly read as not-streaming. So does the listener's
+     * own file, whose origin says only that ([OwnFiles.ORIGIN]).
      */
     internal fun computeIsStreaming(scheme: String?, streamOrigin: String?): Boolean =
-        scheme == "http" || scheme == "https" || streamOrigin != null
+        scheme == "http" || scheme == "https" || (streamOrigin != null && streamOrigin != OwnFiles.ORIGIN)
 
     /**
      * The song and stream last stamped (track id and the stream's URL). Guards the stamp against
@@ -5074,8 +5622,10 @@ class PlayerRepositoryImpl @Inject constructor(
      * round-trip sticks. Cheap: one LRU lookup per state refresh, and it
      * short-circuits the moment the extras DO carry an origin.
      */
-    private fun withLiveStreamQuality(track: Track, item: MediaItem?): Track {
-        if (item?.localConfiguration?.uri?.scheme in listOf("file", "content")) return track
+    internal fun withLiveStreamQuality(track: Track, item: MediaItem?): Track {
+        val uri = item?.localConfiguration?.uri
+        if (uri?.scheme in listOf("file", "content")) return track
+        asOwnFile(track, uri)?.let { return it }
         if (track.streamOrigin != null && track.streamOrigin != "soundcloud") return track
         val trackId = item?.mediaMetadata?.extras?.getLong(EXTRA_TRACK_ID, 0L) ?: 0L
         if (trackId == 0L) return track
@@ -5091,6 +5641,24 @@ class PlayerRepositoryImpl @Inject constructor(
             streamOrigin = stream.origin ?: track.streamOrigin,
             soundCloudPreview = if (stream.origin == "soundcloud") stream.isPreview else track.soundCloudPreview,
             isDownloaded = if (stream.origin == "soundcloud") false else track.isDownloaded,
+        )
+    }
+
+    /**
+     * [track] with the format and origin of the listener's own file, when [uri] is a placeholder and "Play my own files first"
+     * has one for the song: the data source opens that file for it ([com.stash.core.media.streaming.LocalCopy]). A queue of
+     * this app's own names the file in the item ([toOwnFileMediaItem]); a session's song and a car's don't, and their badge
+     * read "OPUS" over a FLAC. Null for the host's other recording, which plays as a stream.
+     */
+    private fun asOwnFile(track: Track, uri: android.net.Uri?): Track? {
+        if (uri?.scheme != com.stash.core.media.streaming.STASH_RESOLVE_SCHEME || com.stash.core.media.streaming.isRowOverride(uri)) return null
+        val own = track.ownFile() ?: return null
+        return track.copy(
+            fileFormat = own.fileFormat.ifBlank { track.fileFormat },
+            bitsPerSample = null,
+            sampleRateHz = null,
+            qualityKbps = 0,
+            streamOrigin = OwnFiles.ORIGIN,
         )
     }
 
@@ -5115,6 +5683,20 @@ class PlayerRepositoryImpl @Inject constructor(
         )
     }
 
+    /** The order the last queue was sent with ([setQueueBuilding]), until the service's own timeline shows it. */
+    private var toldWalk: List<Int>? = null
+
+    /**
+     * [walk], the player's order under shuffle, or the one just sent ([toldWalk]) while the controller only has its own
+     * guess at the new timeline, the songs in their own order: Up next and the artwork went there and back on Play.
+     */
+    private fun asTold(walk: List<Int>?): List<Int>? {
+        val told = toldWalk ?: return walk
+        if (walk != null && walk.size == told.size && walk.withIndex().all { (i, slot) -> i == slot }) return told
+        toldWalk = null
+        return walk
+    }
+
     internal fun updateState(controller: MediaController) {
         // A ghost survives refreshes from an empty player (idle events, reconnects);
         // the first refresh that carries real items retires it.
@@ -5122,6 +5704,25 @@ class PlayerRepositoryImpl @Inject constructor(
             if (controller.mediaItemCount == 0) return
             ghostSession = false
         }
+        val live = controller.currentMediaItem
+        _currentStation.value = lastTuned?.takeIf { it.first == live?.mediaId }?.second
+        if (live?.isBroadcast == true) {
+            val metadata = controller.mediaMetadata
+            val failed = controller.playerError != null || controller.playbackState == Player.STATE_ENDED
+            // Keep the last music queue for resumption. A station is neither a queue row nor a YouTube video.
+            _playerState.value = PlayerState(
+                isPlaying = controller.isPlaying,
+                isStreaming = true,
+                isBuffering = controller.playbackState == Player.STATE_BUFFERING,
+                playWhenReady = controller.playWhenReady && !failed,
+                broadcast = broadcastInfo(
+                    live.mediaMetadata.station.toString(), metadata.title?.toString(), metadata.artist?.toString(), failed,
+                ),
+            )
+            return
+        }
+        // Starting music directly (including from another controller) supersedes the saved queue.
+        endOfStation()
         confirmWindow(controller)
         // Artwork upgrade for the playing track: see [maybeStampCurrentItemQuality].
         // It is now id-guarded so it runs once per track — its extras write does
@@ -5160,7 +5761,7 @@ class PlayerRepositoryImpl @Inject constructor(
             }.takeIf { it.size == controller.mediaItemCount }
         } else {
             null
-        }
+        }.let(::asTold)
         shuffledDisplayIndices = shuffledIndices
 
         // Display the LOGICAL queue (the Track list handed to setQueue), not
@@ -5331,6 +5932,9 @@ class PlayerRepositoryImpl @Inject constructor(
          * playback errors on the shared [TAG].
          */
         private const val STAMP_TAG = "StashQualityStamp"
+
+        /** How soon a live station says again that it has no queue ([refusedForStation]): about as long as the message shows. */
+        private const val REFUSAL_AGAIN_AFTER_MS = 3_000L
         private const val POSITION_UPDATE_INTERVAL_MS = 250L
 
         /** Auto-grow fires once the remaining queue tail drops below this many tracks. */
@@ -5367,6 +5971,9 @@ class PlayerRepositoryImpl @Inject constructor(
          * notification, a headset, Android Auto) does with its default maxSeekToPreviousPosition.
          */
         private const val RESTART_THRESHOLD_MS = 3_000L
+
+        /** How far a Search result's length may be from a downloaded row's to be the same cut of the song. */
+        private const val SAME_CUT_MS = 5_000L
     }
 
     /**
@@ -5383,7 +5990,7 @@ class PlayerRepositoryImpl @Inject constructor(
         if (isDownloaded && !localPath.isNullOrBlank() && filePathExistsOnDisk(localPath)) {
             return toMediaItem()
         }
-        return toStreamPlaceholderMediaItem()
+        return usableOwnFile()?.let { toOwnFileMediaItem(it) } ?: toStreamPlaceholderMediaItem()
     }
 
     /**
@@ -5418,13 +6025,32 @@ class PlayerRepositoryImpl @Inject constructor(
         // placeholder unless it is confirmed unavailable; Download mode leaves it out.
         return when {
             hasUsableLocal -> QueueEntryKind.FILE
-            isUnavailableForDisplay || !streamAllowed -> null
+            // The listener's own file plays, stream or no stream. As with a download, only the selected song's
+            // file is looked for: one that has gone is not offered again, and the song streams.
+            validateLocalFile && usableOwnFile() != null -> QueueEntryKind.PLACEHOLDER
+            // Asked last, and only for a song that wouldn't play otherwise: a big queue asks this 70k times.
+            isUnavailableForDisplay || !streamAllowed -> if (ownFile() != null) QueueEntryKind.PLACEHOLDER else null
             else -> QueueEntryKind.PLACEHOLDER
         }
     }
 
-    private fun Track.toQueueItemOfKind(kind: QueueEntryKind): MediaItem =
-        if (kind == QueueEntryKind.FILE) toMediaItem() else toStreamPlaceholderMediaItem()
+    private fun Track.toQueueItemOfKind(kind: QueueEntryKind): MediaItem = when (kind) {
+        QueueEntryKind.FILE -> toMediaItem()
+        QueueEntryKind.PLACEHOLDER -> ownFile()?.let { toOwnFileMediaItem(it) } ?: toStreamPlaceholderMediaItem()
+    }
+
+    /**
+     * This song, playing from the listener's own [file]: the song's own identity and words, so likes, plays and lyrics are
+     * the song's, and the file's address and format. Never "stream-only": it plays with no connection.
+     */
+    private fun Track.toOwnFileMediaItem(file: OwnFile): MediaItem {
+        val item = copy(filePath = file.uri).toMediaItem()
+        val extras = Bundle(item.mediaMetadata.extras ?: Bundle.EMPTY).apply {
+            putString(EXTRA_STREAM_ORIGIN, OwnFiles.ORIGIN)
+            if (file.fileFormat.isNotBlank()) putString(EXTRA_STREAM_CODEC, file.fileFormat)
+        }
+        return item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
+    }
 
     /** What [setQueueBuilding] hands the player. */
     private class InitialQueue(
@@ -5722,7 +6348,10 @@ internal fun trackIdentity(title: String, artist: String): String {
     return norm(title) + "|" + norm(artist)
 }
 
-/** What a queue entry plays from: its downloaded file, or a stream placeholder resolved when reached. */
+/**
+ * What a queue entry plays from: its downloaded file, or a stream placeholder resolved when reached (the listener's own
+ * file in its place when "Play my own files first" has one).
+ */
 private enum class QueueEntryKind { FILE, PLACEHOLDER }
 
 /** MediaMetadata extra: an All Songs file's format (its file extension), see [toScannedTrack]. */
@@ -5867,3 +6496,18 @@ internal fun savableQueueIds(ids: List<Long>): List<Long> =
  */
 internal fun isStillNextUp(currentIndex: Int, nextIndex: Int, timelineIndex: Int): Boolean =
     timelineIndex == nextIndex && timelineIndex != currentIndex
+
+/** The songs of the paused last session in the order the screen lists them under shuffle ([ids]); it starts at row [at]. */
+internal class GhostWalk(private val ids: List<Long>, private val at: Int) {
+    /**
+     * That order as slots of [items], the queue made from the same songs in their own order, which starts at [startSlot].
+     * A song that got no item (it can't play now) is passed over. Null when the two don't hold the same songs otherwise: the
+     * order is the service's then.
+     */
+    fun slots(items: List<MediaItem>, startSlot: Int): IntArray? {
+        val free = items.indices.filter { it != startSlot }.groupByTo(HashMap()) { items[it].queueTrackId() }
+        if (ids.getOrNull(at) != items.getOrNull(startSlot)?.queueTrackId()) return null
+        val order = ids.mapIndexedNotNull { row, id -> if (row == at) startSlot else free[id]?.removeFirstOrNull() }
+        return order.takeIf { it.size == items.size }?.toIntArray()
+    }
+}

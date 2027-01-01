@@ -1,0 +1,21 @@
+{
+  "name": "stash-discogs",
+  "version": "2.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker that signs the Android app's Discogs lookups, so the app can ask Discogs itself without holding the key's secret.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail",
+    "test": "node --no-warnings --test test/*.test.js",
+    "approve": "node approve.mjs",
+    "try": "node try.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.149.0"
+  }
+}

@@ -19,20 +19,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.LibraryAdd
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -40,10 +38,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.stash.core.common.extensions.pluralize
 import com.stash.core.data.link.LinkKind
 import com.stash.core.data.weblink.handoff.WireSong
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.OutlinedButton
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.ui.util.formatDuration
 import com.stash.core.ui.util.formatTotalDuration
@@ -86,7 +86,8 @@ fun LinkImportScreen(
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                 Text(
                     // A file has no service: just what it is.
-                    if (p.fromFile) stringResource(R.string.playlist_file_kind) else "${p.service} ${kindWord(p.kind)}",
+                    if (p.fromFile) stringResource(R.string.playlist_file_kind)
+                    else stringResource(R.string.link_import_kind_format, p.service, stringResource(kindWordRes(p.kind))),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -104,22 +105,22 @@ fun LinkImportScreen(
                 Text(
                     listOfNotNull(
                         p.byline ?: if (p.fromFile) stringResource(R.string.playlist_file_from) else null,
-                        pluralize(p.songs.size, "song").takeIf { p.kind != LinkKind.SONG },
+                        pluralStringResource(R.plurals.library_songs_count, p.songs.size, p.songs.size).takeIf { p.kind != LinkKind.SONG },
                         total.takeIf { it > 0 }?.let { if (p.kind == LinkKind.SONG) formatDuration(it) else formatTotalDuration(it) },
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (p.soundCloudSongs?.any { it.preview } == true) {
-                    Text("Previews are marked in your library and cannot be downloaded.", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.link_import_previews_note), style = MaterialTheme.typography.bodySmall)
                 }
                 if (p.partial) {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         if (p.service == "Spotify") {
-                            "Only the first ${p.songs.size} songs could be read. Connect Spotify in Settings to add the whole playlist."
+                            pluralStringResource(R.plurals.link_import_partial_spotify, p.songs.size, p.songs.size)
                         } else {
-                            "Only the first ${p.songs.size} songs could be read."
+                            pluralStringResource(R.plurals.link_import_partial, p.songs.size, p.songs.size)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = StashTheme.extendedColors.textTertiary,
@@ -135,7 +136,7 @@ fun LinkImportScreen(
                 Spacer(Modifier.height(12.dp))
                 Actions(s, onOpenPlaylist, viewModel::add)
                 if (p.fromList != null && s.added == null && s.progress == null) {
-                    TextButton(onClick = viewModel::openList) { Text("Add the whole playlist instead") }
+                    TextButton(onClick = viewModel::openList) { Text(stringResource(R.string.link_import_add_whole_playlist)) }
                 }
                 s.message?.let {
                     Spacer(Modifier.height(8.dp))
@@ -148,10 +149,11 @@ fun LinkImportScreen(
     }
 }
 
-private fun kindWord(kind: LinkKind) = when (kind) {
-    LinkKind.PLAYLIST -> "playlist"
-    LinkKind.ALBUM -> "album"
-    LinkKind.SONG -> "song"
+@androidx.annotation.StringRes
+private fun kindWordRes(kind: LinkKind): Int = when (kind) {
+    LinkKind.PLAYLIST -> R.string.link_kind_playlist
+    LinkKind.ALBUM -> R.string.link_kind_album
+    LinkKind.SONG -> R.string.link_kind_song
 }
 
 /** Download: keep the playlist it becomes on this phone (its Download switch, turned on with the add). */
@@ -159,9 +161,9 @@ private fun kindWord(kind: LinkKind) = when (kind) {
 private fun DownloadRow(on: Boolean, enabled: Boolean, kind: LinkKind, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.weight(1f)) {
-            Text("Download", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.library_download), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                if (kind == LinkKind.SONG) "Keep songs from links on this phone" else "Keep these songs on this phone",
+                stringResource(if (kind == LinkKind.SONG) R.string.link_import_download_song_desc else R.string.link_import_download_list_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -185,7 +187,7 @@ private fun Actions(s: LinkImportUiState.Ready, onOpenPlaylist: (Long) -> Unit, 
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "Adding… $done of ${pluralize(total, "song")}",
+                pluralStringResource(R.plurals.link_import_adding_progress, total, done, total),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -196,10 +198,10 @@ private fun Actions(s: LinkImportUiState.Ready, onOpenPlaylist: (Long) -> Unit, 
                 Spacer(Modifier.width(6.dp))
                 Text(
                     when {
-                        added.songsAdded > 0 -> "Added ${pluralize(added.songsAdded, "song")} to your library"
-                        savedAlbum && s.download -> "In your library already. Downloading"
-                        savedAlbum -> "In your library already"
-                        else -> "Already all in your library"
+                        added.songsAdded > 0 -> pluralStringResource(R.plurals.link_import_added_songs, added.songsAdded, added.songsAdded)
+                        savedAlbum && s.download -> stringResource(R.string.link_import_already_downloading)
+                        savedAlbum -> stringResource(R.string.link_import_already_in_library)
+                        else -> stringResource(R.string.link_import_all_in_library)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -211,7 +213,7 @@ private fun Actions(s: LinkImportUiState.Ready, onOpenPlaylist: (Long) -> Unit, 
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(vertical = 12.dp),
                 shape = RoundedCornerShape(12.dp),
-            ) { Text("Open in your library") }
+            ) { Text(stringResource(R.string.link_import_open_in_library)) }
         }
         else -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             if (!savedAlbum || s.download) Button(
@@ -225,11 +227,13 @@ private fun Actions(s: LinkImportUiState.Ready, onOpenPlaylist: (Long) -> Unit, 
                 // In the library already (pasted before): adding again brings only what it lacks. A saved album is
                 // never saved twice (LinkImporter.add): Download keeps the copy already here on the phone.
                 Text(
-                    when {
-                        savedAlbum -> "Download"
-                        s.existingId != null && s.preview.kind != LinkKind.SONG -> "Add what's new"
-                        else -> "Add to library"
-                    },
+                    stringResource(
+                        when {
+                            savedAlbum -> R.string.library_download
+                            s.existingId != null && s.preview.kind != LinkKind.SONG -> R.string.link_import_add_whats_new
+                            else -> R.string.link_import_add_to_library
+                        },
+                    ),
                 )
             }
             if (s.existingId != null) {
@@ -238,7 +242,7 @@ private fun Actions(s: LinkImportUiState.Ready, onOpenPlaylist: (Long) -> Unit, 
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(vertical = 12.dp),
                     shape = RoundedCornerShape(12.dp),
-                ) { Text("Open") }
+                ) { Text(stringResource(R.string.library_open)) }
             }
         }
     }

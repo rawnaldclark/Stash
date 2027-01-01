@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +73,7 @@ import com.stash.core.ui.theme.StashTheme
  * @param onLongPress Optional long-press on the card body (the pager's Your-mix pages use it to open
  *   the mix action sheet).
  * @param loading  When true, render a shimmer skeleton instead of the card body.
+ * @param picture  Drawn in the cover's place (a mix's record); the card still takes its colour from [artUrl].
  */
 @Composable
 fun DiscoverHeroCard(
@@ -84,6 +87,7 @@ fun DiscoverHeroCard(
     onLongPress: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     loading: Boolean = false,
+    picture: (@Composable () -> Unit)? = null,
 ) {
     if (loading) {
         ShimmerPlaceholder(
@@ -100,7 +104,8 @@ fun DiscoverHeroCard(
         onClick = onOpen,
         onLongClick = onLongPress,
     ) { roles ->
-        Box(
+        if (picture != null) Box(Modifier.size(DiscoverHeroCoverSize), contentAlignment = Alignment.Center) { picture() }
+        else Box(
             modifier = Modifier
                 .size(DiscoverHeroCoverSize)
                 .clip(DiscoverHeroCoverShape)
@@ -136,6 +141,7 @@ fun DiscoverHeroCard(
             Box(
                 modifier = Modifier
                     .size(44.dp)
+                    .tvFocusRing(CircleShape)
                     .clip(CircleShape)
                     .background(roles.accent)
                     .clickable(role = Role.Button, onClick = onPlay),
@@ -151,29 +157,34 @@ fun DiscoverHeroCard(
             if (onCreateMix != null) {
                 // The ring is small, but its tap area spans the play disc's width and the rest of
                 // the cover's height (44 x 36 dp).
+                val press = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
                         .size(width = 44.dp, height = 36.dp)
                         .clickable(
-                            interactionSource = null,
-                            indication = ripple(bounded = false, radius = 18.dp),
+                            interactionSource = press,
+                            // Its tint would lie over a TV's ring, which shows the highlight by itself.
+                            indication = if (isTv()) null else ripple(bounded = false, radius = 18.dp),
                             role = Role.Button,
                             onClick = onCreateMix,
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.85f)), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Create a mix",
-                            tint = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(18.dp),
-                        )
+                    // A TV's highlight goes round the small ring, not round the wider tap area.
+                    Box(Modifier.size(36.dp).tvFocusRingOf(press, CircleShape), contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.85f)), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Create a mix",
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -207,10 +218,10 @@ fun DiscoverHeroFrame(
             .fillMaxWidth()
             .height(DiscoverHeroHeight)
             .shadow(StashElevation.Hero, shape, clip = false)
+            // A TV's remote gets to the buttons on the card from the card itself: right goes in, left comes back out.
+            .then(if (onClick != null) Modifier.tvInnerButtons().tvFocusRing(shape) else Modifier)
             .clip(shape)
-            .then(
-                if (onClick != null) Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick) else Modifier,
-            ),
+            .then(if (onClick != null) Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick) else Modifier),
     ) {
         BlurredCoverBackdrop(model = backdrop, modifier = Modifier.matchParentSize())
         Row(

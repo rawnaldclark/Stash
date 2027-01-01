@@ -296,9 +296,10 @@ class ArtistProfileViewModel @Inject constructor(
             }
 
             var appended = popularTracks.size
+            // Play Artist plays from the artist: Home's "Your listening" shows its songs one by one.
+            val source = PlaybackSource.Artist(artistName)
             if (popularTracks.isNotEmpty()) {
-                // Play Artist plays from the artist: Home's "Your listening" shows its songs one by one.
-                playerRepository.setQueue(popularTracks, startIndex = 0, source = PlaybackSource.Artist(artistName))
+                playerRepository.setQueue(popularTracks, startIndex = 0, source = source)
             }
 
             val catalog = state.albums + state.singles
@@ -328,8 +329,10 @@ class ArtistProfileViewModel @Inject constructor(
                 }
 
                 if (appended == 0) {
-                    playerRepository.setQueue(albumTracks, startIndex = 0, source = PlaybackSource.Artist(artistName))
+                    playerRepository.setQueue(albumTracks, startIndex = 0, source = source)
                 } else {
+                    // Something else plays by now, or a friend's session does: the rest of the catalog isn't for that queue.
+                    if (playerRepository.queueReplaced(source)) break
                     playerRepository.addToQueue(albumTracks)
                 }
                 appended += albumTracks.size
@@ -434,7 +437,7 @@ class ArtistProfileViewModel @Inject constructor(
             // Cross-reference Popular against the local DB so already-downloaded
             // rows paint with the green checkmark — mirrors SearchViewModel's
             // refreshDownloadedIds path for the sectioned results list.
-            viewModelScope.launch { delegate.refreshDownloadedIds(videoIds) }
+            delegate.refreshDownloadedIds(videoIds)
         }
         PerfLog.d {
             "ArtistProfile paint after ${SystemClock.elapsedRealtime() - t0}ms (status=$status)"

@@ -1,5 +1,6 @@
 package com.stash.feature.library
 
+import android.content.res.Resources
 import androidx.lifecycle.SavedStateHandle
 import com.stash.core.data.db.dao.DiscoveryQueueDao
 import com.stash.core.data.db.dao.StashMixRecipeDao
@@ -25,6 +26,10 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.doSuspendableAnswer
@@ -46,8 +51,11 @@ import org.mockito.kotlin.whenever
  * + Dispatchers.setMain/resetMain, runTest{}, mockito-kotlin, runCurrent().
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
 class PlaylistDetailViewModelTest {
 
+    private val resources: Resources by lazy { RuntimeEnvironment.getApplication().resources }
     private val dispatcher = StandardTestDispatcher()
 
     @Before fun setUp() { Dispatchers.setMain(dispatcher) }
@@ -156,17 +164,17 @@ class PlaylistDetailViewModelTest {
 
     @Test fun `the button says Download, then Downloading n of m, then Downloaded`() = runTest {
         val someMissing = listOf(track(1L, downloaded = true), track(2L), track(3L))
-        assertEquals("Download", downloadButton(playlist(), tracks = someMissing)?.label)
+        assertEquals("Download", downloadButton(playlist(), tracks = someMissing)?.label(resources))
 
         val downloading = checkNotNull(downloadButton(playlist(keepOffline = true), tracks = someMissing))
         assertEquals(DownloadButtonState(on = true, downloaded = 1, total = 3), downloading)
         assertEquals(false, downloading.complete)
-        assertEquals("Downloading 1 of 3", downloading.label)
+        assertEquals("Downloading 1 of 3", downloading.label(resources))
 
         val allThere = listOf(track(1L, downloaded = true), track(2L, downloaded = true))
         val done = checkNotNull(downloadButton(playlist(keepOffline = true), tracks = allThere))
         assertEquals(true, done.complete)
-        assertEquals("Downloaded", done.label)
+        assertEquals("Downloaded", done.label(resources))
     }
 
     @Test fun `a song that won't download leaves the count, so a finished playlist says Downloaded`() = runTest {
@@ -174,14 +182,14 @@ class PlaylistDetailViewModelTest {
         val tracks = (1L..12L).map { track(it, downloaded = it <= 11) }
         val button = checkNotNull(downloadButton(playlist(keepOffline = true), tracks = tracks, givenUp = listOf(12L)))
         assertEquals(DownloadButtonState(on = true, downloaded = 11, total = 11), button)
-        assertEquals("Downloaded", button.label)
+        assertEquals("Downloaded", button.label(resources))
     }
 
     @Test fun `a given-up song leaves the total, a pending one still counts`() = runTest {
         // 12 songs: 10 downloaded, 1 given up, 1 pending (say, waiting for Wi-Fi).
         val tracks = (1L..12L).map { track(it, downloaded = it <= 10) }
         val button = checkNotNull(downloadButton(playlist(keepOffline = true), tracks = tracks, givenUp = listOf(11L)))
-        assertEquals("Downloading 10 of 11", button.label)
+        assertEquals("Downloading 10 of 11", button.label(resources))
     }
 
     @Test fun `the list, the download button and the build state share one tracks query`() = runTest {
@@ -237,16 +245,16 @@ class PlaylistDetailViewModelTest {
         val someMissing = listOf(track(1L, downloaded = true), track(2L), track(3L))
         val stalled = checkNotNull(downloadButton(playlist(keepOffline = true), tracks = someMissing, queued = false))
         assertEquals(true, stalled.stalled)
-        assertEquals("Download 2 more", stalled.label)
+        assertEquals("Download 2 more", stalled.label(resources))
         // In Download mode a synced playlist is on too.
         val synced = downloadButton(playlist(syncEnabled = true), streamOnly = false, tracks = someMissing, queued = false)
-        assertEquals("Download 2 more", synced?.label)
+        assertEquals("Download 2 more", synced?.label(resources))
         // While one of them is queued or running (a Pause included), it still says Downloading.
-        assertEquals("Downloading 1 of 3", downloadButton(playlist(keepOffline = true), tracks = someMissing)?.label)
+        assertEquals("Downloading 1 of 3", downloadButton(playlist(keepOffline = true), tracks = someMissing)?.label(resources))
         // Off, or every song there: as before.
-        assertEquals("Download", downloadButton(playlist(), tracks = someMissing, queued = false)?.label)
+        assertEquals("Download", downloadButton(playlist(), tracks = someMissing, queued = false)?.label(resources))
         val allThere = listOf(track(1L, downloaded = true))
-        assertEquals("Downloaded", downloadButton(playlist(keepOffline = true), tracks = allThere, queued = false)?.label)
+        assertEquals("Downloaded", downloadButton(playlist(keepOffline = true), tracks = allThere, queued = false)?.label(resources))
     }
 
     @Test fun `a tap on Download n more queues the songs and stays on, and Turn off turns it off`() = runTest {
@@ -275,7 +283,7 @@ class PlaylistDetailViewModelTest {
         val vm = buildVm(musicRepository = music, sharedMixRepository = shared, downloadQueueDao = nothingQueued())
         backgroundScope.launch { vm.downloadButton.collect {} }
         runCurrent()
-        assertEquals("Download 1 more", vm.downloadButton.value?.label)
+        assertEquals("Download 1 more", vm.downloadButton.value?.label(resources))
         vm.toggleDownload()
         runCurrent()
         org.mockito.kotlin.verifyBlocking(shared) { setDownload(1L, true) }
@@ -289,17 +297,17 @@ class PlaylistDetailViewModelTest {
     @Test fun `the offer counts only the songs a tap would queue, and with none the playlist reads Downloaded`() = runTest {
         val someMissing = listOf(track(1L, downloaded = true), track(2L), track(3L))
         val one = checkNotNull(downloadButton(playlist(keepOffline = true), tracks = someMissing, queued = false, toQueue = 1))
-        assertEquals("Download 1 more", one.label)
+        assertEquals("Download 1 more", one.label(resources))
 
         val none = checkNotNull(downloadButton(playlist(keepOffline = true), tracks = someMissing, queued = false, toQueue = 0))
         assertEquals(false, none.stalled)
-        assertEquals("Downloaded", none.label)
+        assertEquals("Downloaded", none.label(resources))
     }
 
     @Test fun `a SoundCloud preview never downloads, so it leaves the count`() = runTest {
         val tracks = listOf(track(1L, downloaded = true), track(2L), track(3L, preview = true))
-        assertEquals("Downloading 1 of 2", downloadButton(playlist(keepOffline = true), tracks = tracks)?.label)
-        assertEquals("Download 1 more", downloadButton(playlist(keepOffline = true), tracks = tracks, queued = false)?.label)
+        assertEquals("Downloading 1 of 2", downloadButton(playlist(keepOffline = true), tracks = tracks)?.label(resources))
+        assertEquals("Download 1 more", downloadButton(playlist(keepOffline = true), tracks = tracks, queued = false)?.label(resources))
     }
 
     @Test fun `a tap's message counts what it queued, and says so when that is nothing`() = runTest {
@@ -338,18 +346,18 @@ class PlaylistDetailViewModelTest {
         )
         backgroundScope.launch { vm.downloadButton.collect {} }
         runCurrent()
-        assertEquals("Download", vm.downloadButton.value?.label)
+        assertEquals("Download", vm.downloadButton.value?.label(resources))
 
         vm.toggleDownload()
         runCurrent()
         assertEquals(true, vm.downloadButton.value?.on)
         assertEquals(false, vm.downloadButton.value?.stalled)
-        assertEquals("Downloading 1 of 3", vm.downloadButton.value?.label)
+        assertEquals("Downloading 1 of 3", vm.downloadButton.value?.label(resources))
 
         filed.complete(Unit)
         runCurrent()
         assertEquals(false, vm.downloadButton.value?.stalled)
-        assertEquals("Downloading 1 of 3", vm.downloadButton.value?.label)
+        assertEquals("Downloading 1 of 3", vm.downloadButton.value?.label(resources))
     }
 
     @Test fun `a tap on a followed mix's button goes through the shared-mix repository`() = runTest {
@@ -717,6 +725,150 @@ class PlaylistDetailViewModelTest {
     }
 
     // ------------------------------------------------------------------
+    // Sort, name, and a playlist with nothing in it
+    // ------------------------------------------------------------------
+
+    private val mine = com.stash.core.model.Playlist(
+        id = 1L, name = "Road trip", source = com.stash.core.model.MusicSource.BOTH, sourceId = "custom_1",
+    )
+
+    /** In the playlist's own order. */
+    private val songs = listOf(
+        Track(id = 3L, title = "Charlie", artist = "Zed", playCount = 1, isDownloaded = true),
+        Track(id = 1L, title = "alpha", artist = "ABBA", playCount = 7),
+        Track(id = 2L, title = "Bravo", artist = "Drake", isDownloaded = true),
+    )
+
+    private fun libraryWith(tracks: List<Track>, playlist: com.stash.core.model.Playlist = mine) = musicRepoMock().stub {
+        on { getSongsByPlaylist(any()) } doReturn flowOf(tracks)
+        on { observePlaylist(any()) } doReturn flowOf(playlist)
+        onBlocking { getPlaylistWithTracks(1L) } doReturn playlist
+    }
+
+    private fun orderDaoMock(): com.stash.core.data.db.dao.PlaylistOrderDao = mock {
+        on { observeIsCustom(any()) } doReturn flowOf(false)
+        on { observeWhenAdded(1L) } doReturn flowOf(
+            listOf(3L, 1L, 2L).mapIndexed { i, id -> com.stash.core.data.db.dao.PlaylistSongAdded(id, addedAt = 100L + i, position = i) },
+        )
+    }
+
+    private fun sortStore(saved: SortOrder? = null): LibraryPreferencesStore = mock {
+        onBlocking { getPlaylistSort("custom_1") } doReturn saved
+    }
+
+    private fun PlaylistDetailViewModel.shownIds() = uiState.value.tracks.map { it.id }
+
+    @Test
+    fun the_page_lists_and_plays_in_the_order_picked_and_saves_it() = runTest {
+        val store = sortStore()
+        val player = playerRepoMock()
+        val vm = buildVm(playerRepository = player, musicRepository = libraryWith(songs), orderDao = orderDaoMock(), libraryPreferencesStore = store)
+        backgroundScope.launch { vm.uiState.collect {} }
+        runCurrent()
+        assertEquals(SortOrder.PLAYLIST_ORDER, vm.uiState.value.sortOrder)
+        assertEquals(listOf(3L, 1L, 2L), vm.shownIds())
+
+        for ((order, ids) in mapOf(
+            SortOrder.ALPHABETICAL to listOf(1L, 2L, 3L),
+            SortOrder.MOST_PLAYED to listOf(1L, 3L, 2L),
+            SortOrder.RECENT to listOf(2L, 1L, 3L),
+            SortOrder.PLAYLIST_ORDER to listOf(3L, 1L, 2L),
+            SortOrder.ARTIST to listOf(1L, 2L, 3L),
+        )) {
+            vm.setSortOrder(order)
+            runCurrent()
+            assertEquals("$order", order, vm.uiState.value.sortOrder)
+            assertEquals("$order", ids, vm.shownIds())
+            org.mockito.kotlin.verifyBlocking(store) { setPlaylistSort("custom_1", order) }
+        }
+
+        vm.playAll()
+        runCurrent()
+        val queued = org.mockito.kotlin.argumentCaptor<List<Track>>()
+        org.mockito.kotlin.verifyBlocking(player) { setQueue(queued.capture(), eq(0), any()) }
+        assertEquals(listOf(1L, 2L, 3L), queued.firstValue.map { it.id })
+    }
+
+    @Test
+    fun the_page_opens_in_the_saved_order_never_showing_another_first() = runTest {
+        val vm = buildVm(
+            musicRepository = libraryWith(songs), orderDao = orderDaoMock(), libraryPreferencesStore = sortStore(SortOrder.RECENT),
+        )
+        val seen = mutableListOf<List<Long>>()
+        backgroundScope.launch { vm.uiState.collect { if (!it.isLoading) seen += it.tracks.map { t -> t.id } } }
+        runCurrent()
+        assertEquals(listOf(listOf(2L, 1L, 3L)), seen.distinct())
+    }
+
+    @Test
+    fun an_unreadable_sort_opens_the_page_in_the_playlists_own_order() = runTest {
+        val store = mock<LibraryPreferencesStore> { onBlocking { getPlaylistSort(any()) } doThrow IllegalStateException("corrupt") }
+        val vm = buildVm(musicRepository = libraryWith(songs), libraryPreferencesStore = store)
+        backgroundScope.launch { vm.uiState.collect {} }
+        runCurrent()
+        assertEquals(listOf(3L, 1L, 2L), vm.shownIds())
+    }
+
+    @Test
+    fun edit_order_goes_back_to_the_playlists_own_order() = runTest {
+        val store = sortStore(SortOrder.ALPHABETICAL)
+        val vm = buildVm(musicRepository = libraryWith(songs), libraryPreferencesStore = store)
+        backgroundScope.launch { vm.uiState.collect {} }
+        runCurrent()
+        assertEquals(listOf(1L, 2L, 3L), vm.shownIds())
+        vm.startEditOrder()
+        runCurrent()
+        assertEquals(true, vm.editingOrder.value)
+        assertEquals(listOf(3L, 1L, 2L), vm.shownIds())
+        org.mockito.kotlin.verifyBlocking(store) { setPlaylistSort("custom_1", SortOrder.PLAYLIST_ORDER) }
+    }
+
+    @Test
+    fun a_saved_album_keeps_its_own_order_whatever_was_saved() = runTest {
+        val album = mine.copy(sourceId = "album:qobuz:1")
+        val store = mock<LibraryPreferencesStore> { onBlocking { getPlaylistSort(any()) } doReturn SortOrder.ALPHABETICAL }
+        val vm = buildVm(musicRepository = libraryWith(songs, album), libraryPreferencesStore = store)
+        backgroundScope.launch { vm.uiState.collect {} }
+        runCurrent()
+        assertEquals(listOf(3L, 1L, 2L), vm.shownIds())
+    }
+
+    @Test
+    fun no_songs_means_the_playlist_is_empty_not_that_download_mode_hides_them() = runTest {
+        val empty = buildVm(musicRepository = libraryWith(emptyList()))
+        backgroundScope.launch { empty.uiState.collect {} }
+        val hidden = buildVm(
+            musicRepository = libraryWith(listOf(track(1L))),
+            streamingPreference = mock {
+                onBlocking { current() } doReturn false
+                on { enabled } doReturn flowOf(false)
+            },
+        )
+        backgroundScope.launch { hidden.uiState.collect {} }
+        runCurrent()
+        assertEquals(true, empty.uiState.value.noSongs)
+        assertEquals(emptyList<Long>(), hidden.shownIds())
+        assertEquals(false, hidden.uiState.value.noSongs)
+    }
+
+    @Test
+    fun a_rename_goes_to_the_library_and_a_refusal_says_so() = runTest {
+        val music = libraryWith(songs).stub {
+            onBlocking { renamePlaylist(1L, "Summer") } doReturn true
+            onBlocking { renamePlaylist(1L, "Nope") } doReturn false
+        }
+        val vm = buildVm(musicRepository = music)
+        val messages = collectMessages(vm)
+        vm.renamePlaylist("Summer")
+        runCurrent()
+        org.mockito.kotlin.verifyBlocking(music) { renamePlaylist(1L, "Summer") }
+        assertEquals(emptyList<String>(), messages)
+        vm.renamePlaylist("Nope")
+        runCurrent()
+        assertEquals(listOf("Couldn't rename this playlist. Try again."), messages)
+    }
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
 
@@ -802,8 +954,11 @@ class PlaylistDetailViewModelTest {
             on { observeGivenUpTrackIds(any()) } doReturn flowOf(emptyList())
             on { observeHasQueuedSongs(any()) } doReturn flowOf(true)
         },
+        orderDao: com.stash.core.data.db.dao.PlaylistOrderDao = mock { on { observeIsCustom(any()) } doReturn flowOf(false) },
+        libraryPreferencesStore: LibraryPreferencesStore? = null,
     ): PlaylistDetailViewModel = PlaylistDetailViewModel(
         savedStateHandle = savedStateHandle,
+        context = RuntimeEnvironment.getApplication(),
         musicRepository = musicRepository,
         playerRepository = playerRepository,
         playlistImageHelper = playlistImageHelper,
@@ -813,6 +968,7 @@ class PlaylistDetailViewModelTest {
         discoveryQueueDao = discoveryQueueDao,
         sharedMixRepository = sharedMixRepository,
         downloadQueueDao = downloadQueueDao,
-        orderDao = mock { on { observeIsCustom(any()) } doReturn flowOf(false) },
-    )
+        orderDao = orderDao,
+        libraryPreferencesStore = libraryPreferencesStore,
+    ).apply { sortDispatcher = dispatcher }
 }

@@ -33,6 +33,12 @@ class FakeMirrorLibrary : MirrorLibrary {
         /** This phone's own cover (a JPEG the mirror carries), or null; [otherArt]: a picture the mirror doesn't carry (a service's). */
         var cover: ByteArray? = null,
         var otherArt: Boolean = false,
+        /** The mirror id it was written here as a new playlist for (as the real library's `custom_sync_` source id), or null. */
+        var copyOf: String? = null,
+        /** Its page's Download switch. */
+        var keepOffline: Boolean = false,
+        /** What [copyOf] was before [release]. */
+        var was: String? = null,
     )
 
     /**
@@ -46,6 +52,12 @@ class FakeMirrorLibrary : MirrorLibrary {
     val plays = mutableListOf<PlayRec<WireSong>>()
     val playlists = linkedMapOf<Long, Pl>()
     private var nextId = 100L
+
+    /** This phone's lists the mirror never sends, as Send to computer's file names them, with whether each is shown ([listsHere]). */
+    val lists = mutableMapOf<String, Boolean>()
+
+    /** The playlists here the listener doesn't see ([shownNow]): a service's list switched off in Download mode, say. */
+    val hidden = mutableSetOf<Long>()
 
     /** Titles this library can't hold (no row could be made for them here). */
     val unholdable = mutableSetOf<String>()
@@ -84,9 +96,9 @@ class FakeMirrorLibrary : MirrorLibrary {
 
     fun likedTitles() = liked.map { it.s.title }.toSet()
 
-    fun addPlaylist(name: String, items: List<WireSong>, ro: Boolean = false, createdAt: Long = 0): Long {
+    fun addPlaylist(name: String, items: List<WireSong>, ro: Boolean = false, createdAt: Long = 0, copyOf: String? = null): Long {
         val id = nextId++
-        playlists[id] = Pl(name, items, ro, createdAt = createdAt)
+        playlists[id] = Pl(name, items, ro, createdAt = createdAt, copyOf = copyOf)
         return id
     }
 
@@ -169,7 +181,11 @@ class FakeMirrorLibrary : MirrorLibrary {
         plays.removeAll { it.playedAt < before && (it.origin != null || it.playedAt >= floor) }
     }
 
-    override suspend fun playlists() = playlists.map { (id, p) -> LocalPlaylist(id, p.name, p.createdAt, p.ro, p.follow, p.items.size) }
+    override suspend fun playlists() = playlists.map { (id, p) -> LocalPlaylist(id, p.name, p.createdAt, p.ro, p.follow, p.items.size, p.copyOf, p.keepOffline, p.was) }
+
+    override suspend fun listsHere(ids: Set<String>) = lists.filterKeys { it in ids }
+
+    override suspend fun shownNow() = playlists.keys - hidden
 
     override suspend fun playlist(localId: Long) =
         playlists[localId]?.let { LocalVersion(it.name, it.items, it.follow, it.ro, it.held, it.overCap, order = it.items.map { s -> idOf(s.title) }) }
@@ -183,20 +199,55 @@ class FakeMirrorLibrary : MirrorLibrary {
     /** The next putPlaylist throws, as a matcher batch that failed (nothing written). */
     var failPut = false
 
+    /** Runs before each playlist is written, with its name: a run stopped there leaves what a killed app does. */
+    var beforePut: ((String) -> Unit)? = null
+
     override suspend fun putPlaylist(localId: Long?, mirrorId: String, name: String, items: List<WireSong>, shown: List<Long>?): PutPlaylist {
         if (failPut) throw com.stash.core.data.weblink.handoff.MirrorMatchException(IllegalStateException("db"))
+        beforePut?.invoke(name)
         putShown += shown
         // A song this library can't hold, and a repeat (one row per song, as the real library keeps it), aren't held.
         val seen = HashSet<String>()
         val held = items.map { it.title !in unholdable && seen.add(it.title) }
         val kept = items.filterIndexed { i, _ -> held[i] }
-        val p = localId?.let { playlists[it] }
-        if (p != null) {
+        // As the real library: one it made for that id before is found by it when no number is given.
+        val id = localId?.takeIf { it in playlists } ?: playlists.entries.firstOrNull { it.value.copyOf == mirrorId }?.key
+        if (id != null) {
+            val p = playlists.getValue(id)
             p.name = name
             p.items = kept
-            return PutPlaylist(localId, held)
+            return PutPlaylist(id, held)
         }
-        return PutPlaylist(addPlaylist(name, kept), held)
+        return PutPlaylist(addPlaylist(name, kept, copyOf = mirrorId), held)
+    }
+
+    override suspend fun forget() = playlists.values.forEach { it.copyOf = null }
+
+    override suspend fun release() = playlists.values.forEach { p ->
+        p.was = p.copyOf ?: p.was
+        p.copyOf = null
+    }
+
+    /** Runs before a playlist gets its lasting id back, with its number and that id. */
+    var beforeKeyBack: ((Long, String) -> Unit)? = null
+
+    override suspend fun takeKeyBack(localId: Long, mirrorId: String) {
+        beforeKeyBack?.invoke(localId, mirrorId)
+        val p = playlists[localId]?.takeIf { it.was == mirrorId } ?: return
+        if (playlists.values.any { it.copyOf == mirrorId }) return // one key, one playlist
+        p.copyOf = mirrorId
+        p.was = null
+    }
+
+    /** The playlists as they are now, as a backup made now holds them ([restore]). */
+    fun backup(): Map<Long, Pl> = playlists.mapValues { (_, p) ->
+        Pl(p.name, p.items, p.ro, p.follow, p.createdAt, p.held, p.overCap, p.cover, p.otherArt, p.copyOf, p.keepOffline, p.was)
+    }
+
+    /** A restore with Replace: [backup]'s playlists, under the numbers they have there. */
+    fun restore(backup: Map<Long, Pl>) {
+        playlists.clear()
+        playlists += backup
     }
 
     /** Every cover write the engine made, by playlist: the JPEG, or null for a removal. */
@@ -281,7 +332,10 @@ class WebSide(private val server: FakeSyncServer, private val browser: FakeBrows
     val head: Long get() = server.spaces.getValue(spaceId).head
 
     /** Writes the settings as the browser (a kind turned on here gets `since` = head and `by` = this browser). */
-    suspend fun configure(likes: Dir? = null, plays: Dir? = null, playlists: Dir? = null, ids: List<String>? = null, by: String? = null) {
+    suspend fun configure(
+        likes: Dir? = null, plays: Dir? = null, playlists: Dir? = null, ids: List<String>? = null, by: String? = null,
+        from: Map<String, String>? = null,
+    ) {
         val cur = config() ?: MirrorConfig.off(Hlc(0, 0, id))
         fun turn(k: KindConfig, d: Dir?) = when {
             d == null -> k
@@ -292,6 +346,7 @@ class WebSide(private val server: FakeSyncServer, private val browser: FakeBrows
             at = Hlc(maxOf(wall, server.serverNow, cur.at.wall + 1), 0, id),
             likes = turn(cur.likes, likes), plays = turn(cur.plays, plays), playlists = turn(cur.playlists, playlists),
             ids = ids ?: cur.ids,
+            from = from ?: cur.from,
         )
         wall = next.at.wall + 1
         val env = SyncCrypto.seal(key(), spaceId, epoch, SyncCrypto.Place.CONFIG, MirrorWire.configJson(next))

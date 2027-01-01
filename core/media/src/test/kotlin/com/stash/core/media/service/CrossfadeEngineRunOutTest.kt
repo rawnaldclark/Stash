@@ -19,6 +19,7 @@ import androidx.media3.test.utils.TestExoPlayerBuilder
 import androidx.media3.test.utils.robolectric.TestPlayerRunHelper
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.stash.core.media.playTo
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -91,7 +92,7 @@ class CrossfadeEngineRunOutTest {
             .also { it.initialize() }
         master.setMediaItems(listOf(song("a"), song("b"), song("c")))
         master.prepare()
-        TestPlayerRunHelper.playUntilPosition(master, 0, 14_000)
+        playTo(master, 14_000)
         engine.prepareNext(master.getMediaItemAt(1))
         TestPlayerRunHelper.run(spare).untilState(Player.STATE_READY)
         val fade = Fade(master, spare, engine)

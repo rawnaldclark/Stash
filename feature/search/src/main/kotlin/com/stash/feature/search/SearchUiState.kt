@@ -16,8 +16,11 @@ sealed interface SearchStatus {
     /** A `searchAll` call is in flight; show loading skeletons. */
     data object Loading : SearchStatus
 
-    /** Results arrived — the list of ordered sections to render. */
-    data class Results(val sections: List<SearchResultSection>) : SearchStatus
+    /**
+     * Results arrived — the list of ordered sections to render. [songsMissing]: YouTube Music
+     * didn't answer, so there is no song among them (only albums, mostly), and the list says so.
+     */
+    data class Results(val sections: List<SearchResultSection>, val songsMissing: Boolean = false) : SearchStatus
 
     /** The query completed with zero matching sections. */
     data object Empty : SearchStatus

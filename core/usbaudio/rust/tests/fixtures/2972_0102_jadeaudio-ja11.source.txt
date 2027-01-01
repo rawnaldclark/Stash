@@ -1,0 +1,11 @@
+Page URL:      https://linux-hardware.org/?probe=27c8e41a7f  (Logs -> lsusb)
+               found via https://linux-hardware.org/?id=usb:2972-0102
+Downloaded:    curl "https://linux-hardware.org/?probe=27c8e41a7f&log=lsusb"  (HTML page holding the probe's whole-bus lsusb -v
+               log as plain text; no separate raw link offered)
+Fetched:       2026-12-21
+Posted by:     anonymous hw-probe submission (linux-hardware.org)
+Device name:   lsusb: "ID 2972:0102 FiiO Electronics Technology JadeAudio JA11" (bcdDevice 2.20)
+Cut:           this device's block only (Bus line .. Device Status)
+Licence:       none stated on the probe page (linux-hardware.org public probe database)
+Note:          the same dongle as 2972_0101 in its other mode: High Speed, UAC2 (bcdADC 2.00), 16, 24 and 32 bits in up to 384 kHz,
+               a clock that can be set, "synchronized to SOF", and an explicit feedback endpoint. No capture interface.

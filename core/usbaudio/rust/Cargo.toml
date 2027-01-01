@@ -1,0 +1,28 @@
+# Stash's own USB audio output ("USB exclusive"): a userspace USB Audio Class driver that talks to a DAC through the
+# file descriptor Android hands out (UsbDeviceConnection), with no Android audio system in between.
+# Milestone 1: the driver core as a plain library, testable on any host. The JNI layer comes with the Kotlin side.
+# Its own workspace root, so no parent workspace is ever picked up.
+[workspace]
+
+[package]
+name = "stash-usbaudio"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Userspace USB Audio Class 1.0/2.0 playback driver core for Stash (descriptors, format choice, packet scheduling, PCM packing, volume)."
+
+[lib]
+name = "stash_usbaudio"
+
+# The only dependency, and only where the real transport exists: ioctl(2), poll(2) and errno for usbdevfs.
+# Tests on Windows and macOS build with no dependency at all.
+[target.'cfg(any(target_os = "android", target_os = "linux"))'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "unwind"

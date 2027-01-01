@@ -3,9 +3,10 @@ package com.stash.data.cloud.auth
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
-import com.stash.core.auth.model.ServiceToken
 import com.stash.core.data.db.StashDatabase
 import com.stash.core.model.CloudProvider
+import com.stash.data.cloud.provider.gdrive.MemoryTokenStore
+import com.stash.data.cloud.unrestoredLibrary
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Test
@@ -24,13 +25,6 @@ class CloudAuthCoordinatorTest {
     private val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), StashDatabase::class.java)
         .allowMainThreadQueries().build()
 
-    private class MemoryStore : CloudTokenStore {
-        val map = mutableMapOf<String, ServiceToken>()
-        override suspend fun get(key: String) = map[key]
-        override suspend fun save(key: String, token: ServiceToken) { map[key] = token }
-        override suspend fun clear(key: String) { map.remove(key) }
-    }
-
     /** Redirects look like `test://cb?code=…&state=…`. */
     private class FakeAuth : ProviderAuth {
         override fun authorizeUrl(state: String, codeChallenge: String) = "https://auth.example/?state=$state"
@@ -45,10 +39,10 @@ class CloudAuthCoordinatorTest {
         override suspend fun identity(accessToken: String) = CloudIdentity("acct-1", "Me", "me@example.com")
     }
 
-    private val store = MemoryStore()
+    private val store = MemoryTokenStore()
     private val auths = mapOf<CloudProvider, ProviderAuth>(CloudProvider.DROPBOX to FakeAuth())
     private val coordinator = CloudAuthCoordinator(
-        ApplicationProvider.getApplicationContext(), auths, CloudTokenManager(store, auths), db.cloudDao(),
+        ApplicationProvider.getApplicationContext(), auths, CloudTokenManager(store, auths, db.cloudDao(), unrestoredLibrary()), db.cloudDao(),
     )
 
     @After fun tearDown() = db.close()
@@ -69,6 +63,8 @@ class CloudAuthCoordinatorTest {
         val account = db.cloudDao().getAccounts().single()
         assertThat(account.remoteId).isEqualTo("acct-1")
         assertThat(store.map["dropbox_${account.id}"]!!.refreshToken).isEqualTo("refresh")
+        // And whose it is, for when a restored backup has another account under this number.
+        assertThat(store.owners["dropbox_${account.id}"]).isEqualTo("acct-1")
         // Single-use: the same redirect again does nothing.
         assertThat(coordinator.complete("test://cb?code=good&state=$state")).isInstanceOf(CloudAuthEvent.Failed::class.java)
     }

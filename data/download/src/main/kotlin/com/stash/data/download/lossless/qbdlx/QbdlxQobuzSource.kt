@@ -124,7 +124,12 @@ class QbdlxQobuzSource @Inject constructor(
         try {
             for (answer in answers) {
                 val candidates = answer.await().getOrThrow() ?: continue
-                val match = QobuzCandidateMatcher.pickBest(query, candidates.map { it to confidence(query, it) }, explicit = { it.explicit }) { it.duration }
+                val match = QobuzCandidateMatcher.pickBest(
+                    query,
+                    candidates.map { it to confidence(query, it) },
+                    explicit = { it.explicit },
+                    credits = { it.title to it.performer?.name.orEmpty() },
+                ) { it.duration }
                 if (match != null) return@supervisorScope match
             }
             null
@@ -150,6 +155,7 @@ class QbdlxQobuzSource @Inject constructor(
             sourceTrackId = track.id.toString(),
             coverArtUrl = art,
             catalog = catalogOf(track, art),
+            level = track.level,
         )
     }
 

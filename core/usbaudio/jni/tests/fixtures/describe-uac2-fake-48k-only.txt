@@ -1,0 +1,40 @@
+device 20b1:3008, USB 2.00, class ef/02/01, device version 1.00, 1 configuration(s)
+speed: High (the host reported it)
+in configuration 1: 2 interfaces, 500 mA, other interfaces: none
+== audio function on control interface 0: UAC2 (bcdADC 2.00), interfaces [] ==
+  entity 41: clock source, internal programmable, frequency read/write, validity read-only
+  entity 40: clock selector, inputs [41]
+  entity 2: input terminal, USB streaming (0x0101), 2 ch, clock 40
+  entity 20: output terminal, headphones (0x0302), from 2, clock 40
+  clock, as the device answered: the terminals' clock 40 -> source 41: lists 48000 Hz; now at 48000 Hz; frequency control read/write
+  streaming interface 1:
+    alt 1: playback to terminal 2: 2 ch 16-bit in 2 bytes, PCM; endpoint 0x01 asynchronous, 1024 bytes (raw 0x0400), bInterval 1; feedback endpoint 0x81, 4 bytes, bInterval 4
+    alt 2: playback to terminal 2: 2 ch 24-bit in 3 bytes, PCM; endpoint 0x01 asynchronous, 1024 bytes (raw 0x0400), bInterval 1; feedback endpoint 0x81, 4 bytes, bInterval 4
+    alt 3: playback to terminal 2: 2 ch 32-bit in 4 bytes, PCM; endpoint 0x01 asynchronous, 1024 bytes (raw 0x0400), bInterval 1; feedback endpoint 0x81, 4 bytes, bInterval 4
+  volume of what plays into terminal 2:
+    reaches output terminal 20 (headphones, 0x0302): no volume control on the way
+    hardware volume: no (no volume control on the way to the DAC's output)
+    a first start uses: software gain at -30.0 dB (not bit-perfect)
+== playback settings ==
+  interface 1 alt 1: UAC2, 2 ch 16-bit in 2 bytes, asynchronous with feedback; rates: 48000 Hz
+  interface 1 alt 2: UAC2, 2 ch 24-bit in 3 bytes, asynchronous with feedback; rates: 48000 Hz
+  interface 1 alt 3: UAC2, 2 ch 32-bit in 4 bytes, asynchronous with feedback; rates: 48000 Hz
+== which setting carries which stereo format (first is the one used) ==
+  44100 Hz 16-bit: NO SETTING carries it
+      not interface 1 alt 1: rate not offered (offers 48000 Hz)
+      not interface 1 alt 2: rate not offered (offers 48000 Hz)
+      not interface 1 alt 3: rate not offered (offers 48000 Hz)
+  44100 Hz 24-bit: NO SETTING carries it
+      not interface 1 alt 1: only 16-bit
+      not interface 1 alt 2: rate not offered (offers 48000 Hz)
+      not interface 1 alt 3: rate not offered (offers 48000 Hz)
+  44100 Hz 32-bit: NO SETTING carries it
+      not interface 1 alt 1: only 16-bit
+      not interface 1 alt 2: only 24-bit
+      not interface 1 alt 3: rate not offered (offers 48000 Hz)
+  48000 Hz 16-bit: interface 1 alt 1 (16-bit in 2 bytes, asynchronous following feedback, rate listed)
+  48000 Hz 24-bit: interface 1 alt 2 (24-bit in 3 bytes, asynchronous following feedback, rate listed)
+      not interface 1 alt 1: only 16-bit
+  48000 Hz 32-bit: interface 1 alt 3 (32-bit in 4 bytes, asynchronous following feedback, rate listed)
+      not interface 1 alt 1: only 16-bit
+      not interface 1 alt 2: only 24-bit

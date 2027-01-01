@@ -4,15 +4,14 @@ import com.stash.core.data.weblink.handoff.WireSong
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Google Cast, as the rest of the app sees it (spec 2026-10-06 §2).
+ * Speakers that play from the phone's media server (Google Cast and DLNA).
  *
- * Implemented in the app module (`com.stash.app.cast`, over the Google Cast
- * SDK), so core:media and the feature modules stay free of Cast SDK types.
+ * The app module owns discovery and the receiver protocols.
  *
  * Main thread only, like the Cast SDK underneath.
  */
 interface CastDevices {
-    /** Where casting stands. [CastConnection.Unavailable] hides the cast button. */
+    /** [CastConnection.Unavailable] applies only to the speakers this provider supplies. */
     val connection: StateFlow<CastConnection>
 
     /** Speakers found on the network. Only kept fresh between [startScan] and [stopScan]. */
@@ -30,7 +29,7 @@ interface CastDevices {
 data class CastDevice(val id: String, val name: String)
 
 sealed interface CastConnection {
-    /** No Cast on this phone (Play Services missing or failed to start). */
+    /** This speaker provider is unavailable (e.g. Google Cast without Play Services). */
     data object Unavailable : CastConnection
     data object Disconnected : CastConnection
     data class Connecting(val deviceName: String) : CastConnection
@@ -38,8 +37,7 @@ sealed interface CastConnection {
 }
 
 /**
- * One connected receiver running the Default Media Receiver. It holds a single
- * song at a time: the phone owns the queue (spec §1).
+ * One connected receiver. The phone owns the queue (spec §1).
  */
 interface CastRemote {
     val status: CastStatus
@@ -54,7 +52,8 @@ interface CastRemote {
      * Queues [media] to play right after the current song, so the receiver
      * buffers it ahead and moves on without a gap (spec §3). Replaces any song
      * queued before; null just clears it. When the receiver moves on, its
-     * status reports [media]'s contentId.
+     * status reports [media]'s contentId. Receivers without a next-item queue
+     * can ignore this call and return false from [playNext].
      */
     fun setNext(media: CastMedia?)
 

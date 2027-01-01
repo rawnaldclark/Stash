@@ -58,12 +58,13 @@ fun CrispChipRow(
     ) {
         chips.forEach { chip ->
             val isActive = chip == selected
+            val shape = RoundedCornerShape(16.dp * scale)
             Surface(
                 onClick = { onSelect(chip) },
                 // The active chip was shown by colour alone: TalkBack read every chip as just
                 // "Songs, button". Exposing selected makes it say which one is on.
-                modifier = Modifier.semantics { this.selected = isActive },
-                shape = RoundedCornerShape(16.dp * scale),
+                modifier = Modifier.tvSeenRing(shape).semantics { this.selected = isActive },
+                shape = shape,
                 color = if (isActive) {
                     chrome.accent
                 } else {

@@ -12,6 +12,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.stash.core.data.db.dao.TrackDao
+import com.stash.core.media.output.namedByRecording
+import com.stash.core.media.radio.isBroadcast
 
 /**
  * Player-wide [MediaSource.Factory] that routes **only YouTube-origin streaming
@@ -49,8 +51,9 @@ class StashMediaSourceFactory(
      * True while a Tidal (BitChord) server is configured or an add-on that is on can
      * answer a DASH manifest ([AddonPlayback.resolveBeforeSourcePick]): placeholders then
      * resolve BEFORE choosing a media source ([ResolveFirstMediaSource]), since either may
-     * answer with a DASH MPD. Read when an item's source is built. False keeps the lazy
-     * path exactly as it was.
+     * answer with a DASH MPD. Read as each song is prepared, never when the queue is built:
+     * either may be switched on while a queue plays. False keeps the lazy path: the song is
+     * looked up as its data source opens.
      */
     private val resolveBeforeSourcePick: () -> Boolean = { false },
     /**
@@ -99,8 +102,16 @@ class StashMediaSourceFactory(
      * what the playing song shows by it ([PlayingAsKeeper]). Null in tests that don't ask.
      */
     private val onSlotOpened: ((slot: android.net.Uri, stream: StreamUrl?) -> Unit)? = null,
+    /**
+     * Told which stream each placeholder plays (null: the row's downloaded file), before any of it does: as its data
+     * source opens it, or as its manifest gets a source. Never for a Listen Together item, which plays the host's
+     * recording. The service levels the song by it. Any thread. Null in tests that don't ask.
+     */
+    private val onStreamPicked: ((trackId: Long, stream: StreamUrl?) -> Unit)? = null,
     /** Called before a song is looked up: waits while another app is to play it ([PlayingSongClock.leaveTo]). Null: none does. */
     private val beforeResolve: (suspend (com.stash.core.data.db.entity.TrackEntity) -> Unit)? = null,
+    /** "Play my own files first": the listener's own file plays in place of a stream. Null in tests that don't ask. */
+    private val ownFiles: com.stash.core.data.library.OwnFiles? = null,
 ) : MediaSource.Factory {
 
     private val resolver = resolver
@@ -129,7 +140,7 @@ class StashMediaSourceFactory(
     private val jioSaavnFactory = DefaultMediaSourceFactory(jioSaavnDataSourceFactory)
 
     private val addonSourceFactory: DataSource.Factory? = addonDataSourceFactory?.let { DownloadModeGate.gate(it, streamAllowed) }
-    private val addonFactory: DefaultMediaSourceFactory? = addonSourceFactory?.let { DefaultMediaSourceFactory(it) }
+    private val addonFactory: DefaultMediaSourceFactory? = addonSourceFactory?.let { DefaultMediaSourceFactory(it, MornyeExtractors()) }
 
     // Full-timeline placeholders: stash-resolve://track/<id> items resolve
     // their URL inside LazyResolvingDataSource.open() on the loader thread.
@@ -155,15 +166,26 @@ class StashMediaSourceFactory(
                 cloudDelegate = cloudDataSourceFactory?.let { { cloudSourceFactory.createDataSource() } },
                 cloudCopies = cloudCopies,
                 // A song whose download finished after it was queued plays its file.
-                downloadedFile = { row -> row.usableDownload(context) },
+                downloadedFile = { row -> row.usableFile(context, ownFiles) },
                 localDelegate = { localDataSourceFactory.createDataSource() },
                 streamAllowed = streamAllowed,
                 addonDelegate = addonSourceFactory?.let { f -> { f.createDataSource() } },
                 onOpened = onOpenedFor(OpenedStream.beingCreated()),
-                onSlotOpened = onSlotOpened,
+                onSlotOpened = { slot, stream ->
+                    onSlotOpened?.invoke(slot, stream)
+                    slot.lastPathSegment?.toLongOrNull()?.let { onStreamPicked?.invoke(it, stream) }
+                },
                 beforeResolve = beforeResolve,
+                answered = { uri -> handedOn.remove(uri)?.takeIf { it.expiresAtMs > System.currentTimeMillis() } },
             )
         }
+
+    /**
+     * What a Listen Together recording was looked up as, from the pick of its source to the opening of its data
+     * source, by its placeholder. Any other song's answer waits in [urlCache], but that is kept by the row, and
+     * the host's recording must not become the row's.
+     */
+    private val handedOn = java.util.concurrent.ConcurrentHashMap<android.net.Uri, StreamUrl>()
 
     /**
      * What a placeholder's data source says when it opens a stream: to the period the add-on check
@@ -178,7 +200,7 @@ class StashMediaSourceFactory(
             check?.opened(trackId, stream.origin)
         }
     }
-    private val lazyFactory = DefaultMediaSourceFactory(lazyDataSourceFactory)
+    private val lazyFactory = DefaultMediaSourceFactory(lazyDataSourceFactory, MornyeExtractors())
 
     /**
      * A placeholder's lazy source, its periods judged by [addonCheck] once their data source has
@@ -214,11 +236,14 @@ class StashMediaSourceFactory(
      * rebuilt), so a link an earlier play kept only for itself ([forThisPlayOnly]: a fallback while
      * Tidal was busy) is not taken: the lossless sources are asked again. A busy fallback from this
      * resolve is waited on by [busyLookAhead] when the song is resolved ahead of the playing one.
+     * A Listen Together item plays the host's recording: the row's own file and link are not it, and
+     * its answer never becomes the row's.
      * Internal for tests; runs on [resolveScope].
      */
     internal suspend fun resolveForSource(trackId: Long, uri: android.net.Uri): StreamUrl? {
+        if (isRowOverride(uri)) return placeholderEntity(trackDao, trackId, uri)?.let { resolveServable(it) }
         val row = trackDao.getById(trackId)
-        if (row?.usableDownload(context) != null) return null
+        if (row?.usableFile(context, ownFiles) != null) return null
         val cached = urlCache.get(trackId)?.takeIf {
             !it.forThisPlayOnly &&
                 ((row?.soundCloudId == null && row?.source != com.stash.core.model.MusicSource.SOUNDCLOUD) || it.origin == "soundcloud")
@@ -226,7 +251,7 @@ class StashMediaSourceFactory(
         if (cached != null) return cached
         val entity = (if (uri.getQueryParameter("sc") == "1" && row?.soundCloudId == null) null else placeholderEntity(trackDao, trackId, uri))
             ?: return null
-        if (!isRowOverride(uri)) beforeResolve?.invoke(entity)
+        beforeResolve?.invoke(entity)
         val first = resolveServable(entity)
         val settled = busyLookAhead?.settle(trackId, first) {
             resolver.resolveLosslessOnly(entity)?.takeIf { urlCache.isServable(it) }
@@ -311,6 +336,7 @@ class StashMediaSourceFactory(
      * stream cache, see [StreamingMediaSourceFactory.createUncachedDataSourceFactory].
      */
     fun dataSourceFactoryFor(mediaItem: MediaItem): DataSource.Factory {
+        if (mediaItem.isBroadcast) return addonSourceFactory ?: refusedDataSourceFactory
         if (mediaItem.localConfiguration?.uri?.isRefusedStream() == true) return refusedDataSourceFactory
         if (mediaItem.localConfiguration?.uri?.scheme == STASH_RESOLVE_SCHEME) return lazyDataSourceFactory
         if (mediaItem.localConfiguration?.uri?.scheme == com.stash.core.model.STASH_CLOUD_SCHEME) {
@@ -348,7 +374,7 @@ class StashMediaSourceFactory(
                 val resolved = kotlinx.coroutines.withContext(resolveScope.coroutineContext) { resolveForSource(trackId, uri) }
                 if (resolved == null) {
                     // A downloaded file plays as itself. Otherwise nothing answered.
-                    if (trackDao.getById(trackId)?.usableDownload(context) != null) return null
+                    if (trackDao.getById(trackId)?.usableFile(context, ownFiles) != null) return null
                     throw java.io.IOException("stream resolve failed for track $trackId")
                 }
                 if (!resolved.isDash) return null
@@ -357,7 +383,7 @@ class StashMediaSourceFactory(
             "http", "https" -> {
                 val isManifest = uri.path?.endsWith(".mpd") == true || isDashStream(mediaItem)
                 if (!isManifest) return null
-                return CastDash(uri.toString(), dashHttpFor(isAddonOrigin(mediaItem)))
+                return CastDash(uri.toString(), dashHttpFor(mediaItem.isBroadcast || isAddonOrigin(mediaItem)))
             }
             else -> return null
         }
@@ -383,7 +409,19 @@ class StashMediaSourceFactory(
         }
     }
 
+    /**
+     * Whether placeholder [uri] is looked up before its source is picked, as things are now. A stand-in an earlier play kept
+     * only for itself ([forThisPlayOnly]) always is: the lazy source opens whatever link [urlCache] holds, and it cannot tell
+     * that play's own open from a later play's, so a song that YouTube once filled in for stayed on YouTube.
+     */
+    private fun resolvesFirst(trackId: Long, uri: android.net.Uri): Boolean = streamAllowed() &&
+        (resolveBeforeSourcePick() || uri.getQueryParameter("sc") == "1" ||
+            (!isRowOverride(uri) && urlCache.get(trackId)?.let { it.origin == "soundcloud" || it.forThisPlayOnly } == true))
+
     override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+        // Station directories and pasted links are untrusted. Use the same public-only HTTPS
+        // client for the initial stream, redirects and HLS segments, with the Download mode gate.
+        if (mediaItem.isBroadcast) return (addonFactory ?: refusedFactory).createMediaSource(mediaItem)
         // Placeholder items (full-timeline queue) resolve in the DataSource
         // layer — checked first because they carry no http(s) scheme for the
         // predicates below to match.
@@ -392,46 +430,47 @@ class StashMediaSourceFactory(
         // The user's own cloud file: its own resolver and cache, never the online chain below.
         if (uri?.scheme == com.stash.core.model.STASH_CLOUD_SCHEME) return cloudFactory.createMediaSource(mediaItem)
         if (uri?.scheme == STASH_RESOLVE_SCHEME) {
-            val trackId = uri.lastPathSegment?.toLongOrNull()
-            if (trackId != null && !isRowOverride(uri) && streamAllowed() &&
-                (resolveBeforeSourcePick() || uri.getQueryParameter("sc") == "1" || urlCache.get(trackId)?.origin == "soundcloud")) {
-                return ResolveFirstMediaSource(
-                    mediaItem = mediaItem,
-                    scope = resolveScope,
-                    resolve = { resolveForSource(trackId, uri) },
-                    childFor = { item, resolved ->
-                        // A manifest's segments are read by the DASH source, never by a placeholder's data
-                        // source: which add-on answered is noted here (a progressive child notes it as it opens).
-                        if (resolved != null) addonCheck?.opened(trackId, resolved.origin)
-                        if (resolved != null && !urlCache.isServable(resolved)) {
-                            // Its add-on left or was set aside since it answered, and the note above may have come
-                            // too late for the queue to see (review-888 m1): the lazy child resolves again as it
-                            // opens, without it.
-                            checkedLazy(item)
-                        } else if (resolved?.isHls == true) {
-                            streamingFactory.createHlsMediaSource(item, resolved)
-                        } else if (resolved?.isDash == true) {
-                            // From here on the player shows the DASH child's item as the slot's: the manifest's URL.
-                            // It says which stream that is, as the look-ahead says it of a slot it swaps to a URL
-                            // (StreamStamp): without it the crossfade took the URL for an unresolved queue-fill one
-                            // and never faded into the song (#880), and the spare primed on the slot (or the new
-                            // master after a fade) sent an add-on's manifest to the default HTTP source.
-                            val stamped = StreamStamp.of(item, resolved)
-                            if (AddonPlayback.isAddonOrigin(resolved.origin)) {
-                                // An add-on's manifest and segments on the add-on media client, or refused;
-                                // judged by what the manifest says before a segment plays.
-                                addonSourceFactory?.let { checked(streamingFactory.createDashMediaSource(stamped, resolved.url, it), resolved, stamped) }
-                                    ?: unwiredAddonFactory.createMediaSource(item)
-                            } else {
-                                streamingFactory.createDashMediaSource(stamped, resolved.url, null)
-                            }
+            val trackId = uri.lastPathSegment?.toLongOrNull() ?: return checkedLazy(mediaItem)
+            return ResolveFirstMediaSource(
+                mediaItem = mediaItem,
+                scope = resolveScope,
+                // Asked as the song is prepared. Asked here, where a whole queue is built at once, a queue made
+                // before Tidal was switched on kept sources that can't read its answer: each song failed, and
+                // the music stopped after the third.
+                resolve = { if (resolvesFirst(trackId, uri)) resolveForSource(trackId, uri) else null },
+                childFor = { item, resolved ->
+                    // A manifest's segments are read by the DASH source, never by a placeholder's data
+                    // source: which add-on answered is noted here (a progressive child notes it as it opens).
+                    if (resolved != null) addonCheck?.opened(trackId, resolved.origin)
+                    if (resolved != null && (resolved.isDash || resolved.isHls) && !isRowOverride(uri)) onStreamPicked?.invoke(trackId, resolved)
+                    if (resolved != null && !urlCache.isServable(resolved)) {
+                        // Its add-on left or was set aside since it answered, and the note above may have come
+                        // too late for the queue to see (review-888 m1): the lazy child resolves again as it
+                        // opens, without it.
+                        checkedLazy(item)
+                    } else if (resolved?.isHls == true) {
+                        streamingFactory.createHlsMediaSource(item, resolved)
+                    } else if (resolved?.isDash == true) {
+                        // From here on the player shows the DASH child's item as the slot's: the manifest's URL.
+                        // It says which stream that is, as the look-ahead says it of a slot it swaps to a URL
+                        // (StreamStamp): without it the crossfade took the URL for an unresolved queue-fill one
+                        // and never faded into the song (#880), and the spare primed on the slot (or the new
+                        // master after a fade) sent an add-on's manifest to the default HTTP source.
+                        val stamped = StreamStamp.of(if (isRowOverride(uri)) namedByRecording(item) else item, resolved)
+                        if (AddonPlayback.isAddonOrigin(resolved.origin)) {
+                            // An add-on's manifest and segments on the add-on media client, or refused;
+                            // judged by what the manifest says before a segment plays.
+                            addonSourceFactory?.let { checked(streamingFactory.createDashMediaSource(stamped, resolved.url, it), resolved, stamped) }
+                                ?: unwiredAddonFactory.createMediaSource(item)
                         } else {
-                            checkedLazy(item)
+                            streamingFactory.createDashMediaSource(stamped, resolved.url, null)
                         }
-                    },
-                )
-            }
-            return checkedLazy(mediaItem)
+                    } else {
+                        if (resolved != null && isRowOverride(uri)) handedOn[uri] = resolved
+                        checkedLazy(item)
+                    }
+                },
+            )
         }
         // A resolved Tidal MPD (prefetch / foreground tap set the item's URI to it).
         // Keyed on the path, not an extra: the session strips local configuration,

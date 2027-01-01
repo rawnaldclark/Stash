@@ -1,0 +1,261 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="np_quality_lossless_subtitle_off">Désactivé : les titres sont lus depuis JioSaavn ou YouTube</string>
+    <string name="go_live_vibe_label">Qu\'est-ce qui passe ce soir ?</string>
+    <string name="np_quality_allowance_note">Les fichiers FLAC et AAC provenant de Tidal sont pris en compte dans le quota quotidien de Tidal ; ce n\'est pas le cas de votre propre compte Qobuz. Le mode « Lossless off » permet de les enregistrer.</string>
+    <string name="np_quality_lossless_subtitle_active">Lecture en FLAC</string>
+    <string name="play_on_this_phone">Ce téléphone</string>
+    <string name="np_tuning_exact_label">Hz exacts</string>
+    <string name="np_tuning_exact_highest">Définit %1$s Hz, le plus aigu</string>
+    <string name="np_tuning_exact_invalid">Saisissez un nombre, comme %1$s ou %2$s</string>
+    <string name="np_tuning_cents_lower">%1$s centimes plus grave</string>
+    <string name="np_tuning_set">Définir</string>
+    <string name="np_tuning_cancel">Annuler</string>
+    <string name="recap_with">avec %1$s</string>
+    <string name="session_ended_plain">La session est terminée</string>
+    <string name="recap_on_air">À l\'antenne</string>
+    <string name="listen_guests_add_offline_hint">Vous êtes hors ligne : les morceaux que vous n\'avez pas téléchargés seront ignorés</string>
+    <string name="play_on_computer_note">C\'est l\'ordinateur qui gère la file d\'attente : tout ce que vous écoutez, ajoutez ou réorganisez ici y est enregistré, et la lecture se poursuit même lorsque ce téléphone est fermé.</string>
+    <string name="phrase_who">Qui est-ce ?</string>
+    <string name="np_hidden_overflow">Au menu pour l\'instant : pas assez de place sur cet écran</string>
+    <string name="listen_skipped_unavailable">%1$s ignoré : %2$s ne peut pas la jouer</string>
+    <string name="listen_skipped_unavailable_you">%1$s a été ignoré : vous ne pouvez pas le lire</string>
+    <string name="np_tuning_output_on">Mesuré à la sortie : A = %1$s Hz</string>
+    <string name="np_tuning_output_off">Mesuré à la sortie : A = %1$s Hz, %2$s cents d\'écart</string>
+    <string name="room_share_text">Écoutez %1$s sur Stash : %2$s</string>
+    <string name="life_said">%1$s · %2$s</string>
+    <string name="np_quality_prefer_tidal_aac_subtitle">Des flux plus légers lorsque Tidal propose le titre</string>
+    <string name="play_on_browser_ready">Prêt</string>
+    <string name="play_on_notice_play">Lire</string>
+    <string name="np_quality_lossless_subtitle_no_source">Aucune source sans perte n’a encore été configurée</string>
+    <string name="np_quality_save_data_title">Économie de données</string>
+    <string name="np_quality_prefer_tidal_aac_title">Privilégier l’AAC de Tidal en streaming</string>
+    <string name="play_on_browser_playing">Lecture de %1$s</string>
+    <string name="play_on_browser_note">Le navigateur utilise ses propres paramètres audio : c\'est son égaliseur et son fondu enchaîné qui s\'appliquent, et non ceux de ce téléphone.</string>
+    <string name="np_tuning_hz_suffix">Hz</string>
+    <string name="np_tuning_exact_range">Toute valeur de %1$s à %2$s Hz</string>
+    <string name="np_tuning_exact_lowest">Définit %1$s Hz, le plus grave</string>
+    <string name="np_tuning_cents_higher">%1$s centimes plus aigu</string>
+    <string name="np_tuning_cents_standard">Hauteur standard, telle qu’elle a été enregistrée</string>
+    <string name="go_live_title">Mettre en ligne</string>
+    <string name="go_live_not_now">Pas maintenant</string>
+    <string name="room_live">EN COURS</string>
+    <string name="room_follow">Suivre</string>
+    <string name="room_following">Suivie</string>
+    <string name="room_end">Fin de session</string>
+    <string name="room_about_host">Organisé par %1$s</string>
+    <string name="room_close">Fermer</string>
+    <string name="room_vibe">« %1$s »</string>
+    <string name="room_up_next">À suivre</string>
+    <string name="room_request">Demande</string>
+    <string name="activity_hours">%1$d · %2$s</string>
+    <string name="recap_title_host">Votre session</string>
+    <string name="recap_hours_minutes">%1$d h %2$d min</string>
+    <string name="recap_done">Terminé</string>
+    <string name="room_collapse">Réduire</string>
+    <string name="np_quality_lossless_title">Sans perte</string>
+    <string name="phrase_again">Rejouez-la !</string>
+    <string name="np_hidden_together">Masqué pendant qu\'on écoute ensemble</string>
+    <string name="listen_guests_add_title">Permettez aux invités d\'ajouter des titres</string>
+    <string name="listen_guests_add_on">Les options « Lire ensuite » et « Ajouter à la file d\'attente » s\'affichent directement</string>
+    <string name="listen_guests_add_off">Vous devez d\'abord valider chaque titre</string>
+    <string name="listen_host_needs_update">La liste « Stash » de %1$s doit être mise à jour pour vous permettre d\'ajouter des morceaux</string>
+    <string name="listen_host_needs_update_unnamed">La liste « Stash » de l\'hôte doit être mise à jour pour vous permettre d\'ajouter des morceaux</string>
+    <string name="listen_added_song">%1$s a ajouté %2$s</string>
+    <plurals name="listen_added_songs">
+        <item quantity="one">%1$s a ajouté %2$d titre</item>
+        <item quantity="many">%1$s a ajouté %2$d titres</item>
+        <item quantity="other">%1$s a ajouté %2$d titres</item>
+    </plurals>
+    <string name="listen_a_song">un titre</string>
+    <string name="listen_remove_from_up_next">Supprimer de « À suivre »</string>
+    <string name="np_tuning_heading_standard">Réglage · Standard</string>
+    <string name="np_tuning_heading_hz">Réglage · La = %1$s Hz</string>
+    <string name="np_tuning_action_mark">A%1$s</string>
+    <string name="np_tuning_custom_title">Réglage personnalisé</string>
+    <string name="np_tuning_song_recorded">Ce morceau a été enregistré à la tonalité de La = %1$s Hz.</string>
+    <string name="np_tuning_song_lower">Ce morceau a été enregistré à la note La = %1$s Hz. Il a été transposé de %2$s cents vers le bas.</string>
+    <string name="np_tuning_song_higher">Ce morceau a été enregistré à la note La = %1$s Hz. Il a été transposé de %2$s cents vers le haut.</string>
+    <string name="np_tuning_song_already">Ce morceau est déjà à la note La = %1$s Hz. Pas de transposition.</string>
+    <string name="np_tuning_song_no_pitch">L\'accordage de ce morceau n\'a pas pu être mesuré. Il a été transposé comme dans un enregistrement standard.</string>
+    <string name="np_tuning_measure_again">Mesurez à nouveau</string>
+    <string name="np_tuning_measuring">Mesure en cours…</string>
+    <string name="go_live_going">Mise en ligne…</string>
+    <string name="go_live_shares">Lorsque vous passez en direct, chaque morceau que vous diffusez, le nom de votre station et votre nom sont communiqués à tous ceux qui vous écoutent.</string>
+    <string name="go_live_name_label">Donnez un nom à votre station</string>
+    <string name="go_live_name_hint">Comme « Rawn\'s Basement »</string>
+    <string name="go_live_vibe_count">facultatif · %1$d / %2$d</string>
+    <string name="go_live_vibe_hint">House des années 90, demandes acceptées</string>
+    <string name="go_live_vibe_note">Affiché sur votre carte « En direct maintenant » et dans votre session. Conservé pour la prochaine fois.</string>
+    <string name="room_station">Station</string>
+    <string name="room_menu">Plus</string>
+    <string name="room_no_listeners">personne pour l\'instant</string>
+    <string name="room_leave">Quitter</string>
+    <string name="room_about">À propos de cette station</string>
+    <string name="room_host_paused">En pause. Appuyez sur « Lecture » pour passer à l\'antenne.</string>
+    <string name="room_pick">Le choix de %1$s</string>
+    <string name="room_pick_yours">Votre choix</string>
+    <string name="room_pick_someone">Le choix d\'un auditeur</string>
+    <string name="room_host">animateur</string>
+    <string name="room_cohost">coanimateur</string>
+    <string name="room_you">Vous</string>
+    <string name="room_more">+%d</string>
+    <string name="room_nobody">Personne n\'est encore à l\'écoute</string>
+    <plurals name="room_names_more">
+        <item quantity="one">%1$s et %2$d autres</item>
+        <item quantity="many">%1$s et %2$d autres</item>
+        <item quantity="other">%1$s et %2$d autres</item>
+    </plurals>
+    <string name="room_everyone">Tout le monde ici</string>
+    <plurals name="room_here">
+        <item quantity="one">Il y a %d personne ici</item>
+        <item quantity="many">Il y a %d personnes ici</item>
+        <item quantity="other">Il y a %d personnes ici</item>
+    </plurals>
+    <string name="room_up_next_empty">Rien n\'est encore en attente</string>
+    <plurals name="room_up_next_more">
+        <item quantity="one">Et %d titre supplémentaire</item>
+        <item quantity="many">Et %d titres supplémentaires</item>
+        <item quantity="other">Et %d titres supplémentaires</item>
+    </plurals>
+    <string name="phrase_hi">Salut à tous</string>
+    <string name="phrase_louder">Montez le son</string>
+    <string name="phrase_more">Plus d\'articles similaires</string>
+    <string name="phrase_chills">Frissons</string>
+    <string name="phrase_thanks">Merci pour ce lot</string>
+    <string name="phrase_morning">Bonjour</string>
+    <string name="phrase_night">Bonsoir</string>
+    <string name="life_joined">%1$s est à l\'écoute</string>
+    <string name="life_said_many">%1$s ×%2$d</string>
+    <string name="life_favourite_line">%1$s est très apprécié du public</string>
+    <string name="life_favourite">Le chouchou du public</string>
+    <string name="activity_title">Tout ce qui a été fait jusqu\'à présent · %1$d</string>
+    <string name="activity_reacted">a réagi</string>
+    <string name="activity_said">a dit</string>
+    <string name="activity_joined">sont à l\'écoute</string>
+    <string name="activity_asked">demandent</string>
+    <string name="activity_now">maintenant</string>
+    <string name="activity_minutes">%1$d min</string>
+    <string name="life_last_song">Dernier titre</string>
+    <string name="recap_title">C\'était %1$s</string>
+    <plurals name="recap_minutes">
+        <item quantity="one">%d min</item>
+        <item quantity="many">%d min</item>
+        <item quantity="other">%d min</item>
+    </plurals>
+    <string name="recap_listened">écouté</string>
+    <plurals name="recap_songs">
+        <item quantity="one">titre</item>
+        <item quantity="many">titres</item>
+        <item quantity="other">titres</item>
+    </plurals>
+    <plurals name="recap_people">
+        <item quantity="one">quelqu\'un est passé</item>
+        <item quantity="many">des gens sont passés</item>
+        <item quantity="other">des gens sont passés</item>
+    </plurals>
+    <string name="recap_peak">tout de suite</string>
+    <plurals name="recap_requests">
+        <item quantity="one">demande traitée</item>
+        <item quantity="many">demandes traitées</item>
+        <item quantity="other">demandes traitées</item>
+    </plurals>
+    <plurals name="recap_new_followers">
+        <item quantity="one">+%d nouvel abonné</item>
+        <item quantity="many">+%d nouveaux abonnés</item>
+        <item quantity="other">+%d nouveaux abonnés</item>
+    </plurals>
+    <plurals name="recap_regulars">
+        <item quantity="one">habitué</item>
+        <item quantity="many">habitués</item>
+        <item quantity="other">habitués</item>
+    </plurals>
+    <string name="recap_your_picks">VOS SÉLECTIONS QUI ONT ÉTÉ JOUÉES</string>
+    <plurals name="recap_reacted">
+        <item quantity="one">%d a réagi</item>
+        <item quantity="many">%d ont réagi</item>
+        <item quantity="other">%d ont réagi</item>
+    </plurals>
+    <string name="recap_favourites">LES COUPS DE CŒUR DU PUBLIC</string>
+    <string name="recap_saved">LES TITRES QUE VOUS AVEZ ENREGISTRÉS</string>
+    <string name="recap_most_saved">LES PLUS ENREGISTRÉS</string>
+    <string name="decks_now">MAINTENANT</string>
+    <string name="decks_next">SUIVANT</string>
+    <plurals name="decks_open_seats">
+        <item quantity="one">%d place disponible</item>
+        <item quantity="many">%d places disponibles</item>
+        <item quantity="other">%d places disponibles</item>
+    </plurals>
+    <string name="decks_full">Plus de places disponibles</string>
+    <plurals name="decks_waiting">
+        <item quantity="one">%d en attente</item>
+        <item quantity="many">%d en attente</item>
+        <item quantity="other">%d en attente</item>
+    </plurals>
+    <string name="np_hidden_other">Indisponible pour le moment</string>
+    <string name="play_on_title">Lecture</string>
+    <string name="play_on_button_playing">Lire sur %1$s</string>
+    <string name="play_on_computer_volume">Volume de l\'ordinateur</string>
+    <string name="np_quality_data_saver_subtitle">Flux de moindre qualité sur le réseau mobile</string>
+    <string name="play_on_computers">Ordinateurs</string>
+    <string name="play_on_connecting_to">Connexion à %1$s…</string>
+    <string name="play_on_browser_volume">Volume du navigateur</string>
+    <string name="np_hidden_casting">Masquée pendant le lancement</string>
+    <string name="play_on_reconnecting">Rétablissement de la connexion avec %1$s…</string>
+    <string name="play_on_browser_unavailable">L\'onglet de ce navigateur s\'est fermé. Ouvrez-le à nouveau pour y jouer.</string>
+    <string name="play_on_queue_phone_only_tap">« %1$s » n\'est disponible que sur votre téléphone</string>
+    <string name="play_on_queue_play_here">Lire sur ce téléphone</string>
+    <string name="np_hidden_no_cast">La fonction « Cast » n\'est pas disponible sur ce téléphone</string>
+    <string name="play_on_playing_on">Lire sur %1$s</string>
+    <string name="play_on_speakers">Intervenants</string>
+    <string name="play_on_notice_unlinked">%1$s a été dissocié. Votre musique est de nouveau disponible sur ce téléphone.</string>
+    <string name="play_on_click_tab">Cliquez une fois sur l\'onglet « Stash » dans %1$s</string>
+    <string name="np_hidden_preview">Les extraits ne peuvent pas être téléchargés</string>
+    <string name="play_on_browsers">Navigateurs</string>
+    <string name="play_on_browser_not_open">Ouvrez play.stashfm.app pour écouter la musique sur ce site</string>
+    <string name="play_on_starting_on">À partir de %1$s…</string>
+    <string name="play_on_notice_closed">%1$s est fermé. Votre musique est de nouveau disponible sur ce téléphone.</string>
+    <plurals name="play_on_notice_skipped">
+        <item quantity="one">J\'ai ignoré %1$d morceau qui ne se trouve que sur ce téléphone</item>
+        <item quantity="many">J\'ai ignoré %1$d morceaux qui ne se trouvent que sur ce téléphone</item>
+        <item quantity="other">J\'ai ignoré %1$d morceaux qui ne se trouvent que sur ce téléphone</item>
+    </plurals>
+    <string name="np_hidden_soundcloud">Cela permet d\'écouter exactement le fichier mis en ligne sur SoundCloud</string>
+    <string name="np_tuning_custom">Personnalisé</string>
+    <string name="np_quality_title">Qualité de diffusion en continu</string>
+    <string name="np_hidden_cloud">Ne s\'applique pas aux morceaux stockés dans votre espace de stockage en ligne</string>
+    <string name="play_on_button">Lire sur un autre appareil</string>
+    <string name="play_on_computer_not_open">Ouvrez Stash sur cet ordinateur pour jouer là-bas</string>
+    <string name="play_on_browser_needs_click">Cliquez d\'abord une fois sur l\'onglet « Stash »</string>
+    <string name="play_on_queue_phone_only">Uniquement sur ce téléphone</string>
+    <string name="np_hidden_download_mode">Rien n\'est diffusé en mode hors ligne</string>
+    <string name="np_hidden_scanned">Ne concerne pas les morceaux de vos dossiers</string>
+    <string name="play_on_browser_reload">Actualisez l\'onglet « Stash » pour y jouer</string>
+    <string name="play_on_remote_play_here">Écoutez ici la musique de ce téléphone</string>
+    <string name="play_on_notice_no_answer">%1$s n\'a pas répondu. Votre musique est restée sur ce téléphone.</string>
+    <string name="play_on_notice_lost">La connexion à %1$s a été perdue. Votre musique est de nouveau disponible sur ce téléphone.</string>
+    <string name="play_on_notice_own_music">%1$s diffuse actuellement sa propre musique.</string>
+    <string name="play_on_computer_unavailable">Stash n\'est plus ouvert sur cet ordinateur.</string>
+    <string name="np_quality_when">Les modifications s\'appliquent à partir du titre suivant</string>
+    <plurals name="room_listening">
+        <item quantity="one">%d auditeur</item>
+        <item quantity="many">%d auditeurs</item>
+        <item quantity="other">%d auditeurs</item>
+    </plurals>
+    <plurals name="room_about_followers">
+        <item quantity="one">%d abonné</item>
+        <item quantity="many">%d abonnés</item>
+        <item quantity="other">%d abonnés</item>
+    </plurals>
+    <string name="listen_someone">Quelqu\'un</string>
+    <string name="lyrics_credit_uploaded_by">Publié par %1$s</string>
+    <string name="lyrics_credit_made_by">Réalisé par %1$s</string>
+    <string name="go_live_host_label">Votre nom</string>
+    <plurals name="room_visits">
+        <item quantity="one">%d fois auparavant</item>
+        <item quantity="many">%d fois auparavant</item>
+        <item quantity="other">%d fois auparavant</item>
+    </plurals>
+    <string name="life_back">%1$s est de retour</string>
+    <string name="activity_see_all">Voir tout %1$d</string>
+</resources>

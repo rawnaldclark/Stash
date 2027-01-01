@@ -81,7 +81,7 @@ class PreviewFormatSelectionTest {
         assertThat(PreviewUrlExtractor.selectBestAudioUrl(formats, lowestQuality = true)).isEqualTo("lo")
     }
 
-    /** yt-dlp gets the same "low" the download tier uses (QualityTier.LOW): 250/249 first. */
+    /** Data saver streams Opus at about 70 kbps, else 50: 250/249 first. */
     @Test
     fun ytdlp_selector_asks_for_the_low_itags_first_under_save_data() {
         assertThat(PreviewUrlExtractor.formatSelectorFor(null, lowestQuality = true)).isEqualTo("250/249/bestaudio")

@@ -1,0 +1,54 @@
+---
+/** Two phones, the first in front, that stay in view beside a longer column of words. Same theme for both. */
+import Device from './Device.astro';
+import type { ScreenName, ScreenTheme } from '../data/screenshots';
+
+interface Props {
+  screens: [ScreenName, ScreenName];
+  theme?: ScreenTheme;
+}
+
+const { screens, theme = 'light' } = Astro.props;
+---
+
+<div class="pair">
+  {
+    screens.map((name, index) => (
+      <Device name={name} theme={theme} class={index === 0 ? 'front' : 'back'} sizes="(max-width: 900px) 50vw, 300px" />
+    ))
+  }
+</div>
+
+<style>
+  .pair {
+    --device-width: clamp(200px, 21vw, 300px);
+    position: sticky;
+    top: 48px;
+    display: grid;
+    justify-items: center;
+    align-self: start;
+    /* The front phone hangs below the row. */
+    padding-bottom: 40px;
+  }
+
+  .pair > :global(*) {
+    grid-area: 1 / 1;
+  }
+
+  .pair > :global(.front) {
+    z-index: 1;
+    transform: translate(-26%, 40px);
+  }
+
+  .pair > :global(.back) {
+    transform: translate(34%, -8px);
+  }
+
+  @media (max-width: 900px) {
+    .pair {
+      --device-width: min(50vw, 260px);
+      position: relative;
+      top: 0;
+    }
+  }
+</style>

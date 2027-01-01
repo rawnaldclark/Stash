@@ -223,11 +223,15 @@ class WebLibraryImporter internal constructor(
         // phone's `app-42` is a different playlist that happens to share the number, so the name must agree too.
         // A playlist renamed here since the export is still that playlist (review S2): the name agrees, or at least half of the
         // incoming songs are already in it (by identity), so another phone's `app-42` with other songs isn't merged in.
-        APP_ID.matchEntire(p.id)?.groupValues?.get(1)?.toLongOrNull()?.let { n ->
-            val own = playlists.getById(n)
-            if (own != null && own.type == PlaylistType.CUSTOM && own.isActive) {
-                if (SongKey.fold(own.name) == SongKey.fold(p.name)) return own.id
-                if (p.items.isNotEmpty()) {
+        // The web player and the computer tell two phones' playlists with one number apart by when the second was made, as its
+        // phone's file said (`app-42-1760000000000`). That says for sure whose it is, whatever it is called and holds by now.
+        APP_ID.matchEntire(p.id)?.destructured?.let { (number, made) ->
+            val own = number.toLongOrNull()?.let { playlists.getById(it) }?.takeIf { it.type == PlaylistType.CUSTOM && it.isActive }
+            when {
+                own == null -> Unit
+                made.isNotEmpty() -> if (own.dateAdded.toEpochMilli().toString() == made) return own.id
+                SongKey.fold(own.name) == SongKey.fold(p.name) -> return own.id
+                p.items.isNotEmpty() -> {
                     val here = database.webLibraryExportDao().playlistItems(own.id, WebLibraryFile.MAX_PLAYLIST_ITEMS)
                         .map { SongRef(it.track.title, it.track.artist, it.track.isrc) }
                     val shared = matchOccurrences(here, p.items).count { it >= 0 }
@@ -373,7 +377,7 @@ class WebLibraryImporter internal constructor(
         /** The `origin_device` of plays imported from a file. */
         const val ORIGIN_FILE = "file"
 
-        private val APP_ID = Regex("^app-(\\d{1,18})$")
+        private val APP_ID = Regex("^app-(\\d{1,18})(?:-(\\d+))?$")
 
         /** The playlist an imported one becomes: CUSTOM, shown by Library like every `custom_%` playlist. */
         fun sourceIdOf(p: ImportedPlaylist) = WEB_SOURCE_PREFIX + p.id

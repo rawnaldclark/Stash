@@ -3,6 +3,7 @@ package com.stash.core.data.madeforyou
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import android.util.Log
+import com.stash.core.data.prefs.StashBotPreference
 import com.stash.core.data.supporter.OpusPass
 import com.stash.core.data.supporter.SupporterRepository
 import java.io.IOException
@@ -15,6 +16,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 import okhttp3.ConnectionSpec
 import okhttp3.MediaType.Companion.toMediaType
@@ -26,7 +28,7 @@ import okio.BufferedSource
 /** Where the playlists Worker is (infra/ai-playlists); from the app's BuildConfig, so `core:data` never reads it. */
 data class MadeForYouConfig(val baseUrl: String)
 
-/** What a listener has left, counted in playlists: this month for a supporter, this week when [free] (not a supporter: a few, and no changes). */
+/** What a listener has left, counted in playlists: this month for a supporter, this week when [free] (not a supporter: a few). */
 @Serializable
 data class Allowance(val left: Int = 0, val of: Int = 0, @SerialName("resets_at") val resetsAt: Long = 0, val free: Boolean = false)
 
@@ -39,6 +41,8 @@ data class WireSong(
     val why: String = "",
     /** Now and then, a line on the turn the playlist takes at this song. */
     val aside: String = "",
+    /** The library row this is, on this phone only: by it a cloud song is told apart, and it is never sent. */
+    @Transient val trackId: Long? = null,
 )
 
 /** What arrives while a playlist is being made, before the whole answer. */
@@ -98,6 +102,9 @@ data class PlaylistAnswer(
 sealed interface Answer<out T> {
     data class Ok<T>(val value: T) : Answer<T>
 
+    /** Stash Bot is off, so nothing was asked. */
+    data object Off : Answer<Nothing>
+
     /** No supporter token on this phone, or the Worker no longer takes it. */
     data object NotSupporter : Answer<Nothing>
 
@@ -121,7 +128,7 @@ sealed interface Answer<out T> {
  * The HTTP side of "Made for you": two calls to the playlists Worker, each with the supporter's pass for the month
  * in `X-Stash-Pass` (the tip jar gives one while their donation covers). A phone without one sends an id it made up for this alone in `X-Stash-Install`, by which
  * the Worker counts its few free playlists a month. Nothing else identifies the phone, and nothing is logged of a
- * request or an answer.
+ * request or an answer. While Stash Bot is off ([StashBotPreference]) neither is made, nor is a pass asked for.
  */
 @Singleton
 class MadeForYouClient(
@@ -129,11 +136,13 @@ class MadeForYouClient(
     private val config: MadeForYouConfig,
     /** This install's id for free playlists, or null to ask only as a supporter. */
     private val install: () -> String? = { null },
+    /** Whether Stash Bot is on. */
+    private val on: suspend () -> Boolean = { true },
     /** The supporter's pass, or null when there is none; with `true`, one just fetched (the last was refused). */
     private val pass: suspend (Boolean) -> String?,
 ) {
-    @Inject constructor(sharedClient: OkHttpClient, config: MadeForYouConfig, supporter: SupporterRepository, @ApplicationContext context: Context) :
-        this(sharedClient, config, { installId(context) }, { fresh -> (supporter.opusPass(fresh) as? OpusPass.Ok)?.pass })
+    @Inject constructor(sharedClient: OkHttpClient, config: MadeForYouConfig, supporter: SupporterRepository, bot: StashBotPreference, @ApplicationContext context: Context) :
+        this(sharedClient, config, { installId(context) }, bot::current, { fresh -> (supporter.opusPass(fresh) as? OpusPass.Ok)?.pass })
 
     /** A playlist takes up to a minute or two to come back, so the read waits far longer than the app's usual calls. */
     private val http: OkHttpClient = sharedClient.newBuilder()
@@ -164,6 +173,7 @@ class MadeForYouClient(
         ) { body -> json.decodeFromString<PlaylistAnswer>(body).takeIf { it.songs.isNotEmpty() || it.artists.isNotEmpty() } }
 
     private suspend fun <T : Any> call(builder: Request.Builder, events: ((BufferedSource) -> Answer<T>)? = null, read: (String) -> T?): Answer<T> {
+        if (!on()) return Answer.Off
         // A pass can run out between being fetched and being used: one more go with a new one (or, with none to
         // be had, as a listener who is not a supporter).
         return once(builder, pass(false), events, read) ?: once(builder, pass(true), events, read) ?: Answer.NotSupporter

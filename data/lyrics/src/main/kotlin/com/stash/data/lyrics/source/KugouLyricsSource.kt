@@ -193,7 +193,7 @@ class KugouLyricsSource(
          * taking any colon for one cut a song's whole opening (ultrareview, 2026-09-07).
          */
         private val CREDIT_LINE = Regex(
-            "^\\[\\d\\d:\\d\\d\\.\\d{2,3}\\]\\s*(?:[\\p{IsHan}\\p{IsHangul}]{1,6}|(?:" +
+            "^\\[\\d\\d:\\d\\d\\.\\d{2,3}\\]\\s*(?:[\\p{script=Han}\\p{script=Hangul}]{1,6}|(?:" +
                 "lyrics?|lyricist|words|music|composer|composed|written|producer|produced|arranger|arranged|" +
                 "arrangement|mix|mixed|mixing|master|mastered|mastering|vocals?|guitars?|bass|drums|keys|" +
                 "keyboards?|piano|strings|engineer|engineered|recorded|recording|artist|album|title|song|" +

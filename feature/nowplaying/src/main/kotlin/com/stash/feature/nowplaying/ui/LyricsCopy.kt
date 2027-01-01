@@ -28,7 +28,7 @@ internal fun lyricsHaveText(state: LyricsViewState): Boolean =
 
 /** True when the lyrics' provider's terms do not allow copying them out of the app. */
 internal fun lyricsCopyBlocked(state: LyricsViewState): Boolean =
-    lyricsHaveText(state) && lyricsAttributionOf(state) != null
+    lyricsHaveText(state) && lyricsAttributionOf(state)?.termsBarCopy == true
 
 /** The whole lyrics as plain text, or null when there is nothing to copy or the provider forbids it. */
 internal fun lyricsCopyText(state: LyricsViewState): String? {
@@ -46,6 +46,13 @@ internal fun lyricsRows(body: LyricsBody): List<String> = when (body) {
     is LyricsBody.Lines -> body.lines.map { it.text.trim() }
     is LyricsBody.Words -> ttmlRows(body.lyrics)
     else -> emptyList()
+}
+
+/** Which of [lyricsRows] is being sung at [positionMs]; the first in lyrics without times. */
+internal fun lyricsRowAt(body: LyricsBody, positionMs: Long): Int = when (body) {
+    is LyricsBody.Lines -> currentLineIndex(body.lines, positionMs)
+    is LyricsBody.Words -> ttmlRowAt(body.lyrics, positionMs)
+    else -> 0
 }
 
 /** A continuous run of selected rows, [start]..[end] inclusive. */
@@ -102,7 +109,7 @@ internal fun tidy(lines: List<String>): String {
  */
 internal fun copyLyricsToClipboard(context: Context, text: String, toastRes: Int) {
     context.getSystemService(ClipboardManager::class.java)
-        ?.setPrimaryClip(ClipData.newPlainText("Lyrics", text)) ?: return
+        ?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.np_lyrics_clipboard_label), text)) ?: return
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         Toast.makeText(context, context.getString(toastRes), Toast.LENGTH_SHORT).show()
     }

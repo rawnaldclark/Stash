@@ -182,6 +182,11 @@ class LazyResolvingDataSource(
     private val onSlotOpened: ((slot: Uri, stream: StreamUrl?) -> Unit)? = null,
     /** Called before a song is looked up, outside the deadline ([StashMediaSourceFactory]). Null: nothing to wait for. */
     private val beforeResolve: (suspend (TrackEntity) -> Unit)? = null,
+    /**
+     * What a [withRowOverride] placeholder was just looked up as, taken once: its source was picked by that
+     * answer, which [urlCache] never holds. Null, or an answer of null: it is looked up here.
+     */
+    private val answered: ((Uri) -> StreamUrl?)? = null,
 ) : DataSource {
 
     private var active: DataSource? = null
@@ -243,16 +248,17 @@ class LazyResolvingDataSource(
             // when stale — see its monotonic-TTL KDoc), so no freshness re-check here.
             // Nor a Data saver one: it serves no lossless link while Data saver applies,
             // so a FLAC link saved on Wi-Fi resolves again here on mobile data.
-            val next = (if (overridesRow(uri)) null else urlCache.get(trackId))
+            val next = (if (overridesRow(uri)) answered?.invoke(uri) else urlCache.get(trackId))
                 ?: resolveBlocking(trackId, uri)
-                ?: throw IOException("stream resolve failed for track $trackId")
+                // Final on a first open only: a song that played already keeps its tries.
+                ?: throw if (pin == null && resolver.searchRefusedFor(trackId)) YouTubeSearchRefusedException(trackId)
+                else IOException("stream resolve failed for track $trackId")
             // A DASH MPD (Tidal Hi-Res, an add-on's) cannot be byte-piped into the
             // progressive extractor this source feeds. ResolveFirstMediaSource routes
-            // those to a DASH source up front; reaching here means it was bypassed: an
-            // override item, or an item built before a Tidal server was set or a
-            // DASH-capable add-on was switched on. The player's retry evicts the cached
-            // answer and opens this same source again, which asks again and fails here
-            // the same way; the song is then skipped (review-882 round 3, nit 1).
+            // those to a DASH source up front; reaching here means Tidal or a
+            // DASH-capable add-on was switched on after this song's source was picked
+            // (a song re-opened mid-play whose link had lapsed). The player's retry
+            // prepares the song again, which picks its source again.
             if (next.isDash || next.isHls) {
                 throw IOException("track $trackId resolved to a DASH manifest; needs a DASH media source")
             }
@@ -272,14 +278,19 @@ class LazyResolvingDataSource(
         } catch (e: IOException) {
             // A cloud copy that won't open (moved, deleted, signed out, offline) falls back to the
             // normal chain, once, on a first open. Mid-song a switch of file is the pin's to refuse.
-            if (stream.origin != CloudCopyFinder.ORIGIN || pin != null) throw e
-            Log.w(TAG, "cloud copy of track $trackId didn't open (${e.message}); streaming it instead")
-            cloudCopies?.markFailed(stream.url)
+            // So does a Mornye extension's kept link: its song may have to be fetched again, and its
+            // verification can have run out since. The extension answers at once that it can't
+            // ([com.stash.core.mornye.MornyePlays.prepare]), and the next source plays the song this time.
+            val cloud = stream.origin == CloudCopyFinder.ORIGIN
+            if (pin != null || !(cloud || MornyeSongLostException.isIn(e))) throw e
+            Log.w(TAG, "${if (cloud) "cloud copy" else "extension's song"} of track $trackId didn't open (${e.message}); streaming it instead")
+            if (cloud) cloudCopies?.markFailed(stream.url)
             runCatching { active?.close() }
             active = null
             urlCache.invalidate(trackId)
-            val fallback = resolveBlocking(trackId, uri)?.takeIf { it.origin != CloudCopyFinder.ORIGIN }
-                ?: throw IOException("stream resolve failed for track $trackId after its cloud copy failed", e)
+            val fallback = resolveBlocking(trackId, uri)?.takeIf { it.origin != CloudCopyFinder.ORIGIN && it.url != stream.url }
+                ?: throw if (resolver.searchRefusedFor(trackId)) YouTubeSearchRefusedException(trackId)
+                else IOException("stream resolve failed for track $trackId after its ${if (cloud) "cloud copy" else "extension's song"} failed", e)
             if (fallback.isDash || fallback.isHls) {
                 throw IOException("track $trackId resolved to a DASH manifest; needs a DASH media source", e)
             }

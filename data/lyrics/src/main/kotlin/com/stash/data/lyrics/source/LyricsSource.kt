@@ -52,6 +52,8 @@ data class LyricsQuery(
      * lookup it only uses an id it already has, so lrc.red never delays LRCLIB (#671).
      */
     val searchForIds: Boolean = false,
+    /** Tidal track id, when known. Read by [UnisonLyricsSource] (its Tidal step); nothing stores one yet, so it is usually null. */
+    val tidalTrackId: String? = null,
 )
 
 data class LyricsResult(

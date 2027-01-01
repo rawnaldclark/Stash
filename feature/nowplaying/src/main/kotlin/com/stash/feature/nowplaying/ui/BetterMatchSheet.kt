@@ -3,6 +3,7 @@ package com.stash.feature.nowplaying.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,8 +36,10 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.lazy.LazyListScope
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -48,9 +51,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -66,6 +72,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.isTv
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvFocusRingOf
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.ui.util.formatDuration
 import com.stash.feature.nowplaying.BetterMatchViewModel
@@ -117,7 +128,36 @@ internal fun BetterMatchSheet(
         // Its bars follow the sheet, not Material's grey content colour: no white strip in dark.
         properties = com.stash.core.ui.components.sheetBarsFollow(surface),
     ) {
-        LazyColumn(modifier = Modifier.fillMaxWidth().imePadding()) {
+        // On a TV the first arrow goes to a version: on the search field, the keyboard would come up over them. The field is
+        // over them there, clear of the keyboard, and up goes to it; it's the first stop when nothing was found.
+        val tv = isTv()
+        var listFocused by remember { mutableStateOf(false) }
+        // The versions come a moment after the sheet, which then had nothing to highlight: the first one gets it, and again
+        // when what had it is gone (a version picked, a new search).
+        val firstVersion = remember { FocusRequester() }
+        val firstId = rows.others.firstOrNull()?.match?.candidate?.videoId
+        if (tv) {
+            LaunchedEffect(firstId, listFocused, picking) {
+                if (firstId == null || listFocused || picking != null) return@LaunchedEffect
+                withFrameNanos { }
+                runCatching { firstVersion.requestFocus() }
+            }
+        }
+        val nothingFound = rows.others.isEmpty() && search?.let { !it.searchingMusic && !it.searchingYouTube } == true
+        val searchItem: LazyListScope.() -> Unit = {
+            item(key = "search") {
+                SearchField(
+                    resetKey = trackId,
+                    onSearch = viewModel::searchFor,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                        .then(if (tv && !listFocused && !nothingFound) Modifier.focusProperties { canFocus = false } else Modifier),
+                )
+            }
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().imePadding()
+                .then(if (tv) Modifier.onFocusChanged { listFocused = it.hasFocus } else Modifier),
+        ) {
             item(key = "head") {
                 Column(modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 4.dp)) {
                     Text(
@@ -138,6 +178,8 @@ internal fun BetterMatchSheet(
                     )
                 }
             }
+
+            if (tv) searchItem()
 
             // A version picked here plays: the way back to what the song had, however many picks ago.
             if (canRestoreOriginal) {
@@ -196,6 +238,7 @@ internal fun BetterMatchSheet(
                     // One pick at a time: the others wait for it.
                     onPick = if (picking == null) ({ viewModel.pick(row.match) }) else null,
                     onPreview = { if (previewing == id) viewModel.stopPreview() else viewModel.preview(id) },
+                    modifier = if (tv && id == firstId) Modifier.focusRequester(firstVersion) else Modifier,
                 )
             }
 
@@ -212,13 +255,7 @@ internal fun BetterMatchSheet(
                 }
             }
 
-            item(key = "search") {
-                SearchField(
-                    resetKey = trackId,
-                    onSearch = viewModel::searchFor,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                )
-            }
+            if (!tv) searchItem()
 
             item(key = "foot") {
                 Row(
@@ -307,6 +344,7 @@ private fun VersionItem(
     previewState: PreviewButtonState,
     onPick: (() -> Unit)?,
     onPreview: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val candidate = row.match.candidate
     VersionLine(
@@ -322,6 +360,7 @@ private fun VersionItem(
         previewState = previewState,
         onPick = onPick,
         onPreview = onPreview,
+        modifier = modifier,
     )
 }
 
@@ -344,14 +383,15 @@ private fun VersionLine(
     previewState: PreviewButtonState,
     onPick: (() -> Unit)?,
     onPreview: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val variant = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 68.dp)
             .then(if (current) Modifier.background(accent.copy(alpha = 0.12f)) else Modifier)
-            .then(if (onPick != null) Modifier.clickable(role = Role.Button, onClick = onPick) else Modifier)
+            .then(if (onPick != null) Modifier.tvInnerButtons().tvFocusRing().clickable(role = Role.Button, onClick = onPick) else Modifier)
             .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -454,6 +494,7 @@ private fun VersionLine(
             PreviewButtonState.IDLE -> IconButton(
                 onClick = onPreview,
                 modifier = Modifier
+                    .tvFocusRing(CircleShape)
                     .size(40.dp)
                     .border(1.dp, StashTheme.extendedColors.glassBorderBright, CircleShape),
             ) {
@@ -529,12 +570,14 @@ private fun Status(text: String, busy: Boolean) {
 @Composable
 private fun SearchField(resetKey: Long?, onSearch: (String) -> Unit, modifier: Modifier = Modifier) {
     var text by rememberSaveable(resetKey) { mutableStateOf("") }
+    val source = remember { MutableInteractionSource() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(52.dp)
+            .tvFocusRingOf(source, RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp))
             .border(1.dp, StashTheme.extendedColors.glassBorderBright, RoundedCornerShape(12.dp))
             .padding(start = 16.dp, end = 4.dp),
@@ -559,6 +602,7 @@ private fun SearchField(resetKey: Long?, onSearch: (String) -> Unit, modifier: M
             BasicTextField(
                 value = text,
                 onValueChange = { text = it },
+                interactionSource = source,
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),

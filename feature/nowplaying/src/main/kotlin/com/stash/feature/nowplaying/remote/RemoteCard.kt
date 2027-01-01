@@ -1,6 +1,8 @@
 package com.stash.feature.nowplaying.remote
 
 import android.os.SystemClock
+import androidx.compose.ui.res.stringResource
+import com.stash.feature.nowplaying.R
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.expandVertically
@@ -31,9 +33,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import com.stash.core.ui.components.StashModalBottomSheet
@@ -67,6 +67,11 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.stash.core.data.weblink.remote.RemoteCard
+import com.stash.core.ui.components.buttons.FilledIconButton
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvInnerButtons
+import com.stash.core.ui.components.tvSliderNavigation
 import com.stash.core.ui.theme.StashTheme
 import kotlinx.coroutines.delay
 
@@ -147,12 +152,15 @@ private fun MiniRemote(card: RemoteCard, onOpen: () -> Unit, onPlayPause: () -> 
         tonalElevation = 2.dp,
         border = BorderStroke(1.dp, extended.glassBorder),
     ) {
+        val cardDesc = stringResource(R.string.remote_cd_card, card.title, card.artist, card.status)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .tvInnerButtons()
+                .tvFocusRing()
                 .clickable(onClick = onOpen)
                 .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp)
-                .semantics { contentDescription = "${card.title} by ${card.artist}. ${card.status}. Open the remote" },
+                .semantics { contentDescription = cardDesc },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -190,12 +198,15 @@ private fun MiniRemote(card: RemoteCard, onOpen: () -> Unit, onPlayPause: () -> 
             ) {
                 Icon(
                     if (card.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (card.playing) "Pause on ${card.deviceName}" else "Play on ${card.deviceName}",
+                    contentDescription = stringResource(
+                        if (card.playing) R.string.remote_cd_pause_on else R.string.remote_cd_play_on,
+                        card.deviceName,
+                    ),
                     tint = MaterialTheme.colorScheme.onPrimary,
                 )
             }
             IconButton(onClick = onNext) {
-                Icon(Icons.Default.SkipNext, contentDescription = "Next song on ${card.deviceName}", tint = MaterialTheme.colorScheme.onSurface)
+                Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.remote_cd_next_on, card.deviceName), tint = MaterialTheme.colorScheme.onSurface)
             }
         }
     }
@@ -206,6 +217,7 @@ private fun MiniRemote(card: RemoteCard, onOpen: () -> Unit, onPlayPause: () -> 
 private fun RemoteSheet(card: RemoteCard, viewModel: RemoteViewModel, onDismiss: () -> Unit) {
     val extended = StashTheme.extendedColors
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = extended.elevatedSurface,
@@ -217,7 +229,7 @@ private fun RemoteSheet(card: RemoteCard, viewModel: RemoteViewModel, onDismiss:
                 Icon(Icons.Default.Computer, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (card.playing) "Playing on ${card.deviceName}" else "Paused on ${card.deviceName}",
+                    stringResource(if (card.playing) R.string.play_on_playing_on else R.string.remote_paused_on, card.deviceName),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -235,7 +247,7 @@ private fun RemoteSheet(card: RemoteCard, viewModel: RemoteViewModel, onDismiss:
                     Icon(Icons.Default.TouchApp, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "${card.status}: browsers only start music in a tab you've touched.",
+                        stringResource(R.string.remote_needs_gesture, card.status),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -249,7 +261,7 @@ private fun RemoteSheet(card: RemoteCard, viewModel: RemoteViewModel, onDismiss:
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = viewModel::prev, modifier = Modifier.size(56.dp)) {
-                    Icon(Icons.Default.SkipPrevious, contentDescription = "Previous song", modifier = Modifier.size(32.dp))
+                    Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.remote_cd_prev), modifier = Modifier.size(32.dp))
                 }
                 FilledIconButton(
                     onClick = { viewModel.playPause(card) },
@@ -258,13 +270,13 @@ private fun RemoteSheet(card: RemoteCard, viewModel: RemoteViewModel, onDismiss:
                 ) {
                     Icon(
                         if (card.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (card.playing) "Pause" else "Play",
+                        contentDescription = stringResource(if (card.playing) R.string.remote_cd_pause else R.string.remote_cd_play),
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(36.dp),
                     )
                 }
                 IconButton(onClick = viewModel::next, modifier = Modifier.size(56.dp)) {
-                    Icon(Icons.Default.SkipNext, contentDescription = "Next song", modifier = Modifier.size(32.dp))
+                    Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.remote_cd_next), modifier = Modifier.size(32.dp))
                 }
             }
             card.volume?.let { VolumeBar(it, card.deviceName, onVolume = viewModel::volume) }
@@ -298,6 +310,7 @@ private fun SeekBar(card: RemoteCard, onSeek: (Long) -> Unit) {
     val position = rememberPosition(card)
     var dragging by remember { mutableStateOf<Float?>(null) }
     val duration = card.durationMs.coerceAtLeast(1)
+    val posDesc = stringResource(R.string.remote_cd_position, card.title)
     Slider(
         value = dragging ?: (position.toFloat() / duration).coerceIn(0f, 1f),
         onValueChange = { dragging = it },
@@ -306,7 +319,7 @@ private fun SeekBar(card: RemoteCard, onSeek: (Long) -> Unit) {
             dragging = null
         },
         enabled = card.canSeek,
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Position in ${card.title}" },
+        modifier = Modifier.fillMaxWidth().tvSliderNavigation().semantics { contentDescription = posDesc },
     )
     Row(Modifier.fillMaxWidth()) {
         val shown = dragging?.let { (it * duration).toLong() } ?: position
@@ -321,6 +334,7 @@ private fun SeekBar(card: RemoteCard, onSeek: (Long) -> Unit) {
 private fun VolumeBar(volume: Float, deviceName: String, onVolume: (Float) -> Unit) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     var lastSent by remember { mutableLongStateOf(0L) }
+    val volDesc = stringResource(R.string.remote_cd_volume, deviceName)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
         Icon(Icons.AutoMirrored.Filled.VolumeDown, contentDescription = null, modifier = Modifier.size(20.dp))
         Slider(
@@ -340,7 +354,8 @@ private fun VolumeBar(volume: Float, deviceName: String, onVolume: (Float) -> Un
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 8.dp)
-                .semantics { contentDescription = "Volume on $deviceName" },
+                .tvSliderNavigation()
+                .semantics { contentDescription = volDesc },
         )
         Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, modifier = Modifier.size(20.dp))
     }

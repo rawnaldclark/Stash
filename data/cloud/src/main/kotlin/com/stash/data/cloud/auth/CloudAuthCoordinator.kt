@@ -116,7 +116,7 @@ class CloudAuthCoordinator @Inject constructor(
                     ),
                 )
             }
-            tokens.saveNew(provider, accountId, token)
+            tokens.saveNew(provider, accountId, who.remoteId, token)
             CloudAuthEvent.Connected(provider, accountId, who.displayName, isNew = existing == null)
         } catch (e: CancellationException) {
             throw e

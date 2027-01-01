@@ -6,7 +6,7 @@
     <string name="notification_action_repeat_all">Alle Wiederholen</string>
     <string name="notification_action_repeat_one">Einmal wiederholen</string>
     <string name="notification_action_shuffle_on">Zufallswiedergabe Ein</string>
-    <string name="notification_action_shuffle_off">Zufallswiedergabe: Aus</string>
+    <string name="notification_action_shuffle_off">Zufallswiedergabe Aus</string>
     <string name="shuffle_play">[\'Zufallswiedergabe starten\']</string>
     <string name="resuming_channel_name">[\'Wiedergabe\']</string>
     <string name="resuming_notification_title">Wird fortgesetzt…</string>

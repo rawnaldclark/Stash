@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.stash.core.data.db.LibraryBoundStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
@@ -38,10 +39,19 @@ data class SavedPlaybackState(
     val source: com.stash.core.model.PlaybackSource,
 )
 
+/**
+ * What was playing last, for the paused bar, the queue and Resume at the next start.
+ *
+ * The songs and the playlist they played from are kept by row id, so this is about one library ([LibraryBoundStore]): after a
+ * restore that replaces it, nothing was playing last. The same ids are other songs and playlists there. The paused bar and the
+ * queue would show those, Resume would play them, and History would write down that they came from that playlist.
+ */
 @Singleton
-class PlaybackStateStore @Inject constructor(
-    @ApplicationContext private val context: Context,
-) {
+class PlaybackStateStore internal constructor(store: DataStore<Preferences>, context: Context) {
+    @Inject constructor(@ApplicationContext context: Context) : this(context.playbackDataStore, context)
+
+    private val store = LibraryBoundStore(store, context)
+
     private object Keys {
         val TRACK_ID = longPreferencesKey("last_track_id")
         val POSITION_MS = longPreferencesKey("last_position_ms")
@@ -53,7 +63,7 @@ class PlaybackStateStore @Inject constructor(
     }
 
     suspend fun savePosition(trackId: Long, positionMs: Long, queueIndex: Int) {
-        context.playbackDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.TRACK_ID] = trackId
             prefs[Keys.POSITION_MS] = positionMs
             prefs[Keys.QUEUE_INDEX] = queueIndex
@@ -72,7 +82,7 @@ class PlaybackStateStore @Inject constructor(
         repeatMode: com.stash.core.model.RepeatMode,
         source: com.stash.core.model.PlaybackSource,
     ) {
-        context.playbackDataStore.edit { prefs ->
+        store.edit { prefs ->
             prefs[Keys.QUEUE_IDS] = trackIds.joinToString(",")
             prefs[Keys.IS_SHUFFLED] = isShuffled
             prefs[Keys.REPEAT_MODE] = repeatMode.name
@@ -81,7 +91,7 @@ class PlaybackStateStore @Inject constructor(
     }
 
     suspend fun getLastPlaybackState(): SavedPlaybackState? {
-        val prefs = context.playbackDataStore.data.first()
+        val prefs = store.data.first()
         val trackId = prefs[Keys.TRACK_ID] ?: return null
         val queueTrackIds = prefs[Keys.QUEUE_IDS]
             ?.split(",")
@@ -103,6 +113,6 @@ class PlaybackStateStore @Inject constructor(
     }
 
     suspend fun clear() {
-        context.playbackDataStore.edit { it.clear() }
+        store.edit { it.clear() }
     }
 }

@@ -34,6 +34,10 @@ include(":core:auth")
 include(":core:network")
 include(":core:addons")
 include(":core:mornye")
+include(":core:usbaudio")
+
+// For unit tests only: every module's tests run with it, nothing in the app does.
+include(":core:testing")
 
 include(":data:spotify")
 include(":data:ytmusic")

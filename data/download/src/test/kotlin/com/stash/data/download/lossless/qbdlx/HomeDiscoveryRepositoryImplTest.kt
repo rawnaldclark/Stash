@@ -72,6 +72,29 @@ class HomeDiscoveryRepositoryImplTest {
         assertThat(repo.status.value).isEqualTo(com.stash.core.model.discovery.QobuzDiscoveryStatus.OK)
     }
 
+    @Test fun `once the phone is online again the bar's reason is gone and the missing rows load`() = runTest {
+        coEvery { client.getFeaturedAlbums("best-sellers", null, any()) } returns listOf(QbdlxAlbumItem(id = "a1", title = "T"))
+        coEvery { client.getFeaturedAlbums("new-releases-full", null, any()) } throws java.io.IOException("offline")
+        repo.topAlbums(null)
+        repo.newReleases(null)
+
+        repo.connectionBack()
+
+        assertThat(repo.status.value).isEqualTo(com.stash.core.model.discovery.QobuzDiscoveryStatus.OK)
+        assertThat(repo.reconnects.value).isEqualTo(1)
+        // The row that failed is asked for again, the one that loaded isn't.
+        coEvery { client.getFeaturedAlbums("new-releases-full", null, any()) } returns listOf(QbdlxAlbumItem(id = "a2", title = "N"))
+        assertThat(repo.newReleases(null).single().id).isEqualTo("a2")
+        repo.topAlbums(null)
+        coVerify(exactly = 1) { client.getFeaturedAlbums("best-sellers", null, any()) }
+    }
+
+    @Test fun `online with nothing missing asks for nothing`() = runTest {
+        repo.connectionBack()
+
+        assertThat(repo.reconnects.value).isEqualTo(0)
+    }
+
     @Test fun `IOException sets NO_INTERNET`() = runTest {
         coEvery { client.getFeaturedAlbums(any(), any(), any()) } throws java.io.IOException("offline")
         assertThat(repo.newReleases(null)).isEmpty()

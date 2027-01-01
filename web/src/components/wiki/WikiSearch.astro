@@ -1,0 +1,87 @@
+---
+/**
+ * The wiki's search box: a plain form that asks the Worker's /search (worker/search.js), so it works with no script.
+ * `big` is the one on the wiki's first page and on the results page.
+ */
+import Icon from '../Icon.astro';
+
+interface Props {
+  big?: boolean;
+  class?: string;
+}
+
+const { big = false, class: className } = Astro.props;
+---
+
+<form class:list={['wiki-search', { big }, className]} method="get" action="/search" role="search">
+  <input
+    class="input"
+    type="search"
+    name="q"
+    value=""
+    data-value="q"
+    maxlength="120"
+    required
+    autocomplete="off"
+    enterkeyhint="search"
+    aria-label="Search the wiki"
+    placeholder={big ? 'Try "move to a new phone"' : 'Search the wiki'}
+  />
+  <button type="submit" aria-label="Search"><Icon name="search" size={big ? '26px' : '22px'} /></button>
+</form>
+
+<style>
+  .wiki-search {
+    --size: 48px;
+    position: relative;
+  }
+
+  .big {
+    --size: 72px;
+  }
+
+  .wiki-search .input {
+    min-height: var(--size);
+    padding-inline: calc(var(--size) * 0.4) calc(var(--size) + 6px);
+    appearance: none;
+  }
+
+  .big .input {
+    font-size: 1.1875rem;
+  }
+
+  .wiki-search .input::-webkit-search-cancel-button {
+    appearance: none;
+  }
+
+  .wiki-search button {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: calc(var(--size) - 12px);
+    height: calc(var(--size) - 12px);
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--ink);
+    color: #fff;
+    cursor: pointer;
+    transition: background-color 160ms ease;
+  }
+
+  .wiki-search button:hover {
+    background: var(--violet);
+  }
+
+  @media (max-width: 600px) {
+    .big {
+      --size: 62px;
+    }
+
+    .big .input {
+      font-size: 1.0625rem;
+    }
+  }
+</style>

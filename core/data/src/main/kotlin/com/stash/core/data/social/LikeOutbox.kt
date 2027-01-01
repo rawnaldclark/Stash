@@ -3,12 +3,12 @@ package com.stash.core.data.social
 import android.content.Context
 import android.util.Log
 import androidx.datastore.core.DataStore
-import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import com.stash.core.data.db.LibraryBoundStore
+import com.stash.core.data.db.LibrarySwaps
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import javax.inject.Inject
@@ -21,20 +21,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * The like-mirroring file: the outbox ([LikeOutbox]) and the likes a service already had ([LikeOwnership]). Its own file, so a
- * corrupt outbox can never take the switches in `like_preferences` with it. One instance per process (DataStore's rule).
- */
-internal val Context.likeMirrorDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "like_mirror",
-    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-)
-
-/**
  * One like or unlike still to be sent to one service.
  *
  * @property seq identity and order: a new intent for the same song and service gets a new one, so a send that was already under
  *   way when the listener changed their mind can't settle the newer intent ([LikeOutbox.settle] matches on it).
  * @property attempts tries that failed by the service's fault ([LikeMirrorError.OFFLINE] never counts).
+ * @property account who it is meant for ([LikeAccounts.meantFor]); null when that wasn't known.
  */
 data class LikeOutboxOp(
     val seq: Long,
@@ -45,6 +37,7 @@ data class LikeOutboxOp(
     val attempts: Int = 0,
     val lastError: LikeMirrorError? = null,
     val lastAttemptAt: Long? = null,
+    val account: String? = null,
 ) {
     /** Tried [LikeOutbox.MAX_ATTEMPTS] times: waits for "tap to retry" or a later success instead of retrying on its own. */
     val parked: Boolean get() = attempts >= LikeOutbox.MAX_ATTEMPTS
@@ -57,6 +50,9 @@ data class LikeOutboxState(val nextSeq: Long = 1L, val ops: List<LikeOutboxOp> =
 interface LikeOutboxStorage {
     val state: Flow<LikeOutboxState>
     suspend fun update(transform: (LikeOutboxState) -> LikeOutboxState): LikeOutboxState
+
+    /** See [LikeOutbox.swapped]. */
+    fun swapped(): Boolean = false
 }
 
 /**
@@ -67,20 +63,30 @@ interface LikeOutboxStorage {
  * At most one op per song and service: a new heart on the same song replaces what was waiting (the last intent wins). Whether it
  * still needs sending is decided when it is sent, against the song's row as it is then (the `*_saved_at` guards in
  * [LikeDestinationDispatcher]), so like → unlike → like before anything went out converges without a single remote call.
+ *
+ * A restore that replaces the library empties it: the ops go by row number, and the backup's library has other songs there
+ * ([LibraryBoundStore]).
  */
 @Singleton
 class LikeOutbox internal constructor(private val storage: LikeOutboxStorage) {
 
-    @Inject constructor(@ApplicationContext context: Context) : this(DataStoreLikeOutboxStorage(context.likeMirrorDataStore))
+    @Inject constructor(@ApplicationContext context: Context) :
+        this(DataStoreLikeOutboxStorage(context.likeMirrorDataStore) { LibrarySwaps.count(context) })
 
     /** Everything waiting, oldest first. */
     val ops: Flow<List<LikeOutboxOp>> = storage.state.map { it.ops }
 
     suspend fun current(): List<LikeOutboxOp> = storage.state.first().ops
 
+    /**
+     * A restore has swapped the library since this app started (it runs on for a moment after one): the op being sent and a row
+     * read now can be two different songs.
+     */
+    fun swapped(): Boolean = storage.swapped()
+
     /** Queues [liked] for [trackId] on each of [destinations], replacing whatever was waiting for that song there. */
-    suspend fun put(trackId: Long, liked: Boolean, destinations: Set<Destination>, now: Long) {
-        storage.update { put(it, trackId, liked, destinations, now) }
+    suspend fun put(trackId: Long, liked: Boolean, destinations: Set<Destination>, now: Long, accounts: Map<Destination, String> = emptyMap()) {
+        storage.update { put(it, trackId, liked, destinations, now, accounts) }
     }
 
     /** [op] went through, or no longer needs to: gone, unless a newer intent replaced it meanwhile. */
@@ -143,12 +149,13 @@ class LikeOutbox internal constructor(private val storage: LikeOutboxStorage) {
             liked: Boolean,
             destinations: Set<Destination>,
             now: Long,
+            accounts: Map<Destination, String> = emptyMap(),
         ): LikeOutboxState {
             if (destinations.isEmpty()) return state
             var seq = state.nextSeq
             val kept = state.ops.filterNot { it.trackId == trackId && it.destination in destinations }
             val added = destinations.sortedBy { it.ordinal }.map { dest ->
-                LikeOutboxOp(seq = seq++, trackId = trackId, destination = dest, liked = liked, queuedAt = now)
+                LikeOutboxOp(seq = seq++, trackId = trackId, destination = dest, liked = liked, queuedAt = now, account = accounts[dest])
             }
             var ops = kept + added
             if (ops.size > MAX_OPS) {
@@ -201,15 +208,19 @@ class LikeOutbox internal constructor(private val storage: LikeOutboxStorage) {
  * The outbox as one JSON value in the `like_mirror` DataStore. Enums are stored by name and an unknown one (written by a newer
  * build) drops just that op, never the file; anything unreadable reads as empty rather than crashing every heart.
  */
-internal class DataStoreLikeOutboxStorage(private val store: DataStore<Preferences>) : LikeOutboxStorage {
+internal class DataStoreLikeOutboxStorage(store: DataStore<Preferences>, swaps: () -> Long = { 0L }) : LikeOutboxStorage {
 
-    override val state: Flow<LikeOutboxState> = store.data
+    private val file = LibraryBoundStore(store, swaps)
+
+    override fun swapped(): Boolean = file.swapped()
+
+    override val state: Flow<LikeOutboxState> = file.data
         .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
         .map { decode(it[KEY]) }
 
     override suspend fun update(transform: (LikeOutboxState) -> LikeOutboxState): LikeOutboxState {
         var next = LikeOutboxState()
-        store.edit { prefs ->
+        file.edit { prefs ->
             next = transform(decode(prefs[KEY]))
             prefs[KEY] = encode(next)
         }
@@ -226,6 +237,7 @@ internal class DataStoreLikeOutboxStorage(private val store: DataStore<Preferenc
         val attempts: Int = 0,
         val lastError: String? = null,
         val lastAttemptAt: Long? = null,
+        val account: String? = null,
     )
 
     @Serializable
@@ -236,7 +248,7 @@ internal class DataStoreLikeOutboxStorage(private val store: DataStore<Preferenc
         Stored(
             nextSeq = state.nextSeq,
             ops = state.ops.map {
-                StoredOp(it.seq, it.trackId, it.destination.name, it.liked, it.queuedAt, it.attempts, it.lastError?.name, it.lastAttemptAt)
+                StoredOp(it.seq, it.trackId, it.destination.name, it.liked, it.queuedAt, it.attempts, it.lastError?.name, it.lastAttemptAt, it.account)
             },
         ),
     )
@@ -259,6 +271,7 @@ internal class DataStoreLikeOutboxStorage(private val store: DataStore<Preferenc
                 attempts = op.attempts,
                 lastError = op.lastError?.let { name -> LikeMirrorError.entries.firstOrNull { it.name == name } },
                 lastAttemptAt = op.lastAttemptAt,
+                account = op.account,
             )
         }
         // A seq at or below one already stored would let two ops share an identity

@@ -22,8 +22,10 @@ import com.stash.feature.record.taste.TasteRows
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filterNotNull
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -167,11 +170,22 @@ class RecordMixes internal constructor(
         combine(tastes.computedAtFlow(), tastes.keepKeysFlow()) { at, keep -> at to keep.toSet() }.distinctUntilChanged()
 
     /**
-     * The library's changes (a song liked, added to a playlist or taken out): Home's shelf and the Mixes tab make their mixes
-     * again (a song liked since plays from your copy and is never kept out), as the web's follow its library. A mix's page doesn't:
-     * liking a song there doesn't reshuffle the list under you.
+     * The library's changes (a song liked, added to a playlist or taken out), each at once: what the hearts follow ([likes]).
+     * A mix's page follows none of them with its list: liking a song there doesn't reshuffle it under you.
      */
     val libraryChanges: Flow<Any> = combine(libraryStamp, blockedChanges) { stamp, block -> stamp to block }.distinctUntilChanged()
+
+    /**
+     * The same, once the library has been still for [SETTLE_MS] (how it is now comes at once, and so does a song blocked): Home's
+     * shelf and the Mixes tab make their mixes again (a song liked since plays from your copy and is never kept out), as the web's
+     * follow its library. A large import or sync writes for minutes, and mixes started over at each of its writes were never
+     * done: the shelf stayed empty, and the phone busy, until the last one.
+     */
+    @OptIn(FlowPreview::class)
+    val settledLibraryChanges: Flow<Any> = combine(
+        libraryStamp.distinctUntilChanged().withIndex().debounce { if (it.index == 0) 0L else SETTLE_MS }.map { it.value },
+        blockedChanges,
+    ) { stamp, block -> stamp to block }.distinctUntilChanged()
 
     private val lock = Mutex()
     private var cachedTaste: Taste? = null
@@ -367,6 +381,9 @@ class RecordMixes internal constructor(
         private const val TAG = "YourRecord"
         private const val DAY = 86_400_000L
         private const val CHUNK = 5_000
+
+        /** How long the library has to be still before the mixes are made again ([settledLibraryChanges]). */
+        internal const val SETTLE_MS = 2_000L
 
         /** Where a debug build writes what it made (the app's files). */
         const val DUMP_FILE = "record-mixes.json"
