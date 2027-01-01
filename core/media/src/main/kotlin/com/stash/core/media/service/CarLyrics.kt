@@ -42,10 +42,6 @@ internal class CarLyrics(
     var lines: List<LrcLine> = emptyList()
         private set
 
-    /** True while our own metadata write is being delivered to the player's listeners. */
-    var writing = false
-        private set
-
     val connected: Boolean get() = cars.isNotEmpty()
 
     var enabled: Boolean
@@ -161,12 +157,7 @@ internal class CarLyrics(
                 meta.buildUpon().setDisplayTitle(title).setSubtitle(line).setExtras(extras).build(),
             )
             .build()
-        writing = true
-        try {
-            player.replaceMediaItem(index, updated)
-        } finally {
-            writing = false
-        }
+        player.replaceMediaItem(index, updated)
     }
 
     companion object {
