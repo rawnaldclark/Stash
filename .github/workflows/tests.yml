@@ -145,7 +145,7 @@ jobs:
           ctest --test-dir build/tuning-host --output-on-failure -V
 
   # The share Worker's tests (mixes, rooms, Community), then the sync Worker, tip jar, Tidal relay, lossless config
-  # publisher and Last.fm proxy.
+  # publisher, Last.fm proxy and Discord MCP.
   # They import only local files, so no npm install.
   worker-tests:
     name: Share worker tests
@@ -199,6 +199,11 @@ jobs:
       # The Last.fm proxy (param allowlist, canonical cache key, per-network miss limit). Local imports only.
       - name: Run the Last.fm proxy's tests
         working-directory: infra/lastfm-proxy
+        run: node --no-warnings --test test/*.test.js
+
+      # The Discord MCP connector (secret check, MCP protocol, channel limits, posting off by default). Local imports only.
+      - name: Run the Discord MCP's tests
+        working-directory: infra/discord-mcp
         run: node --no-warnings --test test/*.test.js
 
       # The app's lyric translator, started in strict mode as Android's JavaScript engine does. No model is downloaded.
