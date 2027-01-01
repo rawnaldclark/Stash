@@ -541,7 +541,7 @@ class SearchDownloadCoordinator @Inject constructor(
         // An add-on chose this URL: only the downloader fetches it, on the add-on media client
         // (review-882 B1). The cached HTTP source below has none of the base rules.
         val fromAddon = com.stash.data.download.lossless.LosslessUrlDownloader.isAddonSource(match.sourceId)
-        if (isLossyAac || match.isDash || fromAddon) {
+        if (isLossyAac || match.isDash || fromAddon || match.peerFetch != null) {
             // Use the shared OkHttp downloader rather than Media3's redirect-
             // following HTTP source. The Jio transport disables redirects so
             // the trusted aac.saavncdn.com URL cannot pivot to another host.

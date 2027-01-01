@@ -341,7 +341,8 @@ class AddFromLinkViewModel @Inject constructor(
         /** [Lands] for the rows as they stand. Before the rows have been read once, the sentence that claims least. */
         internal fun landsAmong(state: AddonOverview.State): Lands {
             if (!state.loaded) return Lands.AFTER_OTHERS
-            val on = state.order.filter { it.on }
+            // While nothing was dragged, a new add-on goes in ahead of Soulseek.
+            val on = state.order.filter { it.on && !(state.automatic && it.kind == AddonOverview.Kind.SOULSEEK) }
             return when {
                 on.isEmpty() -> Lands.ALONE
                 on.last().kind == AddonOverview.Kind.TIDAL -> Lands.AFTER_TIDAL

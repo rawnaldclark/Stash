@@ -90,7 +90,11 @@ class LosslessUrlPrefetcher internal constructor(
         // No add-on is asked (review-882 B1): the preview plays its match on a plain cached HTTP
         // source, with none of the add-on base rules, and a taste of a song is no reason to spend
         // a call on a server Stash doesn't run.
-        val fast = scope.async(NoAddonSources) {
+        // Soulseek has no URL to play: its file arrives from a peer, whole, when the peer gets to it.
+        val noPeers = com.stash.data.download.lossless.SkipLosslessSources(
+            setOf(com.stash.data.download.lossless.soulseek.SoulseekLosslessSource.SOURCE_ID),
+        )
+        val fast = scope.async(NoAddonSources + noPeers) {
             runCatching { registry.resolve(track.toQuery(), bypassRateLimit = true) }
                 .onFailure { e ->
                     if (e is CancellationException) throw e

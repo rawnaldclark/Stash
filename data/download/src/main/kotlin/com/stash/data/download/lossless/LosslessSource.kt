@@ -321,6 +321,12 @@ data class SourceResult(
      * loudness normalization can't measure; a download is measured from its own file.
      */
     val level: com.stash.core.model.StatedLevel? = null,
+
+    /**
+     * Set when the file has no URL and the source fetches it itself (Soulseek, peer to peer):
+     * [downloadUrl] is then never read.
+     */
+    val peerFetch: (suspend (destination: java.io.File, onProgress: (Long, Long) -> Unit) -> Result<java.io.File>)? = null,
 )
 
 /** Which song of which Mornye extension to keep, and the quality range asked for. */

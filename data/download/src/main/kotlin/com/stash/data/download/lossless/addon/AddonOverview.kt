@@ -19,6 +19,7 @@ import com.stash.data.download.lossless.LosslessSourceHealthGate
 import com.stash.data.download.lossless.LosslessSourcePreferences
 import com.stash.data.download.lossless.PlayOrder
 import com.stash.data.download.lossless.PlayOrderSwitches
+import com.stash.data.download.lossless.soulseek.SoulseekCredentialStore
 import com.stash.data.download.lossless.tidal.OwnTidalServer
 import com.stash.data.download.lossless.tidal.TidalWires
 import android.util.Log
@@ -28,6 +29,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -58,8 +61,9 @@ class AddonOverview @Inject constructor(
     private val extras: com.stash.core.addons.ExtraAddons = com.stash.core.addons.NoExtraAddons,
     /** The content-health gate: an add-on set aside for a file that wasn't what it said ([Status.SENT_WRONG_FILE]). */
     private val health: LosslessSourceHealthGate = LosslessSourceHealthGate(),
+    private val soulseek: SoulseekCredentialStore? = null,
 ) {
-    enum class Kind { QOBUZ, TIDAL, ADDON }
+    enum class Kind { QOBUZ, TIDAL, SOULSEEK, ADDON }
 
     /** The mark on a row (§1.1): every add-on says one or the other; the user's own accounts and servers say neither. */
     enum class Mark { NONE, OFFICIAL, NOT_MADE_BY_STASH }
@@ -177,12 +181,15 @@ class AddonOverview @Inject constructor(
         fun row(key: String): Row? = order.firstOrNull { it.key == key } ?: others.firstOrNull { it.key == key }
     }
 
-    /** What the two named rows need: is a Qobuz account connected, is a Tidal server known, the user's own server's host, and the rows switched off. */
-    data class Named(val hasQobuz: Boolean, val tidalKnown: Boolean, val ownHost: String?, val off: Set<String>)
+    /** What the named rows need: is a Qobuz account connected, is a Tidal server known, the user's own server's host, the rows switched off, and the Soulseek username when signed in. */
+    data class Named(val hasQobuz: Boolean, val tidalKnown: Boolean, val ownHost: String?, val off: Set<String>, val soulseekUser: String? = null)
 
     private val named: Flow<Named> =
-        combine(availability.qbdlxEnabled, wires.known, own.endpoint, switches.off) { qobuz, tidal, ownBase, off ->
-            Named(qobuz, tidal, ownBase?.let(InTreeAddonRegistry::hostOf)?.takeIf { it.isNotEmpty() }, off)
+        combine(
+            availability.qbdlxEnabled, wires.known, own.endpoint, switches.off,
+            soulseek?.state?.map { it.username } ?: flowOf(null),
+        ) { qobuz, tidal, ownBase, off, soulseekUser ->
+            Named(qobuz, tidal, ownBase?.let(InTreeAddonRegistry::hostOf)?.takeIf { it.isNotEmpty() }, off, soulseekUser)
         }
 
     val state: Flow<State> = combine(
@@ -238,7 +245,10 @@ class AddonOverview @Inject constructor(
 
     /** The whole order as it is saved now ([savedNow]), and the rows the screen drew ([shown]) in that order. */
     private fun asSaved(savedNow: List<String>?, shown: State): Pair<List<String>, List<String>> {
-        val keys = PlayOrder.effective(savedNow, shown.keys.filter { PlayOrder.addonIdOf(it) != null }).keys
+        val keys = PlayOrder.effective(
+            savedNow,
+            shown.keys.filter { PlayOrder.addonIdOf(it) != null || it == PlayOrder.SOULSEEK },
+        ).keys
         return keys to shown.order.map { it.key }.sortedBy { keys.indexOf(it) }
     }
 
@@ -246,6 +256,7 @@ class AddonOverview @Inject constructor(
     suspend fun setOn(row: Row, on: Boolean): Boolean = when {
         row.kind == Kind.TIDAL -> saved { switches.setOn(PlayOrder.TIDAL, on) }
         row.kind == Kind.QOBUZ -> true
+        row.kind == Kind.SOULSEEK -> saved { switches.setOn(PlayOrder.SOULSEEK, on) }
         row.userAdded -> row.entryKey?.let { links.setEnabled(it, on) } ?: true
         // An extension has one switch: the engine's and the play order's are set together (the engine first: it can fail).
         row.extensionKey != null -> PlayOrder.addonIdOf(row.key)?.let { id ->
@@ -370,7 +381,17 @@ class AddonOverview @Inject constructor(
             }
             val addonRows = (userRows + defaultRows + extraRows).distinctBy { it.key }
             val inOrder = addonRows.filter { it.playsSongs }
-            val order = PlayOrder.effective(saved, inOrder.map { it.key })
+            // After the add-ons, so it is at the bottom until it is dragged.
+            val soulseekRow = named.soulseekUser?.let { user ->
+                val off = PlayOrder.SOULSEEK in named.off
+                Row(
+                    // [host] is the line under the name: here, whose account it is.
+                    key = PlayOrder.SOULSEEK, kind = Kind.SOULSEEK, name = null, host = user, mark = Mark.NONE,
+                    status = if (off) Status.OFF else Status.WORKING,
+                    on = !off, canSwitch = true, canRemove = false, playsSongs = true,
+                )
+            }
+            val order = PlayOrder.effective(saved, inOrder.map { it.key } + listOfNotNull(soulseekRow?.key))
             val qobuz = Row(
                 key = PlayOrder.QOBUZ, kind = Kind.QOBUZ, name = null, host = null, mark = Mark.NONE, status = Status.WORKING,
                 on = true, canSwitch = false, canRemove = false, playsSongs = true,
@@ -397,7 +418,7 @@ class AddonOverview @Inject constructor(
                 o.id to userRows.firstOrNull { PlayOrder.addonIdOf(it.key) == o.id }?.name?.takeIf { it.isNotBlank() }
             }
             return State(
-                order = order.sorted(listOfNotNull(qobuz, tidal) + inOrder) { it.key },
+                order = order.sorted(listOfNotNull(qobuz, tidal) + inOrder + listOfNotNull(soulseekRow)) { it.key },
                 others = addonRows.filterNot { it.playsSongs },
                 official = offered,
                 claimed = claimed,

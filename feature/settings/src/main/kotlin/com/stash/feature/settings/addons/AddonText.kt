@@ -123,6 +123,7 @@ internal fun useText(use: AddonLinks.Use): Int = when (use) {
 internal fun AddonOverview.Row.title(): String = when (kind) {
     AddonOverview.Kind.QOBUZ -> stringResource(R.string.settings_addons_row_qobuz)
     AddonOverview.Kind.TIDAL -> stringResource(if (ownServer) R.string.settings_addons_row_tidal_own else R.string.settings_addons_row_tidal)
+    AddonOverview.Kind.SOULSEEK -> stringResource(R.string.settings_soulseek_title)
     AddonOverview.Kind.ADDON -> name.orEmpty()
 }
 

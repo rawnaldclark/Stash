@@ -110,7 +110,10 @@ class LosslessUrlDownloader @Inject constructor(
         // own sources have none.
         val limitMs = source.maxBytes?.takeIf { isAddonSource(source.sourceId) }?.let(timeLimitMs)
         val keep = source.mornyeKeep
-        val fetched = if (keep != null) {
+        val peerFetch = source.peerFetch
+        val fetched = if (peerFetch != null) {
+            peerFetch(destination, onProgress)
+        } else if (keep != null) {
             // A song from a Mornye extension is made in the engine and MOVED here: no URL is fetched, no request is built. Its
             // time limit starts when the download does, after the wait for a slot, so the keeper applies it, not this.
             keepFromEngine(keep, destination, limitMs, source.maxBytes, onProgress)

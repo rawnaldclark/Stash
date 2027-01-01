@@ -1774,6 +1774,26 @@
     <string name="settings_addons_link_title">Add from a link</string>
     <string name="settings_addons_link_subtitle">Paste · Scan</string>
     <string name="settings_addons_other_section">Other add-ons</string>
+    <string name="settings_soulseek_section">Peer to peer</string>
+    <string name="settings_soulseek_title">Soulseek</string>
+    <string name="settings_soulseek_signed_out">FLAC from other people. Tap to sign in.</string>
+    <string name="settings_soulseek_signed_in">Signed in as %1$s. Used for downloads only, not streaming.</string>
+    <string name="settings_soulseek_username">Username</string>
+    <string name="settings_soulseek_password">Password</string>
+    <string name="settings_soulseek_note">A new username is registered on first sign-in. Once signed out, a forgotten password can\'t be reset. Other users can see your username and IP address, and some refuse people who share no files.</string>
+    <string name="settings_soulseek_prefill_note">We filled in your Stash username, but you can change it. Soulseek is a separate account: enter a password for Soulseek, not your Stash one. Soulseek sends it unencrypted, so don\'t reuse a password.</string>
+    <string name="settings_soulseek_wrong_password">Wrong password, or someone else already has that username. Try another.</string>
+    <string name="settings_soulseek_sign_in">Sign in</string>
+    <string name="settings_soulseek_signing_in">Signing in…</string>
+    <string name="settings_soulseek_sign_out">Sign out</string>
+    <string name="settings_soulseek_forgot_note">Forgot your password? Set a new one here before signing out. Soulseek has no reset once you\'re signed out. Don\'t reuse a password: it is sent unencrypted.</string>
+    <string name="settings_soulseek_new_password">New Soulseek password</string>
+    <string name="settings_soulseek_repeat_password">Repeat new password</string>
+    <string name="settings_soulseek_change_password">Change password</string>
+    <string name="settings_soulseek_password_changed">Password changed.</string>
+    <string name="settings_soulseek_password_unconfirmed">Soulseek didn\'t confirm the change. Try again. If sign-in fails later, try the new password.</string>
+    <string name="settings_soulseek_close">Close</string>
+    <string name="settings_soulseek_cancel">Cancel</string>
     <!-- Stash's Tidal's quick check (a Cloudflare Turnstile page), offered when the phone couldn't vouch for itself. -->
     <string name="settings_addons_tidal_check_title">One quick check</string>
     <string name="settings_addons_tidal_check_body">Stash\'s Tidal will soon need each phone to pass a quick check. Do it now so Tidal keeps working. It takes a few seconds and is only asked once.</string>
