@@ -1,22 +1,38 @@
 package com.stash.core.model
 
+/**
+ * YouTube quality (Settings › Audio & Quality): how big a song's YouTube file is, and its JioSaavn
+ * file when a download gets there first. Three steps, because each of the two has three files of a
+ * song: every step gives its own file, in every download quality. [bitrateKbps] and
+ * [sizeMbPerMinute] are YouTube's Opus files as they are, not a target.
+ *
+ * Up to 0.9.130 there were five. "Best" and "High" went: with Opus both gave the very file "Max"
+ * gives, and "Best" (called 256 kbps) otherwise took YouTube's AAC at about 128. "Normal" and "Low"
+ * gave one file whenever downloads weren't on Opus.
+ *
+ * Stored by name, so read it with [fromName].
+ */
 enum class QualityTier(
     val label: String,
     val bitrateKbps: Int,
     val sizeMbPerMinute: Float,
 ) {
-    /**
-     * Experimental tier that prefers YouTube format 141 (AAC LC 256 kbps,
-     * gated behind YouTube Music auth) and falls back to format 251 (Opus
-     * 160) and then 140 (AAC 128). Also queries the music-specific
-     * InnerTube clients which historically expose 141 to free authenticated
-     * accounts more reliably than the default `web` client. Yield depends
-     * on Google's current gating — Library Health surfaces the actual
-     * format breakdown so you can see what you're getting.
-     */
-    MAX(label = "Max", bitrateKbps = 256, sizeMbPerMinute = 1.92f),
-    BEST(label = "Best", bitrateKbps = 256, sizeMbPerMinute = 1.9f),
-    HIGH(label = "High", bitrateKbps = 160, sizeMbPerMinute = 1.2f),
-    NORMAL(label = "Normal", bitrateKbps = 96, sizeMbPerMinute = 0.72f),
-    LOW(label = "Low", bitrateKbps = 64, sizeMbPerMinute = 0.48f),
+    /** YouTube's best: Opus at about 160 kbps, or AAC at 256 for an account that is offered it. */
+    MAX(label = "Max", bitrateKbps = 160, sizeMbPerMinute = 1.2f),
+
+    /** Opus at about 70 kbps. */
+    NORMAL(label = "Normal", bitrateKbps = 70, sizeMbPerMinute = 0.53f),
+
+    /** Opus at about 50 kbps. */
+    LOW(label = "Low", bitrateKbps = 50, sizeMbPerMinute = 0.38f),
+    ;
+
+    companion object {
+        /**
+         * A saved [name] back to its step, also one that a restored backup brings along. The two
+         * steps that went ("BEST", "HIGH") are [MAX], whose YouTube file is the nearest to theirs;
+         * so is no choice at all, and a name nothing knows.
+         */
+        fun fromName(name: String?): QualityTier = entries.firstOrNull { it.name == name } ?: MAX
+    }
 }

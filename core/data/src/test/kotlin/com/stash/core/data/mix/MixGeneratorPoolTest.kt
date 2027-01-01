@@ -86,6 +86,17 @@ class MixGeneratorPoolTest {
         coVerify(exactly = 0) { trackDao.getMixPoolDownloaded() }
     }
 
+    @Test fun `made offline in Stream only, the songs on the phone come first`() = runTest {
+        trackDao.stubLibrary((1L..60L).map { track(it) }, streamOnly = true)
+        val here = listOf(7L, 19L, 23L, 31L, 48L, 52L)
+        coEvery { trackDao.getMixPoolDownloaded() } returns here.map { track(it).asPool() }
+
+        val result = generator(streamOnly = true).generate(recipe(targetLength = 10), offline = true)
+
+        assertEquals(10, result.size)
+        assertEquals("the rest of the library only fills up", here.toSet(), result.take(6).map { it.id }.toSet())
+    }
+
     @Test fun `two refreshes take turns - the second reads the library only when the first is done`() = runTest {
         val library = (1L..30L).map { track(it) }
         trackDao.stubLibrary(library)

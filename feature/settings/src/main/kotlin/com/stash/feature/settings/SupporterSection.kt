@@ -1,5 +1,8 @@
 package com.stash.feature.settings
 
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.foundation.clickable
@@ -16,7 +19,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -24,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import com.stash.core.ui.components.StashModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +81,7 @@ internal fun SupporterSection(viewModel: SupporterViewModel = hiltViewModel()) {
                 .settingsTarget(SettingsKey.SUPPORTER_OFFER)
                 .fillMaxWidth()
                 .heightIn(min = 40.dp)
+                .tvFocusRingAround(above = 0.dp)
                 .clickable(role = Role.Button) { open = true },
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -160,6 +162,7 @@ private fun SupporterClaimSheet(
     LaunchedEffect(ui.step) { code = "" }
 
     StashModalBottomSheet(
+        tvScrolls = true,
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface,

@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stash.core.ui.ambient.LocalAlbumChrome
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.feature.nowplaying.R
 import java.util.Locale
 
@@ -210,6 +211,7 @@ private fun GoLiveSheet(form: GoLiveViewModel.Step.Form, onSubmit: (name: String
                     Modifier
                         .width(110.dp)
                         .height(52.dp)
+                        .tvFocusRing(CircleShape)
                         .clip(CircleShape)
                         .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), CircleShape)
                         .clickable(role = Role.Button, onClick = onDismiss),
@@ -227,6 +229,7 @@ private fun GoLiveSheet(form: GoLiveViewModel.Step.Form, onSubmit: (name: String
                         .height(52.dp)
                         .clip(CircleShape)
                         .background(chrome.accent.copy(alpha = if (canGo) 1f else 0.4f))
+                        .tvFocusRing(CircleShape)
                         .clickable(enabled = canGo, role = Role.Button) { onSubmit(name, hostName, vibe) },
                     contentAlignment = Alignment.Center,
                 ) {

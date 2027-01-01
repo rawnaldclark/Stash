@@ -681,19 +681,23 @@ class PlaylistDetailViewModel @Inject constructor(
                 fromPlaylistId = playlistId,
                 alsoBlacklist = alsoBlacklist,
             )
-            val msg = context.getString(
-                if (isDownloadsMix) {
-                    R.string.playlist_deleted_from_library
-                } else {
+            val msg = if (isDownloadsMix) {
+                downloadsDeletedMessage(
+                    deleted = summary.deleted,
+                    kept = summary.keptProtected + summary.keptElsewhere,
+                    resources = context.resources,
+                )
+            } else {
+                context.getString(
                     when {
                         summary.keptProtected > 0 -> R.string.playlist_removed_kept_protected_single
                         summary.keptElsewhere > 0 -> R.string.playlist_removed_kept_elsewhere_single
                         summary.blacklisted > 0 -> R.string.playlist_deleted_and_blocked_single
                         summary.deleted > 0 -> R.string.playlist_deleted_from_device_single
                         else -> R.string.playlist_removed_single
-                    }
-                },
-            )
+                    },
+                )
+            }
             _userMessages.tryEmit(msg)
         }
     }
@@ -806,16 +810,16 @@ class PlaylistDetailViewModel @Inject constructor(
                 }.onFailure { e -> if (e is CancellationException) throw e }
             }
             if (removed == 0) return@launch
-            val msgRes = if (isDownloadsMix) {
-                R.plurals.playlist_deleted_from_library_count
-            } else {
-                when {
-                    keptProtected > 0 -> R.plurals.playlist_removed_kept_protected_count
-                    keptElsewhere > 0 -> R.plurals.playlist_removed_kept_elsewhere_count
-                    blacklisted > 0 -> R.plurals.playlist_removed_blocked_count
-                    deleted > 0 -> R.plurals.playlist_deleted_from_device_count
-                    else -> R.plurals.playlist_removed_count
-                }
+            if (isDownloadsMix) {
+                _userMessages.tryEmit(downloadsDeletedMessage(deleted, kept = keptProtected + keptElsewhere, context.resources))
+                return@launch
+            }
+            val msgRes = when {
+                keptProtected > 0 -> R.plurals.playlist_removed_kept_protected_count
+                keptElsewhere > 0 -> R.plurals.playlist_removed_kept_elsewhere_count
+                blacklisted > 0 -> R.plurals.playlist_removed_blocked_count
+                deleted > 0 -> R.plurals.playlist_deleted_from_device_count
+                else -> R.plurals.playlist_removed_count
             }
             _userMessages.tryEmit(context.resources.getQuantityString(msgRes, removed, removed))
         }

@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.stash.core.ui.components.isTv
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.sync.R
 
@@ -106,11 +108,15 @@ fun SourcePreferencesCard(
                         .height(1.dp)
                         .background(ec.glassBorder),
                 )
+                // On a TV the room over the words is outside the highlight's ring.
+                val outside = if (isTv()) 12.dp else 0.dp
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(top = outside)
+                        .tvFocusRingAround()
                         .clickable(onClick = onManage)
-                        .padding(top = 12.dp),
+                        .padding(top = 12.dp - outside),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

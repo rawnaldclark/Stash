@@ -32,6 +32,10 @@
     <string name="home_cd_dismiss_lossless_offline_banner">Dismiss lossless-offline banner</string>
 
     <!-- Section Headers & Hero -->
+    <string name="home_bot_title">Stash Bot</string>
+    <string name="home_bot_text">Say what you want to hear, or let it choose. It makes a playlist from how you listen.</string>
+    <string name="home_bot_making">Making it, %1$d of %2$d</string>
+    <string name="home_bot_changing">Changing it</string>
     <string name="home_updated_daily">Updated daily</string>
     <string name="home_discover_title">Discover</string>
     <string name="home_your_mix">Your mix</string>

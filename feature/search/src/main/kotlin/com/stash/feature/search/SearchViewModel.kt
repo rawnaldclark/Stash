@@ -198,7 +198,8 @@ class SearchViewModel @Inject constructor(
     fun onSearchCommitted() {
         // The keyboard Search key on a failed search re-runs it: retyping the
         // same text could not, the pipeline drops a repeated query.
-        if (_uiState.value.status is SearchStatus.Error) retry()
+        val status = _uiState.value.status
+        if (status is SearchStatus.Error || (status as? SearchStatus.Results)?.songsMissing == true) retry()
         val q = _uiState.value.query.trim()
         if (q.isNotEmpty()) {
             viewModelScope.launch {
@@ -440,8 +441,11 @@ class SearchViewModel @Inject constructor(
             (qobuzAnswer as? Answer.Missed)?.error?.let { Log.w(TAG, "Qobuz album search failed for '$query'", it) }
 
             val settled = SearchMerge.sections(query, yt.orNull(), songsAnswer.orNull(), qobuzAnswer?.orNull(), albumsAnswer.orNull())
+            // YouTube Music refused or didn't answer and another catalog did: its albums stood
+            // there alone, as if the search had found no song.
+            val songsMissing = songsAnswer is Answer.Missed && settled.isNotEmpty() && !hasSongs(settled)
             val status = when {
-                settled.isNotEmpty() || yt is Answer.Got -> statusOf(settled)
+                settled.isNotEmpty() || yt is Answer.Got -> statusOf(settled, songsMissing)
                 else -> {
                     val failure = (yt as Answer.Missed).error
                     Log.e(TAG, "search failed for '$query'", failure)
@@ -450,7 +454,7 @@ class SearchViewModel @Inject constructor(
                     SearchStatus.Error(failure?.let(::searchErrorMessage) ?: SearchErrorCopy.NO_ANSWER)
                 }
             }
-            if (settled != shown || status is SearchStatus.Error) {
+            if (settled != shown || songsMissing || status is SearchStatus.Error) {
                 emit(status)
                 if (settled.isNotEmpty()) onResultsShown(settled)
             }
@@ -460,8 +464,13 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    private fun statusOf(sections: List<SearchResultSection>): SearchStatus =
-        if (sections.isEmpty()) SearchStatus.Empty else SearchStatus.Results(sections)
+    private fun statusOf(sections: List<SearchResultSection>, songsMissing: Boolean = false): SearchStatus =
+        if (sections.isEmpty()) SearchStatus.Empty else SearchStatus.Results(sections, songsMissing)
+
+    /** Whether a song is among [sections]: a row in Songs, or the top card. */
+    private fun hasSongs(sections: List<SearchResultSection>): Boolean = sections.any { section ->
+        section is SearchResultSection.Songs || (section as? SearchResultSection.Top)?.item is TopResultItem.TrackTop
+    }
 
     /** Warms what a results page shows: previews for its first songs, and its downloaded ticks. */
     private suspend fun onResultsShown(sections: List<SearchResultSection>) {
@@ -585,7 +594,7 @@ class SearchViewModel @Inject constructor(
      * hands them to the delegate's DB cross-reference so already-downloaded
      * rows render with the green checkmark instead of the download arrow.
      */
-    private suspend fun refreshDownloadedIds(sections: List<SearchResultSection>) {
+    private fun refreshDownloadedIds(sections: List<SearchResultSection>) {
         val videoIds = sections.flatMap { section ->
             when (section) {
                 is SearchResultSection.Songs -> section.tracks.map { it.videoId }

@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.RequiresApi
+import com.stash.core.common.onThisDevice
 import com.stash.core.data.prefs.HiResOutputMode
 import com.stash.core.data.prefs.HiResOutputPreference
 import com.stash.core.media.equalizer.BitPerfectDac
@@ -895,7 +896,7 @@ class HiResOutputController @Inject constructor(
                 else -> OutputDeviceKind.OTHER
             }
             val name = when (kind) {
-                OutputDeviceKind.SPEAKER -> "Phone speaker"
+                OutputDeviceKind.SPEAKER -> "Phone speaker".onThisDevice()
                 OutputDeviceKind.WIRED -> "Wired headphones"
                 else -> productName?.toString()?.takeIf { it.isNotBlank() } ?: "Audio device"
             }

@@ -3,6 +3,7 @@ package com.stash.feature.settings
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.stash.core.common.onThisDevice
 import com.stash.core.data.weblibrary.ExportCatalog
 import com.stash.core.data.weblibrary.ExportSelection
 import com.stash.core.data.weblibrary.WebLibraryExportResult
@@ -133,7 +134,7 @@ class WebLibraryExportViewModel @Inject constructor(
                         _state.value = WebLibraryExportState.Sent(target.name, WebLibraryExportResult(file.likes.size, file.playlists.size, file.history.size))
                         null
                     }
-                    is SendOutcome.Failed -> out.message
+                    is SendOutcome.Failed -> out.message.onThisDevice()
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e

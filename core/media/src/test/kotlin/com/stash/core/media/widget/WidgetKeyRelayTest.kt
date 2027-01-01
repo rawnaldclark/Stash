@@ -36,33 +36,48 @@ class WidgetKeyRelayTest {
 
     @Test
     fun `with the service alive the key is forwarded as it was tapped`() {
-        assertThat(WidgetKeyRelay.route(relay(pause), serviceAlive = true)).isEqualTo(WidgetKeyRelay.Route.Forward(pause))
-        assertThat(WidgetKeyRelay.route(relay(next), serviceAlive = true)).isEqualTo(WidgetKeyRelay.Route.Forward(next))
+        assertThat(WidgetKeyRelay.route(relay(pause), serviceAlive = true, playing = true)).isEqualTo(WidgetKeyRelay.Route.Forward(pause))
+        assertThat(WidgetKeyRelay.route(relay(next), serviceAlive = true, playing = true)).isEqualTo(WidgetKeyRelay.Route.Forward(next))
     }
 
     @Test
     fun `with the service gone (a crash left Pause showing) the widget is redrawn instead`() {
-        assertThat(WidgetKeyRelay.route(relay(pause), serviceAlive = false)).isEqualTo(WidgetKeyRelay.Route.Redraw)
-        assertThat(WidgetKeyRelay.route(relay(next), serviceAlive = false)).isEqualTo(WidgetKeyRelay.Route.Redraw)
+        assertThat(WidgetKeyRelay.route(relay(pause), serviceAlive = false, playing = false)).isEqualTo(WidgetKeyRelay.Route.Redraw)
+    }
+
+    @Test
+    fun `a Next that finds nothing playing skips and plays, as the paused widget's own does`() {
+        val paused = WidgetControls.of(NowPlayingWidgetState("Song", "Artist", null, isPlaying = false), serviceRunning = true)!!
+        val route = WidgetKeyRelay.Route.Forward(paused.next!!)
+        // Tapped before the widget was redrawn after a pause; then with the service gone as well.
+        assertThat(WidgetKeyRelay.route(relay(next), serviceAlive = true, playing = false)).isEqualTo(route)
+        assertThat(WidgetKeyRelay.route(relay(next), serviceAlive = false, playing = false)).isEqualTo(route)
+        assertThat(route.transport.foreground).isTrue()
+        assertThat(route.transport.skipFirst).isTrue()
+    }
+
+    @Test
+    fun `a Pause that finds the song paused already stays a Pause`() {
+        assertThat(WidgetKeyRelay.route(relay(pause), serviceAlive = true, playing = false)).isEqualTo(WidgetKeyRelay.Route.Forward(pause))
     }
 
     @Test
     fun `anything but a relayed Pause or Next is ignored`() {
-        assertThat(WidgetKeyRelay.route(null, serviceAlive = true)).isEqualTo(WidgetKeyRelay.Route.Ignore)
-        assertThat(WidgetKeyRelay.route(Intent("other"), serviceAlive = true)).isEqualTo(WidgetKeyRelay.Route.Ignore)
+        assertThat(WidgetKeyRelay.route(null, serviceAlive = true, playing = true)).isEqualTo(WidgetKeyRelay.Route.Ignore)
+        assertThat(WidgetKeyRelay.route(Intent("other"), serviceAlive = true, playing = true)).isEqualTo(WidgetKeyRelay.Route.Ignore)
         // A Play key is never relayed: it must start the service in the foreground.
         val play = relay(WidgetTransport(KeyEvent.KEYCODE_MEDIA_PLAY, foreground = true))
-        assertThat(WidgetKeyRelay.route(play, serviceAlive = true)).isEqualTo(WidgetKeyRelay.Route.Ignore)
-        assertThat(WidgetKeyRelay.route(Intent(WidgetKeyRelay.ACTION), serviceAlive = true)).isEqualTo(WidgetKeyRelay.Route.Ignore)
+        assertThat(WidgetKeyRelay.route(play, serviceAlive = true, playing = true)).isEqualTo(WidgetKeyRelay.Route.Ignore)
+        assertThat(WidgetKeyRelay.route(Intent(WidgetKeyRelay.ACTION), serviceAlive = true, playing = true)).isEqualTo(WidgetKeyRelay.Route.Ignore)
     }
 
     @Test
     fun `every relayed button the controls produce routes to a forward`() {
         val playing = NowPlayingWidgetState("Song", "Artist", null, isPlaying = true)
         val buttons = WidgetControls.of(playing, serviceRunning = true)!!
-        for (transport in listOf(buttons.playPause, buttons.next)) {
+        for (transport in listOf(buttons.playPause, buttons.next!!)) {
             assertThat(transport.foreground).isFalse()
-            assertThat(WidgetKeyRelay.route(relay(transport), serviceAlive = true)).isEqualTo(WidgetKeyRelay.Route.Forward(transport))
+            assertThat(WidgetKeyRelay.route(relay(transport), serviceAlive = true, playing = true)).isEqualTo(WidgetKeyRelay.Route.Forward(transport))
         }
     }
 }

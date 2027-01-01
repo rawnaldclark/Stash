@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.withIndex
+import com.stash.core.ui.theme.TvHighlight
 
 /*
  * The album colour in the Material theme: the whole app's `primary` (and its family) follows the
@@ -262,8 +263,7 @@ fun ProvideThemeAccent(palette: AmbientPalette, followSong: Boolean = true, cont
             colorScheme = scheme,
             typography = MaterialTheme.typography,
             shapes = MaterialTheme.shapes,
-            content = content,
-        )
+        ) { TvHighlight(content) }
     }
 }
 

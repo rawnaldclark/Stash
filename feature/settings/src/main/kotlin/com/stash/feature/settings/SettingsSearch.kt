@@ -1,6 +1,7 @@
 package com.stash.feature.settings
 
 import android.content.Context
+import com.stash.core.ui.components.isTv
 import com.stash.feature.settings.components.SettingsKey
 
 /** Where a search result lives; the hub opens that page. */
@@ -49,10 +50,27 @@ fun searchSettings(
 
 /**
  * The index the hub searches: Your Stash's entries only when the app can open it ([yourStash]: the link is switched on in
- * this build), so a result never leads nowhere.
+ * this build), and none of the rows that aren't on their page now ([hidden]), so a result never leads nowhere.
  */
-internal fun searchableIndex(index: List<SettingsSearchEntry>, yourStash: Boolean): List<SettingsSearchEntry> =
-    if (yourStash) index else index.filter { it.page != SettingsPage.YOUR_STASH }
+internal fun searchableIndex(
+    index: List<SettingsSearchEntry>,
+    yourStash: Boolean,
+    hidden: Set<SettingsKey> = emptySet(),
+): List<SettingsSearchEntry> = index.filter { (yourStash || it.page != SettingsPage.YOUR_STASH) && it.key !in hidden }
+
+/**
+ * The cloud settings with no row to land on: all of them in a build without cloud storage ([available] false), and until an
+ * account is connected ([connected]) everything but Cloud storage itself, where one is. The backup switch is on the card of
+ * a Google Drive that is signed in ([driveSignedIn]).
+ */
+internal fun hiddenCloudSettings(available: Boolean, connected: Boolean, driveSignedIn: Boolean): Set<SettingsKey> = buildSet {
+    if (!available) add(SettingsKey.CLOUD_STORAGE)
+    if (!available || !connected) {
+        add(SettingsKey.PREFER_CLOUD_COPIES)
+        add(SettingsKey.CLOUD_FOLDERS)
+    }
+    if (!available || !driveSignedIn) add(SettingsKey.GDRIVE_BACKUP)
+}
 
 private fun normalize(s: String): String =
     s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
@@ -71,6 +89,8 @@ private fun words(s: String): List<String> {
  * strings the screens use where there is one, so a renamed row stays findable.
  */
 internal fun settingsSearchIndex(context: Context): List<SettingsSearchEntry> = settingsSearchIndex(context::getString)
+    // Not on a TV, which has no bottom bar to put in order.
+    .filterNot { it.key == SettingsKey.NAV_ORDER && context.isTv() }
 
 /** [settingsSearchIndex] with the string lookup handed in ([s]: a string resource id to its text), for the unit test. */
 internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> {
@@ -103,6 +123,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_lossy_fallback_title), SettingsPage.AUDIO, listOf("jiosaavn", "youtube"), key = SettingsKey.LOSSY_FALLBACK),
         SettingsSearchEntry(s(R.string.settings_youtube_quality_title), SettingsPage.AUDIO, listOf("opus", "bitrate"), key = SettingsKey.YOUTUBE_QUALITY),
         SettingsSearchEntry(s(R.string.settings_hires_output_title), SettingsPage.AUDIO, listOf("usb", "dac", "dongle", "bit perfect", "bitperfect", "sample rate", "exclusive"), key = SettingsKey.HIRES_OUTPUT),
+        SettingsSearchEntry(s(R.string.settings_bluetooth_codec_title), SettingsPage.AUDIO, listOf("ldac", "aac", "aptx", "sbc", "headphones", "earbuds"), key = SettingsKey.BLUETOOTH_CODEC),
         SettingsSearchEntry(s(R.string.settings_tuning_title), SettingsPage.AUDIO, listOf("432", "440", "444", "528", "pitch", "concert pitch", "a4", "hz", "hertz", "frequency", "baroque", "retune"), key = SettingsKey.TUNING),
         SettingsSearchEntry(s(R.string.settings_equalizer_title), SettingsPage.EQUALIZER, listOf("eq", "sound", "bass", "bass boost", "treble", "look", "preset", "curve", "compare"), key = SettingsKey.EQUALIZER),
         SettingsSearchEntry(s(R.string.sound_boost), SettingsPage.AUDIO, listOf("volume", "loud", "louder", "quiet", "amplify", "amplifier", "gain", "preamp", "max", "speaker", "song volume", "each song", "per song"), key = SettingsKey.VOLUME_BOOST),
@@ -173,6 +194,7 @@ internal fun settingsSearchIndex(s: (Int) -> String): List<SettingsSearchEntry> 
         SettingsSearchEntry(s(R.string.settings_search_browse_title), SettingsPage.APPEARANCE, listOf("moods", "moments", "genres", "browse", "tiles", "search tab"), key = SettingsKey.SEARCH_BROWSE),
         SettingsSearchEntry(s(R.string.settings_ui_scale_title), SettingsPage.APPEARANCE, listOf("display size", "text size", "font", "zoom", "bigger", "smaller"), key = SettingsKey.UI_SCALE),
         SettingsSearchEntry(s(R.string.settings_ambient_motion_title), SettingsPage.APPEARANCE, listOf("now playing", "animation", "background", "battery", "ambient style"), key = SettingsKey.AMBIENT_MOTION),
+        SettingsSearchEntry(s(R.string.settings_nav_order_section), SettingsPage.APPEARANCE, listOf("bottom bar", "tabs", "reorder", "order", "buttons"), key = SettingsKey.NAV_ORDER),
         SettingsSearchEntry(s(R.string.settings_open_stash_on_section), SettingsPage.APPEARANCE, listOf("start tab", "launch", "startup"), key = SettingsKey.OPEN_STASH_ON),
         SettingsSearchEntry(s(R.string.settings_language_title), SettingsPage.APPEARANCE, listOf("locale", "translation", "translate"), key = SettingsKey.LANGUAGE),
         // About & Help

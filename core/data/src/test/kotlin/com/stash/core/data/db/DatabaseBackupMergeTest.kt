@@ -453,6 +453,23 @@ class DatabaseBackupMergeTest {
         assertEquals(listOf(a), live.playlistDao().getOrderedTrackIdsForPlaylist(pid))
     }
 
+    /** Its file is on the phone that made the backup: as DEVICE nothing could ever play it here. */
+    @Test
+    fun `merge brings the listener's own file as a song that can stream`() = runTest {
+        val uri = buildBackupZip { backup ->
+            backup.trackDao().insert(
+                track("My rip").copy(source = MusicSource.DEVICE, isDownloaded = true, filePath = "content://old.phone/tree/Music/document/rip.flac"),
+            )
+        }
+
+        assertTrue(manager.importDatabase(uri, BackupImportScope.LIBRARY_MERGE).isSuccess)
+
+        val merged = live.trackDao().getAllForIntegrityScan().single()
+        assertEquals(MusicSource.LOCAL, merged.source)
+        assertFalse(merged.isDownloaded)
+        assertNull(merged.filePath)
+    }
+
     @Test
     fun `merged tracks never inherit the backup's downloaded state`() = runTest {
         // A backup ZIP carries metadata, never audio — and merge skips the

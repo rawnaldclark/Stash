@@ -89,7 +89,7 @@ class LikesAfterUndoneRestoreTest {
         val resolver = mockk<CrossPlatformLikeResolver> {
             coEvery { ensureSpotifyUri(any()) } coAnswers { while (LibrarySwaps.count(context) == 0L) delay(1); "spotify:track:1" }
         }
-        val sender = LikeCoordinator(mockk<StashLikedPlaylistRepository>(relaxed = true), prefs, dispatcher, live.trackDao(), resolver, outbox, FakeLikeMirrorScheduler(), scope, minGapMs = 0L)
+        val sender = LikeCoordinator(mockk<StashLikedPlaylistRepository>(relaxed = true), prefs, dispatcher, live.trackDao(), resolver, outbox, FakeLikeMirrorScheduler(), FakeLikeAccounts(), scope, minGapMs = 0L)
         val sending = scope.async { runCatching { sender.drainAll(LikeMirrorWorker.MAX_GROUPS_PER_RUN) } }
         delay(200)
 

@@ -4,7 +4,12 @@ import android.content.res.Resources
 import androidx.annotation.PluralsRes
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
-import com.stash.feature.library.madeforyou.MadeForYouViewModel
+import com.stash.feature.library.madeforyou.BotSession
+import com.stash.feature.library.mixbuilder.FitMode
+import com.stash.feature.library.mixbuilder.LibraryFit
+import com.stash.feature.library.mixbuilder.MixBuilderUiState
+import com.stash.feature.library.mixbuilder.fitWords
+import com.stash.feature.library.mixbuilder.whenLabel
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -66,20 +71,32 @@ class LibraryWordsTest {
         }
         counted(R.plurals.youtube_export_reason_failed) { "${songs(it)} couldn't be looked up or added just now." }
         counted(R.plurals.youtube_export_reason_past_limit) { "${songs(it)} didn't fit: a playlist there holds 5,000." }
-        counted(R.plurals.mix_builder_fit_plain) { if (it == 1) "1 of your songs fits" else "$it of your songs fit" }
+        counted(R.plurals.mix_builder_fit_plain) { if (it == 1) "1 of your songs fits" else "${"%,d".format(it)} of your songs fit" }
         counted(R.plurals.madeforyou_thoughts_waiting) { "$it more ${if (it == 1) "thought" else "thoughts"} waiting" }
     }
 
     @Test fun `a batch delete says once what goes, and from where`() {
         counted(R.plurals.library_batch_delete_title) { "Delete ${songs(it)}?" }
-        counted(R.plurals.library_batch_delete_body) { "${songs(it)} will be removed from your library." }
-        counted(R.plurals.library_batch_delete_body_disk) { "${songs(it)} will be removed from your library and deleted from disk. Your own files stay on your phone." }
     }
 
     @Test fun `Stash Bot sets the thousands of a song count apart`() {
-        assertThat(MadeForYouViewModel.songs(1, resources)).isEqualTo("1 song")
-        assertThat(MadeForYouViewModel.songs(25, resources)).isEqualTo("25 songs")
-        assertThat(MadeForYouViewModel.songs(1_027, resources)).isEqualTo("1,027 songs")
+        assertThat(BotSession.songs(1, resources)).isEqualTo("1 song")
+        assertThat(BotSession.songs(25, resources)).isEqualTo("25 songs")
+        assertThat(BotSession.songs(1_027, resources)).isEqualTo("1,027 songs")
+    }
+
+    @Test fun `New mix's button and years read as before`() {
+        val words = { of: MixBuilderUiState -> fitWords(of, resources) }
+        assertThat(words(MixBuilderUiState())).isEqualTo("Counting your songs")
+        assertThat(words(MixBuilderUiState(fit = LibraryFit(1, emptyList())))).isEqualTo("1 of your songs fits")
+        assertThat(words(MixBuilderUiState(fit = LibraryFit(1_121, emptyList())))).isEqualTo("1,121 of your songs fit")
+        assertThat(words(MixBuilderUiState(fit = LibraryFit(94, emptyList(), FitMode.Both)))).isEqualTo("94 of your songs are both")
+        assertThat(words(MixBuilderUiState(fit = LibraryFit(94, emptyList(), FitMode.Turns)))).isEqualTo("94 of yours fit, taking turns")
+        assertThat(whenLabel(1990, 1999, resources)).isEqualTo("90s")
+        assertThat(whenLabel(2000, 2009, resources)).isEqualTo("00s")
+        assertThat(whenLabel(1970, 1999, resources)).isEqualTo("70s to 90s")
+        assertThat(whenLabel(1994, 2003, resources)).isEqualTo("1994 to 2003")
+        assertThat(whenLabel(1994, null, resources)).isEqualTo("1994")
     }
 
     @Test fun `the week's playlists are a word, as before`() {

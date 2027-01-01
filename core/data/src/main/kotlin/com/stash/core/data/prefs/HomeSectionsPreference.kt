@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -78,7 +79,14 @@ enum class HomeSection(val key: String) {
      * (Moods & moments, key "moods", was a Home section in unreleased builds; it moved to the Search tab before it
      * shipped. A saved order or hidden set still naming it drops it through [fromKey], and the next write leaves it out.)
      */
-    BECAUSE_YOU_LIKE("because_you_like");
+    BECAUSE_YOU_LIKE("because_you_like"),
+
+    /**
+     * "Live radio": one card that opens the Live radio page, real internet stations (#1075, owner 2026-12-19: "One Live
+     * radio card on Home. A single big card, not a scrolling shelf"). Needs the internet, so Home hides it in Offline mode.
+     * With the other radios: above Radios, the synced mixes, wherever the user has them ([ADDED_SECTION_ANCHORS]).
+     */
+    LIVE_RADIO("live_radio");
 
     companion object {
         fun fromKey(key: String): HomeSection? = entries.firstOrNull { it.key == key }
@@ -132,6 +140,8 @@ internal val ADDED_SECTION_ANCHORS: List<Pair<HomeSection, List<HomeSection>>> =
         HomeSection.NEW_FROM_ARTISTS,
         HomeSection.NEW_RELEASES, HomeSection.QOBUZ_PLAYLISTS, HomeSection.TOP_ALBUMS,
     ),
+    // Above the synced radio mixes, else above the mood ones that follow them
+    HomeSection.LIVE_RADIO to listOf(HomeSection.RADIOS, HomeSection.MOOD_DECADES),
 )
 
 /** [order] with each of [ADDED_SECTION_ANCHORS]' sections that the saved order was [missing] moved to its place. */
@@ -350,6 +360,29 @@ class HomeSectionsPreference @Inject constructor(
     /** The same, read synchronously: the tab this launch's NavHost starts on. */
     val startTabNow: StartTab get() = startTabState.value
 
+    // Bottom bar order: in the launch prefs like Open Stash on, so the first frame has it and
+    // the tabs don't jump into place after the app opens.
+    private val navOrderState = MutableStateFlow(
+        effectiveNavOrder(launchPrefs.getString(NAV_ORDER_KEY, null).toKeys()),
+    )
+
+    /** Settings > Appearance > Navigation bar: every tab, in the order shown. */
+    val navOrder: StateFlow<List<NavTab>> = navOrderState.asStateFlow()
+
+    /** Moves [tab] to index [to] and saves the whole order. */
+    fun moveNavTab(tab: NavTab, to: Int) {
+        val order = navOrderState.value.toMutableList()
+        order.remove(tab)
+        order.add(to.coerceIn(0, order.size), tab)
+        launchPrefs.edit().putString(NAV_ORDER_KEY, order.joinToString(",") { it.name }).apply()
+        navOrderState.value = order
+    }
+
+    fun resetNavOrder() {
+        launchPrefs.edit().remove(NAV_ORDER_KEY).apply()
+        navOrderState.value = NavTab.entries.toList()
+    }
+
     /**
      * What Home actually renders: [order] minus [hidden], and minus Community while its switch is off.
      *
@@ -449,5 +482,6 @@ class HomeSectionsPreference @Inject constructor(
     internal companion object {
         const val START_TAB_PREFS = "start_tab"
         const val START_TAB_KEY = "start_tab"
+        const val NAV_ORDER_KEY = "nav_order"
     }
 }

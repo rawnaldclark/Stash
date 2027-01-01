@@ -123,6 +123,8 @@ class LikesAfterRestoreTest {
         )
     }
 
+    private val accounts = FakeLikeAccounts()
+
     /** What sends the hearts, as the app puts it together, with every service signed in and none of them having the songs yet. */
     private fun sender(dao: TrackDao, outbox: LikeOutbox, ownership: LikeOwnership): LikeCoordinator {
         val stash = mockk<StashLikedPlaylistRepository>(relaxed = true)
@@ -140,8 +142,8 @@ class LikesAfterRestoreTest {
             coEvery { onYouTubeMusic(any()) } returns LikedThere.NO
             coEvery { onLastFm(any(), any()) } returns LikedThere.NO
         }
-        val dispatcher = LikeDestinationDispatcher(spotify, ytMusic, stash, dao, lastFm, lastFmSession, notThere, ownership)
-        return LikeCoordinator(stash, prefs, dispatcher, dao, mockk(), outbox, FakeLikeMirrorScheduler(), scope, minGapMs = 0L)
+        val dispatcher = LikeDestinationDispatcher(spotify, ytMusic, stash, dao, lastFm, lastFmSession, notThere, ownership, accounts)
+        return LikeCoordinator(stash, prefs, dispatcher, dao, mockk(), outbox, FakeLikeMirrorScheduler(), accounts, scope, minGapMs = 0L)
     }
 
     private suspend fun LikeCoordinator.sendAll() = drainAll(LikeMirrorWorker.MAX_GROUPS_PER_RUN)

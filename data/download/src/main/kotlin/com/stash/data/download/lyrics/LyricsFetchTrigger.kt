@@ -28,7 +28,4 @@ interface LyricsFetchTrigger {
      * the error since the file is already on disk).
      */
     fun enqueueFor(trackId: Long)
-
-    /** Like [enqueueFor], one song after another: for a whole folder at once. */
-    fun enqueueInTurn(trackId: Long) = enqueueFor(trackId)
 }

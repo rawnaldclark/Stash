@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -23,10 +24,10 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,12 +38,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.ambient.rememberReducedMotion
+import com.stash.core.ui.components.FittedLabel
 import com.stash.core.ui.components.chromeGlass
 import com.stash.core.ui.theme.StashTheme
 
@@ -77,6 +78,9 @@ private val IconTopRest = (NavBarHeight - IconSize) / 2
 private val IconTopSelected = 10.dp
 private val LabelGap = 4.dp
 
+/** What is left for the label under the risen icon, 2dp clear of the bar's bottom edge. */
+private val LabelMaxHeight = NavBarHeight - IconTopSelected - IconSize - LabelGap - 2.dp
+
 /** The tab bar's glass is denser than the mini player's (70 % → 84 % on dark). */
 private const val NAV_GLASS_TINT_SCALE = 1.2f
 
@@ -85,6 +89,7 @@ fun StashNavigationBar(
     currentRoute: String?,
     onNavigate: (TopLevelDestination) -> Unit,
     modifier: Modifier = Modifier,
+    destinations: List<TopLevelDestination> = TopLevelDestination.entries,
 ) {
     // The web's 1px top line on the tab bar (rgba(255,255,255,.06) / the light glass border).
     val hairline = StashTheme.extendedColors.glassBorder
@@ -109,12 +114,15 @@ fun StashNavigationBar(
                 .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            TopLevelDestination.entries.forEach { dest ->
-                StashNavItem(
-                    dest = dest,
-                    selected = currentRoute == dest.route::class.qualifiedName,
-                    onClick = { onNavigate(dest) },
-                )
+            destinations.forEach { dest ->
+                // Keyed, so each tab's selection animation moves with it when the order changes.
+                key(dest) {
+                    StashNavItem(
+                        dest = dest,
+                        selected = currentRoute == dest.route::class.qualifiedName,
+                        onClick = { onNavigate(dest) },
+                    )
+                }
             }
         }
     }
@@ -185,15 +193,14 @@ private fun RowScope.StashNavItem(
                 .size(IconSize),
         )
         // The label: only the selected tab's, fading in under the icon as it rises. Always laid out
-        // (alpha 0 when unselected), so TalkBack reads every tab's name.
-        Text(
+        // (alpha 0 when unselected), so TalkBack reads every tab's name. With large text it gives way to the tab's
+        // width and to what is left under the icon ("Settings" read "Settin").
+        FittedLabel(
             text = androidx.compose.ui.res.stringResource(dest.label),
             style = MaterialTheme.typography.labelMedium,
             color = ink,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Clip,
             modifier = Modifier
+                .heightIn(max = LabelMaxHeight)
                 .offset { IntOffset(0, (iconTop() + IconSize + LabelGap).roundToPx()) }
                 .graphicsLayer { alpha = progress },
         )

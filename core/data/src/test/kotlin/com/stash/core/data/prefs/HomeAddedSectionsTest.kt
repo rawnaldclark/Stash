@@ -18,6 +18,10 @@ class HomeAddedSectionsTest {
         "qobuz_playlists", "top_albums", "made_for_you", "radios", "mood_decades", "community",
     )
 
+    /** The order with Live radio, added after it was saved, right above Radios. */
+    private fun List<HomeSection>.withLiveRadio() =
+        flatMap { if (it == HomeSection.RADIOS) listOf(HomeSection.LIVE_RADIO, it) else listOf(it) }
+
     @Test
     fun `a fresh install has new from your artists right above new releases`() {
         val order = resolveHomeSectionOrder(emptyList())
@@ -33,7 +37,7 @@ class HomeAddedSectionsTest {
         val savedSections = savedBy0_9_122.mapNotNull(HomeSection::fromKey)
         val at = savedSections.indexOf(HomeSection.NEW_RELEASES)
         assertEquals(
-            savedSections.take(at) + HomeSection.BECAUSE_YOU_LIKE + HomeSection.NEW_FROM_ARTISTS + savedSections.drop(at),
+            savedSections.take(at) + HomeSection.BECAUSE_YOU_LIKE + HomeSection.NEW_FROM_ARTISTS + savedSections.drop(at).withLiveRadio(),
             resolved,
         )
         // Home shows the same, with the record's mixes under the card (they follow it wherever it is), on a reordered Home and
@@ -41,7 +45,7 @@ class HomeAddedSectionsTest {
         val home = listOf(
             HomeSection.DISCOVER, HomeSection.YOUR_RECORD, HomeSection.RECORD_MIXES, HomeSection.YOUR_LISTENING,
             HomeSection.YOUR_PLAYLISTS, HomeSection.BECAUSE_YOU_LIKE, HomeSection.NEW_FROM_ARTISTS,
-        ) + savedSections.drop(at)
+        ) + savedSections.drop(at).withLiveRadio()
         assertEquals(home, effectiveHomeSectionOrder(savedBy0_9_122, promoted = true))
         assertEquals(home, effectiveHomeSectionOrder(savedBy0_9_122, promoted = false))
     }
@@ -89,7 +93,8 @@ class HomeAddedSectionsTest {
     fun `moods and moments, a Home section only unreleased builds had, drops out of a saved order and a hidden set`() {
         // It moved to the Search tab before it shipped: an order or a hidden set a test build saved still names it
         assertNull(HomeSection.fromKey("moods"))
-        val saved = listOf("discover", "moods", "your_record") + savedBy0_9_122.drop(2) + listOf("new_from_artists", "because_you_like")
+        val saved = listOf("discover", "moods", "your_record") + savedBy0_9_122.drop(2) +
+            listOf("new_from_artists", "because_you_like", "live_radio")
         val resolved = resolveHomeSectionOrder(saved)
         assertEquals(saved.filter { it != "moods" }.mapNotNull(HomeSection::fromKey), resolved)
         assertEquals(HomeSection.entries.toSet(), resolved.toSet())
@@ -116,7 +121,7 @@ class HomeAddedSectionsTest {
             savedBy0_9_122.drop(5)
         val resolved = resolveHomeSectionOrder(saved)
         assertEquals(listOf(HomeSection.DISCOVER, HomeSection.BECAUSE_YOU_LIKE, HomeSection.NEW_FROM_ARTISTS), resolved.take(3))
-        assertEquals(saved.mapNotNull(HomeSection::fromKey), resolved - HomeSection.BECAUSE_YOU_LIKE)
+        assertEquals(saved.mapNotNull(HomeSection::fromKey), resolved - HomeSection.BECAUSE_YOU_LIKE - HomeSection.LIVE_RADIO)
         // with it where it was put by default: right above New releases
         val asDefault = savedBy0_9_122.take(5) + listOf("new_from_artists") + savedBy0_9_122.drop(5)
         val placed = resolveHomeSectionOrder(asDefault)
@@ -170,6 +175,22 @@ class HomeAddedSectionsTest {
                 assertEquals("$saved, promoted $promoted", HomeSection.entries.size, home.toSet().size)
             }
         }
+    }
+
+    @Test
+    fun `live radio sits right above the other radios, wherever they are, and shows until it's hidden`() {
+        for (saved in listOf(emptyList(), savedBy0_9_122, listOf("discover", "radios", "your_record"))) {
+            val order = resolveHomeSectionOrder(saved)
+            assertEquals("$saved", order.indexOf(HomeSection.RADIOS) - 1, order.indexOf(HomeSection.LIVE_RADIO))
+            assertTrue(HomeSection.LIVE_RADIO in visibleHomeSections(order, emptySet(), communityOn = false))
+            assertFalse(HomeSection.LIVE_RADIO in visibleHomeSections(order, setOf(HomeSection.LIVE_RADIO), communityOn = false))
+        }
+        // Radios moved over Discover: Discover keeps its lead over what's new, live radio among it
+        val radiosFirst = resolveHomeSectionOrder(listOf("radios", "discover", "new_releases"))
+        assertTrue(radiosFirst.indexOf(HomeSection.LIVE_RADIO) > radiosFirst.indexOf(HomeSection.DISCOVER))
+        // Where the user put it, it stays
+        assertEquals(HomeSection.LIVE_RADIO, resolveHomeSectionOrder(savedBy0_9_122 + "live_radio").last())
+        assertEquals(HomeSection.LIVE_RADIO, HomeSection.fromKey("live_radio"))
     }
 
     @Test

@@ -1,0 +1,27 @@
+name = "stash-discogs"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+
+# Where the app reaches it (app/build.gradle.kts, discogsServerUrl). `custom_domain = true` makes `wrangler deploy`
+# create the DNS record and certificate, as for playlists.stashfm.app (infra/ai-playlists).
+routes = [{ pattern = "covers.stashfm.app", custom_domain = true }]
+
+# Secrets: DISCOGS_KEY and DISCOGS_SECRET, the consumer key and secret of Stash's application on Discogs
+# (`npx wrangler secret put <NAME>`), and DISCOGS_TOKEN and DISCOGS_TOKEN_SECRET, from the one Discogs account that approved
+# it (`npm run approve`); README "Set up". NOT committed. Without all four every lookup answers 401.
+
+# Lookups signed a minute for one network (IPv4 as is, IPv6 by /48): what Discogs itself takes from one address.
+[[ratelimits]]
+name = "SIGN_RL"
+namespace_id = "9001"
+simple = { limit = 60, period = 60 }
+
+# The first version asked Discogs itself, through one Durable Object that kept the answers. v2 deletes it with what it
+# still held. Both stay here: a class can't be taken away without saying so.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Shelf"]
+
+[[migrations]]
+tag = "v2"
+deleted_classes = ["Shelf"]

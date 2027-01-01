@@ -44,6 +44,7 @@ import com.stash.core.ui.ambient.PaletteCache
 import com.stash.core.ui.ambient.brandRoles
 import com.stash.core.ui.ambient.roles
 import com.stash.core.ui.components.BlurredCoverBackdrop
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.LocalIsAmoledTheme
 import com.stash.core.ui.theme.LocalIsDarkTheme
 import com.stash.core.ui.theme.StashTheme
@@ -94,6 +95,7 @@ fun RecapDoorCard(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
+            .tvFocusRing(MaterialTheme.shapes.large)
             .semantics(mergeDescendants = true) { contentDescription = description },
         shape = MaterialTheme.shapes.large,
         color = Color.Transparent,

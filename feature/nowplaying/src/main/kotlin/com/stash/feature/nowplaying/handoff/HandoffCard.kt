@@ -21,9 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -58,6 +56,10 @@ import androidx.lifecycle.repeatOnLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.stash.core.media.handoff.HandoffOffer
+import com.stash.core.ui.components.buttons.FilledIconButton
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.core.ui.theme.StashTheme
 import kotlinx.coroutines.delay
 
@@ -149,6 +151,8 @@ private fun OfferCard(offer: HandoffOffer, onContinue: () -> Unit, onDismiss: ()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .tvInnerButtons()
+                .tvFocusRing()
                 .clickable(onClick = onContinue)
                 .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp)
                 .semantics { contentDescription = cardDesc },

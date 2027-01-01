@@ -373,6 +373,61 @@ class TrackDaoStreamableTest {
         assertEquals(1, count)
     }
 
+    /** Settings' "Storage used" counts every downloaded song, so their size has to count the ones kept elsewhere too. */
+    @Test fun `getSizeOutside sums the songs in neither Stash's folder nor the picked one`() = runTest {
+        val old = "content://com.android.externalstorage.documents/tree/primary%3AOld/document/primary%3AOld%2F"
+        val picked = "content://com.android.externalstorage.documents/tree/primary%3AMusic%2FStash"
+        suspend fun saved(id: Long, path: String, format: String, bytes: Long, downloaded: Boolean = true) = dao.insert(
+            TrackEntity(
+                id = id, title = "T$id", artist = "A", album = "B", canonicalTitle = "t$id", canonicalArtist = "a",
+                isDownloaded = downloaded, filePath = path, fileFormat = format, fileSizeBytes = bytes,
+            ),
+        )
+        saved(1L, "/data/user/0/com.stash.app/files/music/a/b/1.flac", "flac", 1)
+        saved(2L, "$picked/document/primary%3AMusic%2FStash%2Fa%2F2.flac", "flac", 10)
+        // The same file by the address of a folder picked before, around this one: walked with this one.
+        saved(3L, "content://com.android.externalstorage.documents/tree/primary%3AMusic/document/primary%3AMusic%2FStash%2F3.opus", "opus", 100)
+        saved(4L, old + "4.flac", "flac", 1_000)
+        saved(5L, old + "5.opus", "opus", 10_000)
+        saved(6L, old + "6.opus", "opus", 100_000, downloaded = false)
+
+        assertEquals(
+            DownloadsSize(totalBytes = 11_000, losslessBytes = 1_000, losslessCount = 1),
+            dao.getSizeOutside(treeDocuments = "$picked/document/", folderDocuments = "/document/primary%3AMusic%2FStash%2F"),
+        )
+        // No folder picked: every song in one is elsewhere.
+        assertEquals(
+            DownloadsSize(totalBytes = 11_110, losslessBytes = 1_010, losslessCount = 2),
+            dao.getSizeOutside(treeDocuments = null, folderDocuments = null),
+        )
+    }
+
+    /** Test build 27, Pixel 5: a sync's songs in a picked folder had size 0, so they left "Storage used" with the folder. */
+    @Test fun `the songs elsewhere without a size are found, and count once it is saved`() = runTest {
+        val picked = "content://com.android.externalstorage.documents/tree/primary%3AMusic%2FStash"
+        val old = "content://com.android.externalstorage.documents/tree/primary%3AOld/document/primary%3AOld%2F"
+        suspend fun saved(id: Long, path: String, bytes: Long, downloaded: Boolean = true) = dao.insert(
+            TrackEntity(
+                id = id, title = "T$id", artist = "A", album = "B", canonicalTitle = "t$id", canonicalArtist = "a",
+                isDownloaded = downloaded, filePath = path, fileFormat = "flac", fileSizeBytes = bytes,
+            ),
+        )
+        saved(1L, "/data/user/0/com.stash.app/files/music/a/b/1.flac", 0)
+        saved(2L, "$picked/document/primary%3AMusic%2FStash%2Fa%2F2.flac", 0)
+        saved(3L, old + "3.flac", 0)
+        saved(4L, old + "4.flac", 500)
+        saved(5L, old + "5.flac", 0, downloaded = false)
+        val tree = "$picked/document/"
+        val folder = "/document/primary%3AMusic%2FStash%2F"
+
+        assertEquals(listOf(TrackBackfillRow(3L, old + "3.flac")), dao.getUnsizedOutside(tree, folder))
+        assertEquals(listOf(2L, 3L), dao.getUnsizedOutside(null, null).map { it.id }.sorted())
+
+        dao.setFileSizes(mapOf(3L to 7_000L))
+        assertEquals(emptyList<TrackBackfillRow>(), dao.getUnsizedOutside(tree, folder))
+        assertEquals(7_500L, dao.getSizeOutside(tree, folder).totalBytes)
+    }
+
     @Test fun `getTotalCount includes streamable when flagged`() = runTest {
         insertDownloaded(id = 1L, album = "A", artist = "Drake")
         insertStreamableOnly(id = 2L, album = "B", artist = "Drake")

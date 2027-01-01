@@ -1,5 +1,9 @@
 package com.stash.feature.settings.account
 
+import com.stash.core.ui.components.StashAlertDialog
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvInnerButtons
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import android.app.KeyguardManager
@@ -35,14 +39,12 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -483,6 +485,7 @@ internal fun AccountDevices(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 64.dp)
+                    .tvInnerButtons()
                     .clickable(enabled = !busy, role = Role.Button) { onRename(d) }
                     .padding(horizontal = SettingsRowPadH, vertical = SettingsRowPadV),
                 verticalAlignment = Alignment.CenterVertically,
@@ -624,6 +627,7 @@ private fun PageButton(text: String, onClick: () -> Unit, enabled: Boolean = tru
         Modifier
             .fillMaxWidth()
             .height(56.dp)
+            .tvFocusRing(shape)
             .clip(shape)
             .background(StashTheme.extendedColors.glassBackgroundHover)
             .border(1.dp, StashTheme.extendedColors.glassBorderBright, shape)
@@ -639,7 +643,7 @@ private fun PageButton(text: String, onClick: () -> Unit, enabled: Boolean = tru
 internal fun DeleteAccountDialog(busy: Boolean, onDelete: (String) -> Unit, onDismiss: () -> Unit) {
     // Plain synchronous state, set in onValueChange: a value sent round a flow drops characters while typing.
     var password by remember { mutableStateOf("") }
-    AlertDialog(
+    StashAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         containerColor = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.large,

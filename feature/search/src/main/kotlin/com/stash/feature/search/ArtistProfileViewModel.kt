@@ -437,7 +437,7 @@ class ArtistProfileViewModel @Inject constructor(
             // Cross-reference Popular against the local DB so already-downloaded
             // rows paint with the green checkmark — mirrors SearchViewModel's
             // refreshDownloadedIds path for the sectioned results list.
-            viewModelScope.launch { delegate.refreshDownloadedIds(videoIds) }
+            delegate.refreshDownloadedIds(videoIds)
         }
         PerfLog.d {
             "ArtistProfile paint after ${SystemClock.elapsedRealtime() - t0}ms (status=$status)"

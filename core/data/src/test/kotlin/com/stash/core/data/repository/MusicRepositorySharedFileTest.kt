@@ -37,7 +37,9 @@ class MusicRepositorySharedFileTest {
     private val trackDao = mockk<TrackDao>(relaxed = true)
     private val playlistDao = mockk<PlaylistDao>(relaxed = true)
     private val sharedMixDao = mockk<SharedMixDao>(relaxed = true)
+    private val lyricsDao = mockk<com.stash.core.data.db.dao.LyricsDao>().also { dao -> coEvery { dao.get(any()) } returns null }
     private val paths = mutableMapOf<Long, String?>()
+    private val own = mutableSetOf<Long>() // rows that point at a file On this device found
     private lateinit var file: File
 
     @Before
@@ -201,14 +203,93 @@ class MusicRepositorySharedFileTest {
         coVerify(exactly = 0) { trackDao.delete(any()) }
     }
 
+    // ── the listener's own files ──────────────────────────────────────────
+
+    @Test
+    fun `nothing that removes a song or a download touches the listener's own file`() = runTest {
+        paths[1L] = file.absolutePath
+        own += 1L
+        every { trackDao.getByPlaylist(PLAYLIST, true) } returns flowOf(listOf(entity(1L, file.absolutePath)))
+        val lrc = lyricsBeside()
+
+        repo().removeDownload(1L)
+        repo().removeDownloadsForPlaylist(PLAYLIST)
+        repo().removeTrackFromPlaylistAndMaybeDelete(1L, PLAYLIST, alsoBlacklist = false)
+        assertThat(paths).containsExactly(1L, file.absolutePath) // still in the library, still its file
+
+        repo().deleteTrack(domain(1L).copy(source = MusicSource.DEVICE))
+        assertThat(paths).isEmpty()
+        assertThat(file.exists()).isTrue()
+        assertThat(lrc.exists()).isTrue()
+    }
+
+    /** A screen can hold an older copy of the song: what the row says now counts. */
+    @Test
+    fun `a stale copy of the song doesn't cost the listener the file`() = runTest {
+        paths[1L] = file.absolutePath
+        own += 1L
+
+        repo().deleteTrack(domain(1L).copy(source = MusicSource.SPOTIFY))
+
+        assertThat(file.exists()).isTrue()
+    }
+
+    // ── the lyrics files beside a song ──────────────────────────────────
+
+    @Test
+    fun `removing a download takes the lyrics file Stash wrote beside it`() = runTest {
+        paths[1L] = file.absolutePath
+        val lrc = lyricsBeside()
+
+        repo().removeDownload(1L)
+
+        assertThat(lrc.exists()).isFalse()
+    }
+
+    @Test
+    fun `lyrics beside a file another song still plays from stay`() = runTest {
+        paths[1L] = file.absolutePath
+        paths[2L] = file.absolutePath
+        val lrc = lyricsBeside()
+
+        repo().removeDownload(1L)
+
+        assertThat(lrc.exists()).isTrue()
+    }
+
+    @Test
+    fun `the orphan sweep takes the lyrics files too, though the stored lyrics are gone by then`() = runTest {
+        paths[1L] = file.absolutePath
+        val lrc = lyricsBeside()
+        val ttml = File(file.path.replace(".flac", ".ttml")).apply { writeText(TTML) }
+        val lyrics = com.stash.core.data.db.entity.LyricsEntity(
+            trackId = 1L, plainText = null, syncedLrc = null, instrumental = false, language = null,
+            source = "test", sourceLyricsId = null, fetchedAt = 0L, ttml = TTML,
+        )
+        coEvery { lyricsDao.get(1L) } answers { lyrics.takeIf { 1L in paths } }
+        coEvery { trackDao.selectDeletableOrphans() } returns listOf(entity(1L, file.absolutePath))
+        coEvery { trackDao.deleteOrphanedDownloadedTracks() } answers {
+            paths.remove(1L)
+            OrphanSweep(deleted = listOf(entity(1L, file.absolutePath)), undownloaded = emptyList())
+        }
+
+        repo().cleanOrphanedMixTracks()
+
+        assertThat(lrc.exists()).isFalse()
+        assertThat(ttml.exists()).isFalse()
+    }
+
     // ── Helpers ─────────────────────────────────────────────────────────
 
     private fun entity(id: Long, filePath: String?) = TrackEntity(
         id = id, title = "Killing Me Softly With His Song", artist = "Roberta Flack", durationMs = 1000L,
-        source = if (id == 1L) MusicSource.LOCAL else MusicSource.SPOTIFY,
+        source = if (id in own) MusicSource.DEVICE else if (id == 1L) MusicSource.LOCAL else MusicSource.SPOTIFY,
         canonicalTitle = "killing me softly with his song", canonicalArtist = "roberta flack",
         filePath = filePath, isDownloaded = filePath != null,
     )
+
+    private fun lyricsBeside(): File =
+        File(file.path.replace(".flac", ".lrc")).apply { writeText("[by:Stash]\n[00:01.00]Strumming my pain") }
 
     private fun domain(id: Long) = Track(
         id = id, title = "Killing Me Softly With His Song", artist = "Roberta Flack", filePath = paths[id],
@@ -234,9 +315,15 @@ class MusicRepositorySharedFileTest {
         lastFmRecommendationSource = mockk(relaxed = true),
         sharedMixDao = sharedMixDao,
         downloadJobs = com.stash.core.data.sync.DownloadJobRegistry(),
+        lyricsFiles = com.stash.core.data.files.SongLyricsFiles(
+            context = mockk(relaxed = true),
+            lyricsDao = lyricsDao,
+            localFileOps = com.stash.core.data.files.LocalFileOps(mockk(relaxed = true)),
+        ),
     )
 
     private companion object {
         const val PLAYLIST = 9L
+        const val TTML = "<tt><body>Strumming my pain</body></tt>"
     }
 }

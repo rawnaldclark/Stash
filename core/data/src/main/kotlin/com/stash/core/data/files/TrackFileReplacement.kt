@@ -3,6 +3,7 @@ package com.stash.core.data.files
 import android.util.Log
 import com.stash.core.data.db.dao.TrackDao
 import com.stash.core.data.db.dao.fileUsedByAnotherTrack
+import com.stash.core.model.MusicSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -36,14 +37,23 @@ class TrackFileReplacement @Inject constructor(
 ) {
 
     /**
+     * The size of [newPath], the file a download just committed, for its row. In a folder the user picked that is a
+     * `content://` address, whose size a plain File answers with 0: "Storage used" then left those songs out once
+     * another place was picked.
+     */
+    fun sizeOf(newPath: String): Long = localFileOps.sizeBytes(newPath)
+
+    /**
      * Deletes [oldPath], the file track [trackId] had before a download whose
      * file at [newPath] the row now records. Call only after that row write
-     * succeeded. Kept: the new file itself (a same-name re-download), and a
-     * file another track still plays from.
+     * succeeded. Kept: the new file itself (a same-name re-download), a
+     * file another track still plays from, and the listener's own file
+     * ([MusicSource.DEVICE]).
      */
     suspend fun deleteReplacedFile(trackId: Long, oldPath: String?, newPath: String) = bestEffort("delete $oldPath") {
         if (oldPath.isNullOrBlank()) return@bestEffort
         if (localFileOps.isSameFile(oldPath, newPath)) return@bestEffort
+        if (trackDao.getById(trackId)?.source == MusicSource.DEVICE) return@bestEffort
         if (trackDao.fileUsedByAnotherTrack(oldPath, trackId)) return@bestEffort
         val deleted = localFileOps.delete(oldPath)
         Log.d(TAG, "deleted the replaced file $oldPath for trackId=$trackId: $deleted")

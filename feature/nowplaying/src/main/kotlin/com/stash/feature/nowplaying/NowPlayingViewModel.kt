@@ -434,6 +434,12 @@ class NowPlayingViewModel @Inject constructor(
     /** Stop the active radio station. */
     fun stopRadio() = playerRepository.stopRadio()
 
+    // ── Live radio (an internet station; not the radio above, made of songs) ──
+    fun stopBroadcast() = playerRepository.stopBroadcast()
+
+    /** True while a live station is on, straight from the player: [uiState] is still empty as the app opens from the notification. */
+    val stationOn: Boolean get() = playerRepository.playerState.value.broadcast != null
+
     // ── Playback speed (session-only; lives in PlayerRepository) ──
     val playbackSpeed: StateFlow<Float> = playerRepository.playbackSpeed
 
@@ -1036,6 +1042,7 @@ class NowPlayingViewModel @Inject constructor(
                     isBuffering = state.isBuffering,
                     playWhenReady = state.playWhenReady,
                     source = state.source,
+                    broadcast = state.broadcast,
                 )
             }
         }.launchIn(viewModelScope)

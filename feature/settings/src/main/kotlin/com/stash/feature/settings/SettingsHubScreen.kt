@@ -27,6 +27,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import com.stash.core.ui.components.isTv
 import com.stash.feature.settings.components.SettingsFocusRequest
 import com.stash.feature.settings.components.SettingsGroupCard
 import com.stash.feature.settings.components.SettingsNavRow
@@ -98,7 +101,18 @@ fun SettingsHubScreen(
     val addonRows by addonsHub.rows.collectAsStateWithLifecycle()
 
     var searchQuery by remember { mutableStateOf("") }
-    val searchIndex = remember(context) { searchableIndex(settingsSearchIndex(context), yourStash = onOpenYourStash != null) }
+    val hiddenInSearch = hiddenCloudSettings(
+        available = cloud.available,
+        connected = cloudAccounts.isNotEmpty(),
+        driveSignedIn = cloudAccounts.any { it.signedIn && it.account.provider == com.stash.core.model.CloudProvider.GOOGLE_DRIVE },
+    )
+    val searchIndex = remember(context, hiddenInSearch) {
+        searchableIndex(
+            settingsSearchIndex(context),
+            yourStash = onOpenYourStash != null,
+            hidden = hiddenInSearch,
+        )
+    }
     val pageTitles = remember(context) {
         mapOf(
             SettingsPage.PLAYBACK to context.getString(R.string.settings_playback_title),
@@ -157,8 +171,13 @@ fun SettingsHubScreen(
         }
     }
 
+    // On a TV the page opens on one of its rows: on the field, the keyboard would come up over the page. The field can be
+    // walked to from there.
+    val tv = isTv()
+    var pageFocused by remember { mutableStateOf(false) }
     Column(
         modifier = modifier
+            .then(if (tv) Modifier.onFocusChanged { pageFocused = it.hasFocus } else Modifier)
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 16.dp)
@@ -176,6 +195,7 @@ fun SettingsHubScreen(
         SettingsSearchField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
+            modifier = if (tv && !pageFocused) Modifier.focusProperties { canFocus = false } else Modifier,
         )
         if (searchQuery.isNotBlank()) {
             if (searchResults.isEmpty()) {

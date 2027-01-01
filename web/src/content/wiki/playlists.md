@@ -4,7 +4,7 @@ description: Make your own playlists, change the order, add songs, and take a pl
 group: music
 order: 4
 shot: playlists
-words: [create playlist, new playlist, rename, reorder, drag, add song, export, save to playlist, not showing, pin, home, copy, folder, m3u, txt]
+words: [create playlist, new playlist, empty playlist, rename, sort, reorder, drag, add song, export, save to playlist, not showing, pin, home, copy, folder, m3u, txt]
 related: [sync, bring-music, sharing]
 ---
 
@@ -12,10 +12,11 @@ Your library can hold playlists you make in Stash and playlists that sync from S
 
 ## Make a playlist
 
-1. Hold a song, or tap **⋮** in the player, and choose **Save to Playlist**.
-2. Tap **Create New Playlist**, type a name and save it.
+1. In **Library**, tap **+** and choose **New playlist**.
+2. Type a name and tap **Create**. The new playlist opens, still empty.
+3. To fill it, tap **⋮** beside any song and choose **Save to Playlist**.
 
-The playlist starts with that song in it. There's no button yet to make an empty one.
+You can also start from a song: choose **Save to Playlist**, then **Create New Playlist**.
 
 ## Why can't I add songs to a synced playlist?
 
@@ -30,9 +31,17 @@ Open the playlist and tap **Edit order** above the songs, drag them where you wa
 
 To hear it in a random order, tap **Shuffle**.
 
+## Sort a playlist
+
+Tap the sort button above the songs. It says **Playlist order** at first. You can choose recently added, title, artist, album, most played, recently played, duration or file size. **Play All** and **Shuffle** go by the list you see.
+
+Each playlist remembers its own sort. The playlist's own order never changes: choose **Playlist order** to have it back. Home and the car always use that one.
+
 ## Rename a playlist
 
-You can't rename one in Stash yet. A synced playlist takes its name from Spotify or YouTube Music, so change it there and sync again. For one of your own, make a new playlist with the right name and add the songs to it.
+Open a playlist you made and tap the pencil beside its name, or hold it in **Library › Playlists** and tap **Rename Playlist**. If you share it with a link, people see the new name too, unless you gave the link a name of its own.
+
+A playlist from Spotify, YouTube Music or SoundCloud takes its name from there. Change it there and sync again.
 
 ## Give a playlist its own cover
 

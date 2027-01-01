@@ -6,6 +6,8 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.catch
+import com.stash.core.data.mix.feels
 import com.stash.core.auth.TokenManager
 import com.stash.core.auth.model.AuthState
 import com.stash.core.common.primaryArtist
@@ -127,6 +129,8 @@ class LibraryViewModel @Inject constructor(
     private val radioStarter: com.stash.core.media.RadioStarter? = null,
     /** Genres of the library's artists, for the Genre sort (null in tests that don't need it). */
     private val artistGenreRepository: ArtistGenreRepository? = null,
+    /** Which playlists are mixes made in New mix (null in tests that don't need it). */
+    private val recipes: com.stash.core.data.db.dao.StashMixRecipeDao? = null,
 ) : ViewModel() {
 
     /** The playlist mirrors with Stash on the web: deleting it asks Everywhere / Only here (spec §2.4). */
@@ -145,6 +149,13 @@ class LibraryViewModel @Inject constructor(
     val followedPlaylistIds: StateFlow<Set<Long>> = sharedMixRepository.observeActiveFollowedIds()
         .map { it.toSet() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    /** The mixes the listener made in New mix, by playlist, with their feels: the grid shows each as its record. */
+    val ownMixes: StateFlow<Map<Long, List<String>>> = (recipes?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList()))
+        .map { all -> all.filter { !it.isBuiltin }.mapNotNull { r -> r.playlistId?.let { it to r.feels() } }.toMap() }
+        .catch { emit(emptyMap()) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     fun unfollowPlaylist(playlist: Playlist) {
         viewModelScope.launch {
@@ -1374,10 +1385,11 @@ internal fun cascadeSummaryMessage(
     val deleted = summary.deleted
     val kept = summary.keptProtected + summary.keptElsewhere
     return when {
-        deleted > 0 && kept > 0 -> resources.getString(
-            R.string.library_cascade_deleted_and_kept,
+        deleted > 0 && kept > 0 -> resources.getQuantityString(
+            R.plurals.library_cascade_deleted_and_kept,
+            kept,
             resources.getQuantityString(R.plurals.library_songs_count, deleted, deleted),
-            resources.getQuantityString(R.plurals.library_songs_count, kept, kept),
+            kept,
         )
         deleted > 0 -> resources.getQuantityString(R.plurals.library_deleted_songs_count, deleted, deleted)
         kept > 0 -> resources.getQuantityString(R.plurals.library_cascade_kept_only, kept, kept)

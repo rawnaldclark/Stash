@@ -6,7 +6,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.text.SpanStyle
@@ -14,12 +13,15 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.res.stringResource
+import com.stash.core.ui.components.StashAlertDialog
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.feature.settings.R
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.stash.core.common.onThisDevice
 import com.stash.core.data.weblibrary.ImportSelection
 import com.stash.core.data.weblink.WebLinkConfig
 import com.stash.core.data.weblibrary.WebLibraryContent
@@ -83,7 +85,7 @@ class InboxViewModel @Inject constructor(
         openJob = viewModelScope.launch {
             _step.value = when (val o = inbox.open(send.sendId)) {
                 is OpenedSend.Ok -> InboxStep.Choosing(send, o.content, WebLibraryImportViewModel.pickOf(o.content))
-                is OpenedSend.Failed -> InboxStep.Added(o.message)
+                is OpenedSend.Failed -> InboxStep.Added(o.message.onThisDevice())
             }
         }
     }
@@ -116,7 +118,7 @@ class InboxViewModel @Inject constructor(
             val text = try {
                 when (val r = inbox.add(send.sendId, selection)) {
                     is AddOutcome.Added -> WebLibraryImportViewModel.resultText(r.result, context.resources)
-                    is AddOutcome.Failed -> r.message
+                    is AddOutcome.Failed -> r.message.onThisDevice()
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -162,7 +164,7 @@ fun InboxPrompt(viewModel: InboxViewModel = hiltViewModel()) {
 /** "Chrome on Windows sent you 3 playlists and 40 likes." [Add to my library] [Choose…] [Not now] [Discard]. */
 @Composable
 fun SendDialog(send: IncomingSend, onAdd: () -> Unit, onChoose: () -> Unit, onLater: () -> Unit, onDiscard: () -> Unit) {
-    AlertDialog(
+    StashAlertDialog(
         onDismissRequest = onLater,
         containerColor = MaterialTheme.colorScheme.surface,
         shape = MaterialTheme.shapes.large,

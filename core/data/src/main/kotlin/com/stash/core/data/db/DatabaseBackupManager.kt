@@ -7,6 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.withTransaction
 import androidx.sqlite.db.SimpleSQLiteQuery
 import com.stash.core.common.TrackCanonical
+import com.stash.core.common.onThisDevice
 import com.stash.core.data.db.dao.CanonicalWordsRow
 import com.stash.core.data.db.entity.PlaylistTrackCrossRef
 import com.stash.core.data.db.entity.TrackEntity
@@ -110,6 +111,7 @@ private val NEVER_BACKED_UP = listOf(
     "art_backfill_schedule.preferences_pb",
     "song_volumes.preferences_pb",
     "auto_backup.preferences_pb",
+    "bluetooth_codec_preferences.preferences_pb", // Headset addresses and names stay on this phone.
 )
 
 /** The same list, for the test that keeps `data_extraction_rules.xml` in step with it. */
@@ -1091,7 +1093,7 @@ class DatabaseBackupManager @Inject constructor(
         } catch (e: Exception) {
             LibrarySwaps.takeBack(context, before) // a count that isn't on the disk has moved on in memory all the same
             throw IllegalStateException(
-                "Stash couldn't get ready for the restore, so nothing was changed. Free up some space on your phone and try again.", e,
+                "Stash couldn't get ready for the restore, so nothing was changed. Free up some space on your phone and try again.".onThisDevice(), e,
             )
         }
     }
@@ -1333,6 +1335,9 @@ class DatabaseBackupManager @Inject constructor(
                         id = 0,
                         isDownloaded = false,
                         filePath = null,
+                        // The listener's own file is on the phone that made the backup. As DEVICE nothing could
+                        // play the song here; as LOCAL its playlists keep it and it streams by its name.
+                        source = if (track.source == com.stash.core.model.MusicSource.DEVICE) com.stash.core.model.MusicSource.LOCAL else track.source,
                         albumArtPath = null,
                         // getTracksNeedingEmbed and the Home banner count
                         // both gate on `metadata_embedded_at IS NULL`, so a

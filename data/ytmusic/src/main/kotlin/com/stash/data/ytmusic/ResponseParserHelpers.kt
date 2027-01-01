@@ -94,6 +94,8 @@ data class ListItemSubtitle(
     val album: String?,
     /** The subtitle's unlinked length ("3:52") in seconds; 0.0 when it has none. */
     val durationSeconds: Double,
+    /** The browse id of the page [album] links to (`MPREb_…`), or null with it. */
+    val albumId: String? = null,
 )
 
 /**
@@ -131,7 +133,7 @@ fun parseListItemSubtitle(runs: JsonArray?): ListItemSubtitle {
         .filterNot { it in SUBTITLE_JOINERS }
         .joinToString(", ")
 
-    val album = groups.flatten().firstOrNull { it.runBrowseId()?.startsWith("MPREb_") == true }?.runText()
+    val album = groups.flatten().firstOrNull { it.runBrowseId()?.startsWith("MPREb_") == true }
 
     // Only an unlinked group: a linked one is an album, even one titled like a
     // length (JAY-Z "4:44").
@@ -139,7 +141,7 @@ fun parseListItemSubtitle(runs: JsonArray?): ListItemSubtitle {
         group.singleOrNull()?.takeIf { it.runBrowseId() == null }
             ?.runText()?.takeIf { it.matches(DURATION_REGEX) }
     }
-    return ListItemSubtitle(artist, album, parseDurationToSeconds(durationText))
+    return ListItemSubtitle(artist, album?.runText(), parseDurationToSeconds(durationText), album?.runBrowseId())
 }
 
 /** The `browseId` prefix of a row's "View song credits" page: `MPTC` + the song's video id. */
@@ -280,5 +282,6 @@ internal fun parseTrackSummaryFromListItem(
                 ?.firstArray()?.firstOrNull()?.asObject()
                 ?.navigatePath("navigationEndpoint", "watchEndpoint")
             )?.asObject()?.watchMusicVideoType(),
+        albumId = subtitle.albumId.takeIf { albumColumn == null },
     )
 }

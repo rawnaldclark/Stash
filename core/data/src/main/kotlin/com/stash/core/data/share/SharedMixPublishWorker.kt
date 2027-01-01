@@ -45,9 +45,9 @@ class SharedMixPublishWorker @AssistedInject constructor(
 
     companion object {
         private const val TAG = "SharedMix"
-        private const val WORK_NAME = "stash_shared_mix_publish"
+        internal const val WORK_NAME = "stash_shared_mix_publish"
 
-        /** After a sync ([delaySeconds] 0) or ~30 s after a local edit, so a burst of edits becomes one publish. */
+        /** After a sync and when Stash starts ([delaySeconds] 0), or ~30 s after a local edit or a mix's refresh, so a burst of them becomes one publish. */
         fun enqueue(context: Context, delaySeconds: Long = 0) {
             val work = OneTimeWorkRequestBuilder<SharedMixPublishWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())

@@ -38,9 +38,11 @@ class LikeDestinationDispatcherUnlikeTest {
     private val ownership = mockk<LikeOwnership>(relaxed = true) {
         coEvery { isLikedByService(any(), any()) } returns false
         coEvery { epoch() } returns 100L
+        coEvery { account(any()) } returns null
+        coEvery { accountSince(any()) } returns null
     }
     private val dispatcher =
-        LikeDestinationDispatcher(spotify, ytMusic, stashLiked, trackDao, lastFm, lastFmSession, likedThere, ownership)
+        LikeDestinationDispatcher(spotify, ytMusic, stashLiked, trackDao, lastFm, lastFmSession, likedThere, ownership, FakeLikeAccounts())
 
     private fun track(
         spotifySavedAt: Long? = null,

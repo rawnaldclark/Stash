@@ -22,6 +22,13 @@ The equalizer doesn't change what plays on a speaker you cast to.
 
 Turn on **Settings › Playback › Crossfade** and choose 1 to 12 seconds. Skipping a song still cuts right away. With crossfade off, songs follow each other without a gap.
 
+## Make the music louder
+
+Open **Equalizer** in the player's menu. At the bottom of that sheet:
+
+- **Volume boost** plays everything louder than your phone's highest volume. Songs that are already loud change less. Loud music can harm your hearing and small speakers, so go up slowly.
+- **This song** makes only the playing song louder or quieter, and Stash remembers it.
+
 ## Make every song the same volume
 
 Turn on **Loudness normalization** in **Settings › Audio & Quality**. Stash measures your library in the background, mostly while charging, so the effect grows over the first days.

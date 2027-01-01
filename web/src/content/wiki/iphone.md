@@ -28,11 +28,11 @@ Apps installed with a free Apple ID stop after 7 days. That's Apple's rule. Inst
 
 ## What works, and what doesn't yet?
 
-**Works:** search, streaming, downloads, playing offline, your own music files, playlists and liked songs from Spotify and YouTube Music, Auto-sync, Daily Discover and your own mixes, lyrics, and scrobbling to Last.fm and ListenBrainz.
+**Works:** search, streaming, downloads, playing offline, your own music files, playlists and liked songs from Spotify and YouTube Music, your own playlists, Auto-sync, Daily Discover and your own mixes, radio, lyrics, the equalizer, crossfade, the sleep timer, AirPlay, sharing mixes, Community, sessions, backups, and scrobbling to Last.fm and ListenBrainz.
 
-**Not yet:** making playlists, the equalizer, radio, the sleep timer, crossfade, a Stash account, sharing and Community, CarPlay, and languages other than English.
+**Not yet:** a Stash account, Stash Bot, a widget, CarPlay, and languages other than English.
 
-We tried search, streaming, downloads, lyrics, mixes, and signing in to Spotify and YouTube Music on a real iPhone. Last.fm and ListenBrainz haven't been tried there with a real account yet, so if connecting one fails, please [tell us](/wiki/support#report-a-bug).
+We tried search, streaming, downloads, lyrics, mixes, and signing in to Spotify and YouTube Music on a real iPhone. We haven't yet tried these there: posting and voting in Community, public sessions, AirPlay to a speaker, and Last.fm and ListenBrainz with a real account. If one of them fails, please [tell us](/wiki/support#report-a-bug).
 
 ## Spotify keeps asking if I'm a robot
 

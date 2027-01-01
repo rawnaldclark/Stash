@@ -35,7 +35,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,7 +66,9 @@ import com.stash.core.media.listen.ListenTogetherState
 import com.stash.core.model.share.ShareLinks
 import com.stash.core.ui.ambient.LocalAlbumChrome
 import com.stash.core.ui.components.StashModalBottomSheet
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.sheetBarsFollow
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.nowplaying.R
 import kotlinx.coroutines.delay
@@ -212,6 +213,7 @@ internal fun StartSessionContent(
                 .padding(top = 18.dp)
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
+                .tvFocusRing(CircleShape)
                 .clip(CircleShape)
                 .background(chrome.accent)
                 .clickable(enabled = !busy, role = Role.Button) {
@@ -246,6 +248,7 @@ private fun Choice(
     Row(
         Modifier
             .fillMaxWidth()
+            .tvFocusRing(shape)
             .clip(shape)
             .background(ext.glassBackground)
             .border(if (selected) 2.dp else 1.dp, if (selected) accent else ext.glassBorder, shape)
@@ -320,6 +323,7 @@ private fun JoinWithCode(enabled: Boolean, onJoin: (String) -> Unit) {
                 // Level with the field, whose label takes the first 8 dp.
                 .padding(top = 8.dp)
                 .height(56.dp)
+                .tvFocusRing(CircleShape)
                 .clip(CircleShape)
                 .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f), CircleShape)
                 .clickable(enabled = enabled && typed.isNotBlank(), role = Role.Button, onClick = go)

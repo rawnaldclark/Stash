@@ -231,7 +231,7 @@
     <string name="settings_download_mode_opus_desc">Do YouTube.</string>
     <string name="settings_flac_quality_title">Qualidade FLAC</string>
     <string name="settings_youtube_quality_title">Qualidade YouTube</string>
-    <string name="settings_download_quality_rates_desc">Define as taxas de download do YouTube conforme abaixo e as do JioSaavn em 96 kbps nas opções Baixo e Normal, 160 kbps em Alto e 320 kbps em Melhor e Máx.</string>
+    <string name="settings_download_quality_rates_desc">Define as taxas de download do YouTube conforme acima e as do JioSaavn em 96 kbps na opção Baixo, 160 kbps em Normal e 320 kbps em Máx.</string>
     <string name="settings_save_data_title">Economia de dados</string>
     <string name="settings_lossless_title">Lossless</string>
     <string name="settings_lossless_subtitle_off">Desativado: as músicas tocam do JioSaavn ou do YouTube</string>
@@ -315,8 +315,6 @@
     <!-- Settings > Audio & Quality > AudioQualityPicker -->
     <string name="settings_audio_quality_bitrate_size">%1$d kbps ~%2$s MB/min</string>
     <string name="settings_quality_tier_max">Máx.</string>
-    <string name="settings_quality_tier_best">Melhor</string>
-    <string name="settings_quality_tier_high">Alto</string>
     <string name="settings_quality_tier_normal">Normal</string>
     <string name="settings_quality_tier_low">Baixo</string>
     <!-- Settings > Audio & Quality > LosslessRoutingStatus -->

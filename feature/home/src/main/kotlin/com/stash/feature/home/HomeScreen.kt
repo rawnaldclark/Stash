@@ -1,5 +1,8 @@
 package com.stash.feature.home
 
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.tvFocusRing
+import com.stash.core.ui.components.tvInnerButtons
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -35,14 +38,12 @@ import com.stash.core.ui.theme.SpaceGrotesk
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -80,7 +81,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import com.stash.core.ui.components.StashModalBottomSheet
+import com.stash.core.ui.components.StashMenuSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -117,8 +118,6 @@ import com.stash.core.ui.ambient.PaletteKind
 import com.stash.core.ui.ambient.albumGlow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -145,6 +144,8 @@ import com.stash.core.ui.components.CrispChipRow
 import com.stash.core.ui.components.DeleteMadePlaylistDialog
 import com.stash.core.data.prefs.HomeSection
 import com.stash.core.ui.components.DiscoverHeroCard
+import com.stash.core.ui.components.DiscoverHeroCoverSize
+import com.stash.core.ui.components.record.MixPicture
 import com.stash.core.ui.components.GlassCard
 import com.stash.core.ui.components.HomeRailCardSize
 import com.stash.core.ui.components.SectionHeader
@@ -158,6 +159,7 @@ import coil3.compose.AsyncImage
 import com.stash.core.ui.theme.StashTheme
 import com.stash.core.common.extensions.pluralize
 import com.stash.core.ui.components.bottomChromePadding
+import com.stash.core.ui.components.isTv
 
 /**
  * How many mixes a Home rail shows before "See all".
@@ -203,6 +205,8 @@ fun HomeScreen(
     yourRecordSection: @Composable () -> Unit = {},
     /** "From your record", from feature/record: mixes only the record's years make, under its card; nothing without an import. */
     recordMixesSection: @Composable () -> Unit = {},
+    /** "Live radio", from feature/nowplaying: one card into the internet stations. Online mode only. */
+    liveRadioSection: @Composable () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
     shelvesViewModel: HomeShelvesViewModel = hiltViewModel(),
 ) {
@@ -285,14 +289,15 @@ fun HomeScreen(
     // Read at draw time: a song change's crossfade redraws it without recomposing the feed. Off with
     // Album colours on Neutral, as the rest of the page's accents.
     val albumChrome = LocalAlbumChrome.current
-    val albumGlowOn = LocalThemeAccent.current.followsSong
+    val tv = isTv()
+    val albumGlowOn = LocalThemeAccent.current.followsSong && !tv
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .albumGlow(albumChrome, enabled = albumGlowOn)
             .statusBarsPadding(),
         // Edge to edge under the glass mini player + tab bar: they blur the feed as it scrolls by.
-        contentPadding = PaddingValues(bottom = bottomChromePadding(120.dp)),
+        contentPadding = PaddingValues(start = if (tv) 16.dp else 0.dp, end = if (tv) 16.dp else 0.dp, bottom = bottomChromePadding(120.dp)),
     ) {
         // ── Supporter pill (full row) ─────────────────────────────────
         // v0.9.13: live data from TipJarRepository. Tap → ko-fi.
@@ -357,8 +362,8 @@ fun HomeScreen(
                 )
 
                 val socialUriHandler = LocalUriHandler.current
-                androidx.compose.material3.IconButton(
-                    onClick = { socialUriHandler.openUri(STASH_DISCORD_URL) },
+                IconButton(
+                    onClick = { runCatching { socialUriHandler.openUri(STASH_DISCORD_URL) } },
                     modifier = Modifier.size(40.dp),
                 ) {
                     androidx.compose.material3.Icon(
@@ -373,7 +378,7 @@ fun HomeScreen(
 
                 var showHelpMenu by remember { mutableStateOf(false) }
                 Box {
-                    androidx.compose.material3.IconButton(
+                    IconButton(
                         onClick = { showHelpMenu = true },
                         modifier = Modifier.size(40.dp),
                     ) {
@@ -637,6 +642,7 @@ fun HomeScreen(
                                             onPlay = { viewModel.playMix(m.id) },
                                             onOpen = { openMix(m.id) },
                                             onLongPress = { actionSheetMixId = m.id },
+                                            picture = m.feels?.let { feels -> { MixPicture(m.covers, feels, DiscoverHeroCoverSize) } },
                                         )
                                     }
                                 }
@@ -784,6 +790,7 @@ fun HomeScreen(
                 HomeSection.YOUR_LISTENING -> item(key = "section_your_listening") { yourListeningSection() }
                 HomeSection.YOUR_RECORD -> item(key = "section_your_record") { yourRecordSection() }
                 HomeSection.RECORD_MIXES -> item(key = "section_record_mixes") { recordMixesSection() }
+                HomeSection.LIVE_RADIO -> if (streamingEnabled) item(key = "section_live_radio") { liveRadioSection() }
                 HomeSection.NEW_FROM_ARTISTS -> if (shelves.newFromArtists.isNotEmpty()) {
                     item(key = "section_new_from_artists") {
                         // YouTube Music releases: they open on the album page, and carry no FLAC mark (Qobuz's rows do)
@@ -869,12 +876,10 @@ fun HomeScreen(
         val mix = (uiState.madeForYou + uiState.radios + uiState.moodDecades + uiState.yourMixes)
             .firstOrNull { it.id == id }
         if (mix != null) {
-            val sheetState = rememberModalBottomSheetState()
             val isStashMix = uiState.yourMixes.any { it.id == id }
             val isCustom = id in uiState.customMixPlaylistIds
-            StashModalBottomSheet(
+            StashMenuSheet(
                 onDismissRequest = { actionSheetMixId = null },
-                sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,
             ) {
                 Column(
@@ -991,10 +996,8 @@ fun HomeScreen(
         // re-emit) renders nothing; the next long-press overwrites it.
         val pinned = uiState.yourPlaylists.firstOrNull { it.id == id }
         if (pinned != null) {
-            val sheetState = rememberModalBottomSheetState()
-            StashModalBottomSheet(
+            StashMenuSheet(
                 onDismissRequest = { pinnedSheetPlaylistId = null },
-                sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,
             ) {
                 Column(
@@ -1058,10 +1061,8 @@ fun HomeScreen(
     if (heroActionSheet) {
         val hero = uiState.hero
         if (hero != null) {
-            val sheetState = rememberModalBottomSheetState()
-            StashModalBottomSheet(
+            StashMenuSheet(
                 onDismissRequest = { heroActionSheet = false },
-                sheetState = sheetState,
                 containerColor = MaterialTheme.colorScheme.surface,
             ) {
                 Column(
@@ -1175,6 +1176,8 @@ private fun LosslessConnectBanner(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .tvInnerButtons()
+                .tvFocusRing(RoundedCornerShape(12.dp))
                 .clickable(onClick = onSetUp)
                 .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1252,6 +1255,8 @@ private fun LosslessOfflineBanner(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .tvInnerButtons()
+                .tvFocusRing(RoundedCornerShape(12.dp))
                 .clickable(onClick = onConnect)
                 .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1451,7 +1456,7 @@ private fun SupporterTicker(
     // Full-bleed strip: no card, no border, no leading icon — every pixel
     // of width belongs to the tape.
     Surface(
-        modifier = modifier.clickable { uriHandler.openUri("https://ko-fi.com/rawnald") },
+        modifier = modifier.clickable { runCatching { uriHandler.openUri("https://ko-fi.com/rawnald") } },
         // AMOLED: the glass tint would keep the strip's pixels lit — let the
         // pure-black ground show through instead.
         color = if (com.stash.core.ui.theme.LocalIsAmoledTheme.current) {

@@ -27,6 +27,9 @@
 
     <!-- Delete a playlist, signed in to a Stash account: a delete there is on every device (nothing to choose). Under the dialog's text. -->
     <string name="library_playlist_deleted_on_all_devices">It\'s deleted on all your devices.</string>
+    <!-- Under "Also block this song from future syncs" in every question before a delete. The words in quotes are the row on the
+         Sync tab that leads to Blocked Songs (sync_history_row in feature/sync): keep them the same as there. -->
+    <string name="library_block_note">Blocked songs never re-download. You can unblock them in Sync, under “History, blocked songs, undo”.</string>
     <!-- Remove a playlist from the library, signed in to a Stash account: it goes on every device too. Under the dialog's text. -->
     <string name="library_playlist_removed_on_all_devices">It\'s removed on all your devices.</string>
 
@@ -113,8 +116,6 @@
 
     <!-- Mix builder, question "Start from songs?": the hint in the search box above the song tabs. It searches the listener's own songs. -->
     <string name="mix_seeds_search_hint">Search your songs</string>
-    <!-- Screen reader: the X in that search box, which empties it (the song tabs come back). -->
-    <string name="mix_seeds_search_clear">Clear search</string>
     <!-- Where the search results go when none of the listener's songs match what was typed. -->
     <string name="mix_seeds_search_none">None of your songs match</string>
     <!-- Heading over the songs picked so far (shown as chips, each with a remove button). -->
@@ -391,36 +392,48 @@
     <string name="mix_builder_make_now">Make now</string>
     <string name="mix_builder_new_mix">New mix</string>
     <string name="mix_builder_cd_rename">Rename</string>
+    <!-- Screen reader: the line where an edited mix gets another name. -->
+    <string name="mix_builder_cd_name">The mix\'s name</string>
     <string name="mix_builder_say_placeholder">Say it: shoegaze from the 80s</string>
-    <string name="mix_builder_not_understood">Not understood: %s</string>
+    <!-- Screen reader: the line with the "Say it" hint above. -->
+    <string name="mix_builder_cd_say">Say what you want</string>
+    <!-- Offered under that line once it holds words New mix doesn't know; it opens Stash Bot with the whole line. -->
+    <string name="mix_builder_ask_instead">Ask Stash Bot instead</string>
+    <!-- One of the words it doesn't know, in the quotation marks of the language. -->
+    <string name="mix_builder_quoted">“%s”</string>
+    <!-- %s = up to three of those words, each in quotation marks: “sleepy”, “dogs” -->
+    <string name="mix_builder_cant_place">New mix can\'t place %s</string>
+    <!-- The same when there are more than three. -->
+    <string name="mix_builder_cant_place_more">New mix can\'t place %s and more</string>
     <string name="mix_builder_all_genres">All genres</string>
     <string name="mix_builder_all_genres_hint">Pick one or two. A third takes the place of the first.</string>
     <string name="mix_builder_done">Done</string>
-    <string name="mix_builder_pick_one_or_two">Pick one or two</string>
-    <string name="mix_builder_leans_this_way">The mix leans this way</string>
+    <!-- A decade on its tile and its chip. %d = the last two digits of its first year: 80 gives "80s", 0 gives "00s". -->
+    <string name="mix_builder_decade">%02ds</string>
+    <!-- From one year or decade to another: "1994 to 2003", "70s to 90s". -->
+    <string name="mix_builder_years_range">%1$s to %2$s</string>
     <string name="mix_builder_when_hint">A second decade stretches to it</string>
     <string name="mix_builder_exact_years">Exact years</string>
     <string name="mix_builder_any_time">Any time</string>
     <string name="mix_builder_classic_no_songs">A classic mix doesn\'t start from songs. Switch Classic off to pick some.</string>
-    <string name="mix_builder_yours_or_new">Yours or new</string>
     <string name="mix_builder_nothing_here_yet">Nothing here yet.</string>
     <string name="mix_builder_skip">Skip</string>
-    <string name="mix_builder_pick_anything">Pick anything on the way to make a mix</string>
-    <string name="mix_builder_fit_classic">Classic: new songs are found when you save</string>
-    <string name="mix_builder_fit_counting">Counting your songs…</string>
+    <string name="mix_builder_pick_anything">Pick anything to make a mix</string>
+    <string name="mix_builder_fit_classic">New songs are found when you save</string>
+    <string name="mix_builder_fit_counting">Counting your songs</string>
     <string name="mix_builder_fit_no_library">Its songs are found when you make it</string>
     <string name="mix_builder_fit_none">None of yours fit yet, so it finds new ones</string>
     <plurals name="mix_builder_fit_both">
-        <item quantity="one">%d of your songs are both</item>
-        <item quantity="other">%d of your songs are both</item>
+        <item quantity="one">%,d of your songs are both</item>
+        <item quantity="other">%,d of your songs are both</item>
     </plurals>
     <plurals name="mix_builder_fit_turns">
-        <item quantity="one">%d of yours fit, taking turns</item>
-        <item quantity="other">%d of yours fit, taking turns</item>
+        <item quantity="one">%,d of yours fit, taking turns</item>
+        <item quantity="other">%,d of yours fit, taking turns</item>
     </plurals>
     <plurals name="mix_builder_fit_plain">
-        <item quantity="one">%d of your songs fits</item>
-        <item quantity="other">%d of your songs fit</item>
+        <item quantity="one">%,d of your songs fits</item>
+        <item quantity="other">%,d of your songs fit</item>
     </plurals>
     <string name="mix_builder_next_step">Next: %s</string>
     <string name="mix_builder_save_mix">Save the mix</string>
@@ -429,16 +442,85 @@
     <string name="mix_builder_classic_desc">Picks songs the way it always has</string>
     <string name="mix_builder_tile_none">None of yours</string>
     <plurals name="mix_builder_tile_yours">
-        <item quantity="one">%d of yours</item>
-        <item quantity="other">%d of yours</item>
+        <item quantity="one">%,d of yours</item>
+        <item quantity="other">%,d of yours</item>
     </plurals>
     <string name="mix_builder_ask_stash_bot">Ask Stash Bot</string>
+
+    <!-- The mix just made, under its name while its songs come in and once it is whole. Parts are joined with a dot: "15 songs · 9 new to you · refreshes on its own". -->
+    <string name="mix_made_nothing_fits">Nothing fits all of that yet. Try fewer picks, or other years.</string>
+    <string name="mix_made_offline">You\'re offline. Its songs come once you\'re back online.</string>
+    <string name="mix_made_finding_first">Finding its first songs</string>
+    <plurals name="mix_made_from_library">
+        <item quantity="one">%d song from your library</item>
+        <item quantity="other">%d songs from your library</item>
+    </plurals>
+    <!-- After how many songs it has while the phone is offline: the mix isn't as long as asked yet. -->
+    <string name="mix_made_rest_online">the rest once you\'re online</string>
+    <!-- The same when it is as long as asked, all from the library. -->
+    <string name="mix_made_new_online">new ones once you\'re online</string>
+    <!-- %s = the title of the song that plays. -->
+    <string name="mix_made_playing">Playing %s</string>
+    <!-- %1$d = songs in the mix so far, %2$d = how many it will have (picks one or other). -->
+    <plurals name="mix_made_songs_in">
+        <item quantity="one">%1$d of %2$d songs in</item>
+        <item quantity="other">%1$d of %2$d songs in</item>
+    </plurals>
+    <!-- No more songs fit. %1$d = songs in the mix (picks one or other), %2$d = how many were asked for. -->
+    <plurals name="mix_made_all_that_fit">
+        <item quantity="one">All %1$d that fit, of %2$d</item>
+        <item quantity="other">All %1$d that fit, of %2$d</item>
+    </plurals>
+    <string name="mix_made_refreshes">refreshes on its own</string>
+    <string name="mix_made_change_picks">Change the picks</string>
+    <string name="mix_made_change_it">Change it</string>
+    <string name="mix_made_open">Open the mix</string>
+
+    <!-- Shared by New mix and Stash Bot -->
+    <string name="record_shuffle">Shuffle</string>
+    <string name="record_share">Share</string>
+    <!-- Screen reader: the round button while the music plays. -->
+    <string name="record_cd_pause">Pause</string>
+    <!-- How many of its songs aren't the listener's: "15 songs · 9 new to you". -->
+    <plurals name="record_new_to_you">
+        <item quantity="one">%d new to you</item>
+        <item quantity="other">%d new to you</item>
+    </plurals>
+    <!-- How long the mix or playlist will be: a − and a + with the number of songs between them. -->
+    <string name="record_length">Length</string>
+    <string name="record_cd_fewer">Fewer songs</string>
+    <string name="record_cd_more">More songs</string>
+    <!-- A small tag on a song that isn't one of the listener's. -->
+    <string name="record_new">New</string>
+    <!-- Screen reader: what that tag means. -->
+    <string name="record_cd_new">New to you</string>
+    <!-- Artists whose songs stay out of a mix or a playlist: a chip, and the sheet it opens. -->
+    <string name="record_leave_out">Leave out</string>
+    <!-- The chip while nobody is left out. -->
+    <string name="record_leave_out_add">Leave out +</string>
+    <string name="record_without">Without %s</string>
+    <!-- %1$s = the first artist left out, %2$d = how many more. -->
+    <string name="record_without_more">Without %1$s +%2$d</string>
+    <string name="record_leave_out_mix">Their songs never come into this mix.</string>
+    <string name="record_leave_out_playlist">Their songs never come into this playlist.</string>
+    <!-- The hint in a search box for artists. -->
+    <string name="record_any_artist">Any artist</string>
+    <!-- Under an artist's name that was typed and isn't in the library. -->
+    <string name="record_not_in_stash">Not in your Stash</string>
+    <plurals name="record_leave_out_done">
+        <item quantity="one">Done, %d left out</item>
+        <item quantity="other">Done, %d left out</item>
+    </plurals>
 
     <!-- Made For You (Stash Bot) -->
     <string name="madeforyou_title">Made for you</string>
     <string name="madeforyou_balance_mine">Mine</string>
     <string name="madeforyou_balance_blend">Blend</string>
     <string name="madeforyou_balance_new">New</string>
+    <!-- The same three on the chip that opens them. -->
+    <string name="madeforyou_balance_only_mine">Only mine</string>
+    <string name="madeforyou_balance_mine_and_new">Mine and new</string>
+    <string name="madeforyou_balance_only_new">Only new</string>
     <string name="madeforyou_stop">Stop</string>
     <string name="madeforyou_refill_note">A few of those didn\'t hold up. Finding others.</string>
     <!-- How long a playlist is, with the thousands set apart: "1,027 songs". -->
@@ -463,6 +545,30 @@
     <string name="madeforyou_err_month_full">This month\'s playlists are used up for everyone. They come back on the 1st.</string>
     <string name="madeforyou_err_slow_down">Give it a moment, then try again.</string>
     <string name="madeforyou_err_unreachable">Can\'t reach Stash right now. Check your connection and try again.</string>
+    <!-- Stash Bot makes one thing at a time. %s = the ask or the playlist it is busy with. -->
+    <string name="madeforyou_still_making">Stash Bot is still making “%s”. One at a time.</string>
+    <string name="madeforyou_still_changing">Stash Bot is still changing “%s”. One at a time.</string>
+    <!-- Words brought along from New mix while Stash Bot is busy: they are on the line for the next one. -->
+    <string name="madeforyou_still_on_this">Stash Bot is still on this one. Your words wait on its line.</string>
+    <!-- The notification when it finished with its screen closed. %s = the playlist. -->
+    <string name="madeforyou_told_ready">“%s” is ready</string>
+    <!-- Under it: a playlist it made, and one it changed. -->
+    <plurals name="madeforyou_told_made">
+        <item quantity="one">%d song, made by Stash Bot</item>
+        <item quantity="other">%d songs, made by Stash Bot</item>
+    </plurals>
+    <plurals name="madeforyou_told_changed">
+        <item quantity="one">%d song, changed as you asked</item>
+        <item quantity="other">%d songs, changed as you asked</item>
+    </plurals>
+    <!-- The notification when it couldn't; what went wrong is under it. -->
+    <string name="madeforyou_told_failed">Stash Bot couldn\'t finish</string>
+    <!-- Under that, when there is nothing more to say about it. -->
+    <string name="madeforyou_failed_open">Open Stash Bot to see why.</string>
+    <!-- Swapping one song for another: nothing was found for it. -->
+    <string name="madeforyou_swap_none">Nothing else fits its place. Stash Bot can change the playlist if you ask.</string>
+    <!-- %1$s = the new song, %2$s = the one it was swapped for. -->
+    <string name="madeforyou_swapped">%1$s took the place of %2$s.</string>
     <string name="madeforyou_err_generic">That didn\'t work. Try again.</string>
     <string name="madeforyou_err_save">Couldn\'t save the playlist.</string>
     <string name="madeforyou_err_delete">Couldn\'t delete the playlist.</string>
@@ -480,15 +586,13 @@
     <string name="madeforyou_change_only_mine">Only songs I have</string>
     <string name="madeforyou_change_slower_end">Slower at the end</string>
     <string name="madeforyou_allowance_free_week">%1$d of %2$d free this week</string>
-    <string name="madeforyou_allowance_free_left">%d free left</string>
     <string name="madeforyou_allowance_month_left">%d left this month</string>
-    <string name="madeforyou_allowance_left">%d left</string>
-    <string name="madeforyou_allowance_cd_free_week">%d free playlists left this week</string>
-    <string name="madeforyou_allowance_cd_month">%d playlists left this month</string>
     <string name="madeforyou_supporter_signin">Supporter sign-in</string>
-    <string name="madeforyou_supporter_signin_cd">Sign in as a supporter</string>
+    <!-- The same where there is little room. -->
+    <string name="madeforyou_signin_short">Sign in</string>
     <string name="madeforyou_cd_delete_playlist">Delete this playlist</string>
     <string name="madeforyou_take_out">Take out of this playlist</string>
+    <string name="madeforyou_swap">Swap for another song</string>
     <string name="madeforyou_offer_kick_supporters">Stash Bot · for supporters</string>
     <string name="madeforyou_offer_title">Playlists made from how you listen</string>
     <string name="madeforyou_offer_body">Say what you want to hear, or let it choose. Stash Bot reads your likes, plays, skips and playlists, builds from them, and finds new songs that fit.</string>
@@ -522,7 +626,7 @@
     <string name="madeforyou_turn_on_body">It makes playlists from how you listen. Each time you ask for one, or change one, Stash sends this to Claude, Anthropic\'s AI:</string>
     <string name="madeforyou_sent_1">Songs, artists and genres you play most, with counts</string>
     <string name="madeforyou_sent_2">What you liked, skipped and played lately, and when you listen</string>
-    <string name="madeforyou_sent_3">Your last few Stash Bot playlists, and any playlist you build around</string>
+    <string name="madeforyou_sent_3">Your last few Stash Bot playlists, and what you build around or leave out</string>
     <string name="madeforyou_sent_4">The words you type</string>
     <string name="madeforyou_sent_never">Never your name, logins, files, where you are, or songs only in your cloud storage</string>
     <string name="madeforyou_turn_on_privacy">Stash\'s server passes it on and keeps no copy. Anthropic deletes it within 30 days, with a few exceptions. You can turn Stash Bot off again in Settings, under Library &amp; Storage.</string>
@@ -535,22 +639,31 @@
     <string name="madeforyou_ask_title">What do you want to hear?</string>
     <string name="madeforyou_ask_cd">Say what you want to hear</string>
     <string name="madeforyou_ask_hint">Say it in your own words</string>
+    <!-- Screen reader: the X beside the words on the line, which empties it. -->
+    <string name="madeforyou_cd_clear_line">Clear the line</string>
+    <!-- Ways to start, offered under that line from what the listener plays. A tap writes the words on the line, so they are the listener's own. -->
+    <string name="madeforyou_open_midnight">What I play after midnight</string>
+    <string name="madeforyou_open_never_played">Liked songs I\'ve never played</string>
+    <!-- %1$s = a genre, %2$s = a month, with its year when it is long ago: "Soul I haven't touched since August". -->
+    <string name="madeforyou_open_untouched">%1$s I haven\'t touched since %2$s</string>
+    <string name="madeforyou_open_forgotten">Songs I liked and forgot about</string>
+    <string name="madeforyou_open_on_repeat">New songs like the ones on repeat</string>
     <string name="madeforyou_thin_listening">Play and like a little more first: there isn\'t enough listening yet to make one from.</string>
     <string name="madeforyou_thin_cloud_note">" Songs from your cloud storage don\'t count, because Stash Bot never sees them."</string>
     <string name="madeforyou_surprise_title">Surprise me</string>
-    <string name="madeforyou_surprise_body">It reads what you play, like and skip, then decides.</string>
     <string name="madeforyou_tray_around">Build it around</string>
-    <string name="madeforyou_tray_around_cd">Choose artists and playlists</string>
-    <string name="madeforyou_around_anything">Anything</string>
-    <string name="madeforyou_tray_length">Length</string>
-    <string name="madeforyou_cd_fewer_songs">Fewer songs</string>
-    <string name="madeforyou_cd_more_songs">More songs</string>
-    <string name="madeforyou_tray_songs">Songs</string>
+    <!-- The chip that opens that list, while nothing is picked. -->
+    <string name="madeforyou_around_add">Build around +</string>
+    <!-- %s = the artist or playlist picked. -->
+    <string name="madeforyou_around">Around %s</string>
+    <!-- %1$s = the first one picked, %2$d = how many more. -->
+    <string name="madeforyou_around_more">Around %1$s +%2$d</string>
+    <plurals name="madeforyou_around_done">
+        <item quantity="one">Done, %d picked</item>
+        <item quantity="other">Done, %d picked</item>
+    </plurals>
     <string name="madeforyou_make_it">Make it</string>
     <string name="madeforyou_about_free">About %s</string>
-    <string name="madeforyou_about_opus">About %s · curated by Claude Opus 5.5</string>
-    <string name="madeforyou_picker_close_cd">Close</string>
-    <string name="madeforyou_picker_hint_artist">Any artist</string>
     <string name="madeforyou_picker_hint_playlist">One of your playlists</string>
     <string name="madeforyou_picker_tab_artists">Artists</string>
     <string name="madeforyou_picker_tab_playlists">Your playlists</string>
@@ -565,6 +678,8 @@
     <string name="madeforyou_building_swapping">Swapping a few</string>
     <string name="madeforyou_building_looking">Looking up songs</string>
     <string name="madeforyou_building_thinking">Thinking it through</string>
+    <!-- Under "Reading your Stash", before the first thought is written down. -->
+    <string name="madeforyou_can_leave">You can leave. It keeps going, and the playlist will be on Home.</string>
     <string name="madeforyou_cd_jump_latest">Jump to the newest line</string>
     <string name="madeforyou_latest">Latest</string>
     <plurals name="madeforyou_thoughts_waiting">
@@ -575,25 +690,33 @@
     <string name="madeforyou_show_now_cd">Show the waiting thoughts now</string>
     <string name="madeforyou_show_now">Show now</string>
     <string name="madeforyou_the_playlist">The playlist</string>
-    <string name="madeforyou_new_to_you">%d new to you</string>
     <string name="madeforyou_open_playlist">Open the playlist</string>
-    <string name="madeforyou_new_badge">NEW</string>
     <string name="madeforyou_off_title">Want it longer, or slower?</string>
     <string name="madeforyou_off_body">Turn on Stash Bot to ask for changes.</string>
     <string name="madeforyou_ask_change_hint">Ask Stash Bot for a change</string>
     <string name="madeforyou_changing_it">Changing it…</string>
     <string name="madeforyou_cd_send">Send</string>
+    <!-- Under what Stash Bot says about a playlist: which AI wrote it. -->
     <string name="madeforyou_opus_kick">Claude Opus 5.5</string>
     <string name="madeforyou_saved">Saved</string>
     <string name="madeforyou_save">Save</string>
-    <string name="madeforyou_shuffle">Shuffle</string>
+    <!-- The same button while it saves. -->
+    <string name="madeforyou_saving">Saving</string>
     <string name="madeforyou_saved_hint">"On Home and in your Library. "</string>
     <string name="madeforyou_show_me">Show me</string>
-    <string name="madeforyou_saving_hint">Saving to your Library</string>
     <string name="madeforyou_undo">Undo</string>
     <string name="madeforyou_cd_more_for">More for %s</string>
-    <string name="madeforyou_cd_new_to_you">New to you</string>
     <string name="madeforyou_cd_take_out">Take out %s</string>
+    <!-- Screen reader: the button that finds another song for this one. -->
+    <string name="madeforyou_cd_swap">Swap %s for another song</string>
+    <string name="madeforyou_cd_swapping">Finding another song for %s</string>
+    <!-- A song's second line. %s = its artist. -->
+    <string name="madeforyou_artist_new">%s · new to you</string>
+    <!-- After a change, over the songs it put in. -->
+    <plurals name="madeforyou_came_in">
+        <item quantity="one">%d song came in, marked below</item>
+        <item quantity="other">%d songs came in, marked below</item>
+    </plurals>
     <string name="madeforyou_span_hours">%1$d h %2$02d</string>
     <string name="madeforyou_span_mins">%d min</string>
 
@@ -700,6 +823,16 @@
         <item quantity="one">Deleted %d song from your library.</item>
         <item quantity="other">Deleted %d songs from your library.</item>
     </plurals>
+    <!-- Afterwards on Your Downloads' own page, when nothing was deleted: every song taken out stays for another list. -->
+    <plurals name="playlist_downloads_only_left">
+        <item quantity="one">Removed from Your Downloads. It stays on your phone, for Liked Songs or another playlist.</item>
+        <item quantity="other">Removed %d songs from Your Downloads. They stay on your phone, for Liked Songs or another playlist.</item>
+    </plurals>
+    <!-- A second sentence after "Deleted 3 songs from your library.": how many of the ones taken out stayed. -->
+    <plurals name="playlist_downloads_some_stay">
+        <item quantity="one">%d stays on your phone, for Liked Songs or another playlist.</item>
+        <item quantity="other">%d stay on your phone, for Liked Songs or another playlist.</item>
+    </plurals>
     <plurals name="playlist_removed_kept_protected_count">
         <item quantity="one">Removed %d song. Kept on disk (also in Liked Songs or a custom playlist).</item>
         <item quantity="other">Removed %d songs. Kept on disk (also in Liked Songs or a custom playlist).</item>
@@ -745,18 +878,17 @@
         <item quantity="one">Remove %d song from this playlist?</item>
         <item quantity="other">Remove %d songs from this playlist?</item>
     </plurals>
-    <string name="playlist_delete_library_dialog_body">These tracks will be deleted from your library and their audio files removed from disk. Your own files stay on your phone.</string>
+    <string name="playlist_delete_library_dialog_body">Deletes the songs and their audio files from your library. Any that are also in Liked Songs or another playlist only leave Your Downloads, and their files stay.</string>
     <string name="playlist_remove_playlist_dialog_body">Removes the songs from this playlist. If any are also in Liked Songs or an in-app playlist, the file stays so those lists keep playing.</string>
     <!-- The same question with "Also block these songs" ticked: a blocked song goes from everywhere. -->
     <string name="playlist_remove_playlist_dialog_body_block">Removes the songs from every playlist and Liked Songs, and deletes their downloads.</string>
     <!-- One song: its question, with "Also block this song" off and on. -->
     <string name="playlist_delete_library_song_dialog_title">Delete from library?</string>
-    <string name="playlist_delete_library_song_dialog_body">This track will be deleted from your library and the audio file removed from disk. Your own files stay on your phone.</string>
+    <string name="playlist_delete_library_song_dialog_body">Deletes the song and its audio file from your library. If it\'s also in Liked Songs or another playlist, it only leaves Your Downloads and the file stays.</string>
     <string name="playlist_remove_song_dialog_title">Delete %1$s?</string>
     <string name="playlist_remove_song_dialog_body">Removes the song from this playlist. If it\'s also in Liked Songs or an in-app playlist, the file stays so those lists keep playing.</string>
     <string name="playlist_remove_song_dialog_body_block">Removes the song from every playlist and Liked Songs, and deletes its download.</string>
     <string name="playlist_block_future_syncs">Also block these songs from future syncs</string>
-    <string name="playlist_block_future_syncs_hint">Blocked songs never re-download. Unblock in Settings later.</string>
     <string name="playlist_delete_and_block">Delete &amp; Block</string>
     <string name="playlist_reset_order_title">%1$s?</string>
     <string name="playlist_reset_order_body">Your order for this playlist is replaced. Songs keep downloading and playing as before.</string>
@@ -786,9 +918,13 @@
     </plurals>
     <string name="library_err_start_flac_upgrade">Couldn\'t start the FLAC upgrade.</string>
     <string name="library_shuffle_empty">Nothing downloaded to shuffle yet — download some songs first.</string>
-    <string name="library_cascade_deleted_and_kept">Deleted %1$s. Kept %2$s that are in Liked Songs or other playlists.</string>
+    <!-- %1$s: "3 songs", what was deleted. %2$d: how many stayed. -->
+    <plurals name="library_cascade_deleted_and_kept">
+        <item quantity="one">Deleted %1$s. Kept %2$d song that\'s in Liked Songs or another playlist.</item>
+        <item quantity="other">Deleted %1$s. Kept %2$d songs that are in Liked Songs or other playlists.</item>
+    </plurals>
     <plurals name="library_cascade_kept_only">
-        <item quantity="one">Playlist deleted. Its %d song stays: it\'s in Liked Songs or other playlists.</item>
+        <item quantity="one">Playlist deleted. Its song stays: it\'s in Liked Songs or another playlist.</item>
         <item quantity="other">Playlist deleted. Its %d songs stay: they\'re in Liked Songs or other playlists.</item>
     </plurals>
     <string name="library_cascade_playlist_deleted">Playlist deleted.</string>
@@ -808,14 +944,6 @@
     <plurals name="library_batch_delete_title">
         <item quantity="one">Delete %d song?</item>
         <item quantity="other">Delete %d songs?</item>
-    </plurals>
-    <plurals name="library_batch_delete_body_disk">
-        <item quantity="one">%d song will be removed from your library and deleted from disk. Your own files stay on your phone.</item>
-        <item quantity="other">%d songs will be removed from your library and deleted from disk. Your own files stay on your phone.</item>
-    </plurals>
-    <plurals name="library_batch_delete_body">
-        <item quantity="one">%d song will be removed from your library.</item>
-        <item quantity="other">%d songs will be removed from your library.</item>
     </plurals>
     <string name="library_flac_dialog_title">Upgrade to FLAC?</string>
     <plurals name="library_flac_dialog_summary">
@@ -844,9 +972,6 @@
     <string name="library_liked_source_soundcloud">SoundCloud</string>
     <string name="library_liked_empty_hint">No liked songs yet — tap the heart on a track to like it</string>
     <string name="library_delete_track_title">Delete “%1$s”?</string>
-    <string name="library_delete_track_body_disk">“%1$s” by %2$s will be removed from your library and deleted from disk.</string>
-    <string name="library_delete_track_body_user_file">“%1$s” by %2$s is your own file. It leaves your library, but stays on your phone.</string>
-    <string name="library_delete_track_body">“%1$s” by %2$s will be removed from your library.</string>
     <string name="library_block_single_song">Also block this song from future syncs</string>
     <string name="library_search_hint">Search library...</string>
     <string name="library_cd_search_icon">Search</string>

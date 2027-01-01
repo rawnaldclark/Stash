@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The English texts that call the device a phone, as a TV shows them. Not for Crowdin. A changed English text wants its line here changed too. -->
+<resources>
+    <string name="record_import_private">Stash reads the file on this TV. Nothing is uploaded.</string>
+    <string name="record_preview_liked_download_title">Liked Songs downloads to this TV</string>
+    <string name="record_preview_private">Nothing is saved until you import. Stash reads the file on this TV. Nothing is uploaded.</string>
+    <string name="record_error_storage_title">This TV is out of room</string>
+    <string name="record_lastfm_remove_body">They leave your record on this TV. Your Spotify history and your Last.fm profile stay as they are.</string>
+</resources>

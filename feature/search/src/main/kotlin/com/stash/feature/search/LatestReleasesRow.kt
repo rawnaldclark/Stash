@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.stash.core.ui.components.AlbumSquareCard
+import com.stash.core.ui.components.isTv
 import com.stash.data.ytmusic.model.AlbumSummary
 
 /**
@@ -36,7 +37,8 @@ fun LatestReleasesRow(
         state = rowState,
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // Wider on a TV: the highlight's ring needs its room between two cards.
+        horizontalArrangement = Arrangement.spacedBy(if (isTv()) 16.dp else 8.dp),
     ) {
         items(releases, key = { it.album.id }) { release ->
             // The year alone, a Qobuz album's full date included, so the cards read alike.

@@ -28,14 +28,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -64,7 +62,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.stash.core.ui.components.LocalAppSnackbar
 import com.stash.core.ui.components.LocalEditSong
+import com.stash.core.ui.components.StashAlertDialog
 import com.stash.core.ui.components.StashModalBottomSheet
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.core.ui.components.sheetBarsFollow
 import com.stash.core.ui.theme.StashTheme
 import com.stash.data.download.files.CoverChoice
@@ -94,7 +94,7 @@ fun EditSongHost(viewModel: EditSongViewModel = hiltViewModel(), content: @Compo
 /** Asks before what was typed in Edit details is thrown away. Anything but Discard goes back to it. */
 @Composable
 internal fun DiscardChangesDialog(onKeep: () -> Unit, onDiscard: () -> Unit) {
-    AlertDialog(
+    StashAlertDialog(
         onDismissRequest = onKeep,
         title = { Text(stringResource(R.string.edit_song_discard_title)) },
         text = { Text(stringResource(R.string.edit_song_discard_text)) },

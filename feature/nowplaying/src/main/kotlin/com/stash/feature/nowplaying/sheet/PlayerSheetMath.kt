@@ -65,9 +65,13 @@ object PlayerSheetMath {
         PlayerSheetAnchor.QUEUE -> ToQueueEasing
     }
 
-    /** The anchor a gesture starting at [progress] counts as starting from (Namida's three zones). */
-    fun startAnchorOf(progress: Float): PlayerSheetAnchor = when {
-        progress > 1f -> PlayerSheetAnchor.QUEUE
+    /**
+     * The anchor a gesture starting at [progress] counts as starting from (Namida's three zones). Past FULL is the
+     * queue's zone only where there is a queue ([queueEnabled]): without it that is FULL's rubber band, and a second swipe
+     * up before the first one sprang back would otherwise settle at a queue that isn't there, the player off the screen.
+     */
+    fun startAnchorOf(progress: Float, queueEnabled: Boolean): PlayerSheetAnchor = when {
+        progress > 1f && queueEnabled -> PlayerSheetAnchor.QUEUE
         progress > 0.5f -> PlayerSheetAnchor.FULL
         else -> PlayerSheetAnchor.MINI
     }

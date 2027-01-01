@@ -68,6 +68,9 @@ interface SpotifyLibrary {
     /** Track search through the web player's own query; an empty list on any failure (never throws for a 429). */
     suspend fun searchTracksGraphQL(query: String, limit: Int = 10): List<SpotifyTrackCandidate>
 
+    /** Whether the song [uri] (a full `spotify:track:`) is in Liked Songs, asked live; null when Spotify didn't say. */
+    suspend fun isInLibrary(uri: String): Boolean?
+
     /** Saves full `spotify:track:` [uris] to Liked Songs (the heart). Idempotent. */
     suspend fun addToLibrary(uris: List<String>): SpotifyLibraryWriteResult
 

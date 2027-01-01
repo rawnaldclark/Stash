@@ -2,13 +2,13 @@ package com.stash.feature.settings
 
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.Box
+import com.stash.core.ui.components.StashAlertDialog
+import com.stash.core.ui.components.buttons.TextButton
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import android.widget.Toast
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -171,7 +171,7 @@ fun YourRecordSettingsSection(
     SettingsGroupCard(rows = rows)
 
     if (confirming) {
-        AlertDialog(
+        StashAlertDialog(
             onDismissRequest = { if (!removing) confirming = false },
             title = { Text(stringResource(R.string.settings_your_record_remove_title)) },
             text = { Text(stringResource(R.string.settings_your_record_remove_body)) },

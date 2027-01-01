@@ -122,8 +122,9 @@ class PlayerRepositoryColdStartTest {
         assertThat(state.isPlaying).isFalse()
         assertThat(state.positionMs).isEqualTo(44_000L)
         assertThat(state.durationMs).isEqualTo(290_000L)
-        assertThat(state.queue.map { it.id }).containsExactly(1L, 2L).inOrder()
-        assertThat(state.currentIndex).isEqualTo(1)
+        // Shuffle is on: the paused song first, and all the others after it, as they will play.
+        assertThat(state.queue.map { it.id }).containsExactly(2L, 1L).inOrder()
+        assertThat(state.currentIndex).isEqualTo(0)
         assertThat(state.isShuffleEnabled).isTrue()
         assertThat(state.repeatMode).isEqualTo(RepeatMode.ALL)
         // Nothing is fetched or prepared until the user presses play.

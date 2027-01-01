@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The English texts that call the device a phone, as a TV shows them. Not for Crowdin. A changed English text wants its line here changed too. -->
+<resources>
+    <string name="sync_arrival_save_title">Save to this TV</string>
+    <string name="sync_count_on_phone">On this TV</string>
+    <string name="sync_download_title">On this TV</string>
+    <string name="sync_manage_pick_to_save">Pick what to keep on this TV</string>
+    <string name="sync_manage_save_all_albums_body">Their songs download to this TV, one after another.</string>
+    <string name="sync_manage_on_phone">%1$s · on this TV</string>
+    <string name="sync_hero_download_on">On — switched-on playlists and mixes save to this TV</string>
+    <string name="failure_storage_full_group">TV out of space</string>
+    <string name="downloads_state_storage_full">Paused: your TV is out of space</string>
+    <string name="sync_manage_on_phone_some">%1$s · %2$d on this TV</string>
+</resources>

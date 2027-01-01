@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.stash.core.data.db.entity.StashMixRecipeEntity
 import kotlinx.coroutines.flow.Flow
@@ -20,6 +21,41 @@ interface StashMixRecipeDao {
 
     @Update
     suspend fun update(recipe: StashMixRecipeEntity)
+
+    /**
+     * Saves a mix its listener changed. When it asks for other songs now, what was found for it before goes: those songs would come
+     * back in the changed mix, and the day's share of finds would be used up already.
+     */
+    @Transaction
+    suspend fun change(recipe: StashMixRecipeEntity) {
+        if (getById(recipe.id)?.asksTheSameAs(recipe) == false) forgetFinds(recipe.id)
+        update(recipe)
+    }
+
+    /** Everything found for a mix, and what was still to be looked up. The songs' own rows are the orphan sweep's. */
+    @Query("DELETE FROM discovery_queue WHERE recipe_id = :id")
+    suspend fun forgetFinds(id: Long): Int
+
+    /** The songs found for a mix, whether they are in it right now or not: "new to you" on its page. */
+    @Query("SELECT DISTINCT track_id FROM discovery_queue WHERE recipe_id = :id AND status = 'DONE' AND track_id IS NOT NULL")
+    suspend fun findsOf(id: Long): List<Long>
+
+    /**
+     * Whether a mix that keeps its length ([StashMixRecipeEntity.keepsItsLength]) is short of it. After a search that found nothing
+     * more, those mixes are put together once again, so the listener's own songs can take the places left.
+     */
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM stash_mix_recipes r
+            WHERE r.is_active = 1 AND r.is_builtin = 0 AND r.algo >= 2
+              AND r.discovery_ratio > 0 AND r.discovery_ratio < 1
+              AND r.playlist_id IS NOT NULL
+              AND (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = r.playlist_id AND pt.removed_at IS NULL) < r.target_length
+        )
+        """
+    )
+    suspend fun anyShortOfItsLength(): Boolean
 
     @Query("SELECT * FROM stash_mix_recipes WHERE id = :id")
     suspend fun getById(id: Long): StashMixRecipeEntity?

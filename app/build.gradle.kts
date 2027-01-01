@@ -45,8 +45,10 @@ val hasReleaseSigning = releaseStoreFilePath != null &&
     releaseKeyPassword != null
 
 // `-Pstash.minifyDebug=true` builds the debug app the way release is built (R8 + resource
-// shrinking). Off by default; see the debug build type below.
-val minifyDebug: Boolean = providers.gradleProperty("stash.minifyDebug").orNull.toBoolean()
+// shrinking). Normal debug builds remain unrestricted and debuggable.
+// Opt in to ARM TV builds with -Pstash.tvArm=true (and optionally stash.tvAbi).
+val tvArmBuild = providers.gradleProperty("stash.tvArm").orNull?.toBoolean() ?: false
+val minifyDebug: Boolean = providers.gradleProperty("stash.minifyDebug").orNull?.toBoolean() ?: tvArmBuild
 
 // `-Pstash.benchmark=true` adds the two build types speed is measured and the Baseline Profile is made with (see the
 // benchmark build types below and the :baselineprofile module). Off by default, so no CI job builds them: CodeQL's
@@ -141,11 +143,10 @@ val playlistsDebugBaseUrl: String =
     (localProperties.getProperty("playlists.baseUrl") ?: System.getenv("STASH_PLAYLISTS_BASE_URL")).orEmpty().trim().trimEnd('/')
         .ifEmpty { playlistsReleaseBaseUrl }
 
-// Back covers from Discogs: a server of Stash's own, since Discogs answers only apps with a key (December 1, 2026) and a
-// key in here could be read by anyone. "" for now: there is no server in this release, so the app leaves Discogs alone and
-// shows what the Cover Art Archive has. `discogs.serverUrl` in local.properties (or DISCOGS_SERVER_URL in the environment)
-// points a build at one.
-val discogsServerDefault = ""
+// Back covers from Discogs: the Worker in infra/discogs-proxy, which signs the app's lookups with the key Discogs asks for
+// since December 1, 2026. With "" the app leaves Discogs alone and shows what the Cover Art Archive has.
+// `discogs.serverUrl` in local.properties (or DISCOGS_SERVER_URL in the environment) points a build at another one.
+val discogsServerDefault = "https://covers.stashfm.app/discogs"
 val discogsServerUrl: String =
     (localProperties.getProperty("discogs.serverUrl") ?: System.getenv("DISCOGS_SERVER_URL")).orEmpty().trim()
         .ifEmpty { discogsServerDefault }
@@ -197,8 +198,8 @@ android {
         applicationId = "com.stash.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 166
-        versionName = "0.9.130"
+        versionCode = 167
+        versionName = "0.9.131"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Cloud storage sign-in. OneDrive redirects to `${applicationId}://oauth/onedrive` (the
         // data:cloud manifest declares it, so debug and release each get their own); Dropbox to
@@ -267,7 +268,7 @@ android {
             // ARM only in the release APK. x86/x86_64 were ~71 MB of the universal APK (each ABI
             // carries its own ffmpeg + python zips) for CPUs no phone at minSdk 26 has. This filters
             // the AAR libs as well as app/src/main/jniLibs. Still one Stash.apk, so the in-app updater
-            // (first .apk asset) and releases/latest/download/Stash.apk keep working. Debug stays
+            // (first .apk asset) and releases/latest/download/Stash.apk keep working. Non-TV debug stays
             // universal so x86_64 emulators can run it.
             ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             // R8 shrinks the release build: it drops the code and resources nothing uses (most of
@@ -296,8 +297,14 @@ android {
             applicationIdSuffix = ".debug"
             isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
+            if (tvArmBuild) {
+                // TV test APKs can be built separately for each ARM ABI.
+                val tvAbi = providers.gradleProperty("stash.tvAbi").orNull
+                require(tvAbi == null || tvAbi in listOf("arm64-v8a", "armeabi-v7a"))
+                ndk { abiFilters += if (tvAbi == null) listOf("arm64-v8a", "armeabi-v7a") else listOf(tvAbi) }
+            }
             if (minifyDebug) {
-                // The R8 check build (-Pstash.minifyDebug=true, never the default): the everyday
+                // The R8 check build (-Pstash.minifyDebug=true, opt-in for ARM TV): the everyday
                 // debug app (same id, key and data) shrunk and optimized with the release rules, to
                 // try a keep-rule change on a phone with real data. Not debuggable, because R8 skips
                 // its optimizations for a debuggable build, and those are where a missing rule shows.

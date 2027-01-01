@@ -21,6 +21,10 @@ class DownloadModeGate(
     private val alwaysNetwork: Boolean = false,
 ) : DataSource by upstream {
 
+    // Kotlin delegation inherits DataSource's empty Java default here. Media3 needs the
+    // station's icy-metaint header to separate changing song titles from the audio bytes.
+    override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
+
     override fun open(dataSpec: DataSpec): Long {
         if (!streamAllowed() && (alwaysNetwork || isNetwork(dataSpec.uri))) {
             throw IOException("Download mode: ${dataSpec.uri.scheme} streams don't play")

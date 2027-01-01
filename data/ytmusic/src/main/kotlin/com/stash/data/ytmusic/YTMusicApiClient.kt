@@ -2,6 +2,7 @@ package com.stash.data.ytmusic
 
 import android.util.Log
 import com.stash.core.common.extensions.toCanonical
+import com.stash.core.common.sameRelease
 import com.stash.core.common.splitArtistCredits
 import com.stash.core.model.SyncResult
 import com.stash.data.ytmusic.model.AlbumDetail
@@ -750,6 +751,11 @@ class YTMusicApiClient @Inject constructor(
      *     [artist] (case-insensitive contains, either direction) — guards against
      *     a same-named album by a different artist ranking first.
      *  3. Otherwise take the first Albums-shelf result.
+     *  4. When what 1 to 3 picked is another release than [album] ("Blinding Lights
+     *     (Instrumental)" for "Blinding Lights"; "Plastic Hearts", the act's best known one, for
+     *     "Flowers"), the release titled as asked, by [artist], is opened instead: from the same
+     *     answer, else from the albums-filtered search, which lists more. With neither, the pick
+     *     stands, and the caller that knows the song asks it first (`MusicPageFinder` in core:data).
      *
      * Used by the Now Playing / Library "View Album" actions, which open
      * the real remote album page — distinct from the local Albums library
@@ -760,6 +766,27 @@ class YTMusicApiClient @Inject constructor(
      */
     suspend fun resolveAlbum(album: String, artist: String): AlbumSummary? {
         val found = searchAlbums(album, artist) as? AlbumSearch.Answered ?: return null
+        val picked = pickAlbum(found, artist) ?: return null
+        if (sameRelease(picked.title, album)) return picked
+        return releaseTitled(album, artist, found.albums)
+            ?: releaseTitled(album, artist, filteredAlbums("$album $artist"))
+            ?: picked
+    }
+
+    /** The release by [artist] whose title names [album] in the same version, an album before a single; null when none does. */
+    private fun releaseTitled(album: String, artist: String, albums: List<AlbumSummary>): AlbumSummary? =
+        albums.filter { it.artist.isNotBlank() && artistsOverlap(it.artist, artist) && sameRelease(it.title, album) }
+            .minByOrNull { if (it.releaseType.equals("Single", ignoreCase = true)) 1 else 0 }
+
+    /** [searchAlbums] by words alone, or nothing when YouTube Music didn't answer it. */
+    private suspend fun filteredAlbums(query: String): List<AlbumSummary> = try {
+        searchAlbums(query)
+    } catch (e: SearchUnavailableException) {
+        emptyList()
+    }
+
+    /** [resolveAlbum]'s first three rules. */
+    private fun pickAlbum(found: AlbumSearch.Answered, artist: String): AlbumSummary? {
         val top = found.topAlbum?.takeIf { it.artist.isNotBlank() && artistsOverlap(it.artist, artist) }
         if (top != null) {
             // An album named after its lead single (Lover, After Hours): the top card is

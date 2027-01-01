@@ -6,7 +6,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,8 +26,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.foundation.shape.CircleShape
 import com.stash.core.media.SleepTimerController
 import kotlinx.coroutines.delay
+import com.stash.core.ui.components.buttons.IconButton
+import com.stash.core.ui.components.tvFocusRing
 
 /** Space between the moon glyph and the caption under it. */
 private val CaptionGap = 1.dp
@@ -95,7 +97,7 @@ internal fun SleepTimerButton(
     }
     Layout(
         content = {
-            IconButton(onClick = onClick, modifier = Modifier.size(buttonSize)) {
+            IconButton(onClick = onClick, modifier = Modifier.size(buttonSize).tvFocusRing(CircleShape, idleTint.copy(alpha = 1f))) {
                 Icon(
                     imageVector = Icons.Default.Bedtime,
                     contentDescription = description,

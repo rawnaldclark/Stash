@@ -36,4 +36,3 @@ enum class MusicSource {
      */
     DEVICE,
 }
-

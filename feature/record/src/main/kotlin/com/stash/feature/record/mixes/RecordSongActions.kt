@@ -96,6 +96,8 @@ class RecordSongActions internal constructor(
     private val inListenTogether: () -> Boolean,
     private val toast: (SongLine) -> Unit,
     private val scope: CoroutineScope,
+    /** A live station is on: it refuses an add and says why itself. */
+    private val stationPlays: () -> Boolean = { false },
 ) {
     @Inject constructor(
         match: RecordMatch,
@@ -125,6 +127,7 @@ class RecordSongActions internal constructor(
         inListenTogether = { listenTogether.active.value },
         toast = { line -> Toast.makeText(context, line.text(context.resources), Toast.LENGTH_SHORT).show() },
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        stationPlays = { player.stationPlays },
     )
 
     private val _lines = MutableSharedFlow<SongLine>(extraBufferCapacity = 4)
@@ -191,12 +194,13 @@ class RecordSongActions internal constructor(
 
     /**
      * What a queue add came to: nothing in a Listen Together session (the session confirms it, as Search's `confirmAdd`); a row
-     * the player can't queue already has the player's own line ("Nothing in this queue is playable right now."), so none here.
+     * the player can't queue already has the player's own line ("Nothing in this queue is playable right now."), so none here,
+     * and so has any add while a live station plays.
      */
     private fun added(row: Track, ok: Boolean, line: SongLine) {
         when {
             ok -> if (!inListenTogether()) say(line)
-            row.isUnavailableForDisplay -> Unit
+            row.isUnavailableForDisplay || stationPlays() -> Unit
             else -> say(SongLine.QueueFailed)
         }
     }

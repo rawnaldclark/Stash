@@ -176,6 +176,40 @@ interface ListeningSummaryDao {
 
     data class HourPlays(@ColumnInfo(name = "hour") val hour: Int, @ColumnInfo(name = "name") val name: String, @ColumnInfo(name = "n") val n: Int)
 
+    /** Songs by plays since [since] that started from [from] o'clock until [until], in the listener's own time: most played first. */
+    @Query(
+        """
+        SELECT t.id AS id, t.title AS title, t.artist AS artist, COUNT(*) AS n, MAX(e.started_at) AS last_at,
+               t.album_art_path AS art_path, t.album_art_url AS art_url
+        FROM listening_events e JOIN tracks t ON t.id = e.track_id
+        WHERE e.started_at >= :since AND e.local_minute >= :from * 60 AND e.local_minute < :until * 60 AND $SENT
+        GROUP BY t.id ORDER BY n DESC, last_at DESC LIMIT :limit
+        """,
+    )
+    suspend fun songsPlayedInHours(from: Int, until: Int, since: Long, limit: Int): List<Song>
+
+    /** Artists with at least [atLeast] plays, most played first, each with when they were last played. */
+    @Query(
+        """
+        SELECT t.artist AS name, COUNT(*) AS n, MAX(e.started_at) AS last_at FROM listening_events e JOIN tracks t ON t.id = e.track_id
+        WHERE $SENT AND t.artist != '' GROUP BY t.artist COLLATE NOCASE HAVING n >= :atLeast ORDER BY n DESC, name LIMIT :limit
+        """,
+    )
+    suspend fun artistsWithLastPlay(atLeast: Int, limit: Int): List<LastPlayed>
+
+    data class LastPlayed(@ColumnInfo(name = "name") val name: String, @ColumnInfo(name = "n") val n: Int, @ColumnInfo(name = "last_at") val last: Long)
+
+    /** The songs of [artists] that have plays, most played first. */
+    @Query(
+        """
+        SELECT t.id AS id, t.title AS title, t.artist AS artist, COUNT(*) AS n, MAX(e.started_at) AS last_at,
+               t.album_art_path AS art_path, t.album_art_url AS art_url
+        FROM listening_events e JOIN tracks t ON t.id = e.track_id
+        WHERE t.artist IN (:artists) AND $SENT GROUP BY t.id ORDER BY n DESC, last_at DESC LIMIT :limit
+        """,
+    )
+    suspend fun songsOf(artists: List<String>, limit: Int): List<Song>
+
     /** The stored genres line of each of [artists] that has one. */
     @Query("SELECT artist_name AS name, genres AS genres FROM artist_genres WHERE status = 'TAGGED' AND artist_name IN (:artists)")
     suspend fun genresOf(artists: List<String>): List<ArtistGenres>

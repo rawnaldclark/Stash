@@ -9,10 +9,8 @@ import com.stash.core.data.db.entity.TrackEntity
 import com.stash.core.data.library.RemovedDeviceFiles
 import com.stash.core.data.repository.MusicRepository
 import com.stash.core.model.MusicSource
-import com.stash.core.model.SCANNED_UNKNOWN_ARTIST
 import com.stash.core.model.Track
 import com.stash.data.download.files.DownloadedArtStore
-import com.stash.data.download.lyrics.LyricsFetchTrigger
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -22,7 +20,8 @@ import javax.inject.Singleton
 
 /**
  * Keeps the library in step with the scanner: each scanned song gets a DEVICE library row that
- * points at the original file (nothing is copied). Call it under the scan lock.
+ * points at the original file (nothing is copied). Call it under the scan lock. Lyrics come as for any song: when it
+ * plays, or with Settings' button for all that are missing. A folder can hold thousands, so none are asked for here.
  */
 @Singleton
 class ScannedLibrarySync @Inject constructor(
@@ -32,7 +31,6 @@ class ScannedLibrarySync @Inject constructor(
     private val musicRepository: MusicRepository,
     private val covers: ScannedCoverStore,
     private val blocklistGuard: BlocklistGuard,
-    private val lyrics: LyricsFetchTrigger,
 ) {
     /** The library keeps its own copy of a cover: the scanner sweeps the ones it no longer uses. */
     private val artStore = DownloadedArtStore(context)
@@ -49,14 +47,14 @@ class ScannedLibrarySync @Inject constructor(
                 .forEach { remove(it) }
         }
 
-        val inLibrary = trackDao.getAllFilePaths().toHashSet()
+        val inLibrary = trackDao.getAllFilePaths().mapTo(HashSet()) { sameFile(it) }
         val removed = RemovedDeviceFiles.all(context)
-        scanned.filter { it.uri !in inLibrary && it.uri !in removed }.forEach { song ->
+        scanned.filter { sameFile(it.uri) !in inLibrary && it.uri !in removed }.forEach { song ->
             if (blocklistGuard.isBlocked(song.artist, song.title, null, null)) return@forEach
             val art = song.albumArtPath
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { runCatching { artStore.save(covers.file(it).readBytes()) }.getOrNull() }
-            val trackId = musicRepository.insertTrack(
+            musicRepository.insertTrack(
                 Track(
                     title = song.title,
                     artist = song.artist,
@@ -73,8 +71,6 @@ class ScannedLibrarySync @Inject constructor(
                     metadataEmbeddedAt = System.currentTimeMillis(),
                 ),
             )
-            // Looked up by the file's own tags; with no artist tag there is nothing reliable to ask for.
-            if (song.artist != SCANNED_UNKNOWN_ARTIST) lyrics.enqueueInTurn(trackId)
         }
     }
 
@@ -86,6 +82,16 @@ class ScannedLibrarySync @Inject constructor(
 
     /** The row only, never the file. */
     private suspend fun remove(track: TrackEntity) = trackDao.delete(track)
+
+    /**
+     * One name for a file however it was reached: Music and Music/Stash, picked apart, give the same file two addresses,
+     * and a folder that holds Stash's own would list every download a second time.
+     */
+    private fun sameFile(uri: String): String {
+        if (!uri.startsWith("content://")) return uri
+        val document = uri.substringAfter("/document/", "")
+        return if (document.isEmpty()) uri else uri.removePrefix("content://").substringBefore('/') + "/" + document
+    }
 
     private fun documentPrefix(folder: ScanFolderEntity) = "${folder.treeUri}/document/"
 }

@@ -1,5 +1,8 @@
 package com.stash.feature.settings
 
+import com.stash.core.ui.components.buttons.Button
+import com.stash.core.ui.components.buttons.TextButton
+import com.stash.core.ui.components.tvFocusRingAround
 import com.stash.feature.settings.components.settingsTarget
 import com.stash.feature.settings.components.SettingsKey
 import androidx.compose.animation.AnimatedVisibility
@@ -20,13 +23,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -252,6 +253,7 @@ fun SettingsLosslessSourcesScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .tvFocusRingAround(above = 0.dp)
                             .clickable { advancedExpanded = !advancedExpanded }
                             .semantics {
                                 role = Role.Button

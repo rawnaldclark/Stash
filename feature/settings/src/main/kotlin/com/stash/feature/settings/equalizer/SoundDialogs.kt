@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.stash.core.media.equalizer.BitPerfectDac
 import com.stash.core.media.equalizer.EqLooks
+import com.stash.core.ui.components.tvFocusRing
 import com.stash.core.ui.theme.StashTheme
 import com.stash.feature.settings.R
 
@@ -96,6 +97,7 @@ private fun DialogButton(text: String, primary: Boolean, enabled: Boolean = true
     Box(
         modifier = modifier
             .height(48.dp)
+            .tvFocusRing(shape)
             .clip(shape)
             .background(if (primary) accent.copy(alpha = if (enabled) 1f else 0.35f) else onSurface.copy(alpha = 0.04f))
             .border(1.dp, if (primary) accent.copy(alpha = if (enabled) 1f else 0.35f) else onSurface.copy(alpha = 0.14f), shape)
