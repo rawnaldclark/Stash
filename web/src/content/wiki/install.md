@@ -52,7 +52,7 @@ Version 0.9.128 did that on Android 8 and 9. Install the newest version over it,
 
 ## Does Stash work on a tablet, a TV or a Fire Stick?
 
-Tablets work. There's no version made for TVs or watches. Some people run the phone app on a Fire TV, but it isn't built or tested for that. To play on a TV, [cast to it](/wiki/play-on#play-on-a-speaker-or-tv) instead.
+Tablets work. On Android TV, the same `Stash.apk` has its own layout that you use with the remote. It's new in 0.9.130 and has been tried on one real TV so far, so [tell us](/wiki/support#report-a-bug) if something is off on yours. We haven't tried it on a Fire Stick. You can also [cast to your TV](/wiki/play-on#play-on-a-speaker-or-tv) from your phone.
 
 ## Can I build Stash myself?
 

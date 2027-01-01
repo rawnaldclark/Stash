@@ -35,11 +35,13 @@ Tap **Library › + › Import audio files** and pick the files, or share them t
 2. Tap **Folders**, then **Add folder**, and pick the folder. Its subfolders are included.
 3. Give it a moment to scan. After you add files, tap **Rescan now**.
 
-These songs play right where they are, from this page. They aren't matched to the songs in your playlists.
+These songs play right where they are, from this page. To have your playlists use them too, see the next answer.
 
 ## Can Stash use my own files for my Spotify playlists?
 
-Not on the phone. A synced playlist plays or downloads its songs from Stash's sources, even when you have the same song in a folder. Two things come close:
+Yes. Turn on **Play my own files first** in **Settings › Audio & Quality**. When a playlist's song is also in a folder you added under **On this device**, Stash plays your file and doesn't download the song again. It has to be the same version of the song, with about the same length.
+
+Two more things help:
 
 - **Moved from another phone, or reinstalled?** If Stash made the files, pick the same folder as your download location and let it find them. See [My songs are still there, but Stash doesn't see them](/wiki/backup#my-songs-are-still-there-but-stash-doesnt-see-them).
 - **Files in Dropbox, OneDrive or Google Drive** can play first when they're the same song. See [Play my cloud copies first](/wiki/cloud#play-my-cloud-copies-first).

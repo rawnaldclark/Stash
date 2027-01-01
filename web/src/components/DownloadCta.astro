@@ -35,6 +35,9 @@ const { align = 'center' } = Astro.props;
       )
     }
   </div>
+  <p class="beta">
+    <a href={LINKS.beta}>Or try the beta</a>
+  </p>
   <p class="meta">
     {SITE.minAndroid}. Free and open source.
   </p>
@@ -53,6 +56,21 @@ const { align = 'center' } = Astro.props;
 
   .align-center .buttons {
     justify-content: center;
+  }
+
+  .beta {
+    margin-top: 14px;
+    font-size: 0.9375rem;
+    font-weight: 500;
+  }
+
+  .beta a {
+    color: inherit;
+    text-decoration: underline;
+  }
+
+  .beta + .meta {
+    margin-top: 6px;
   }
 
   .meta {

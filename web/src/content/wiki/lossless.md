@@ -4,7 +4,7 @@ description: How lossless works in Stash, the daily allowance, and what to do wh
 group: listen
 order: 3
 signedIn: true
-words: [flac, hi-res, hires, 24-bit, 192, 96, cd, lossless, tidal, qobuz, aac, opus, 320, kbps, bitrate, via yt, waiting for lossless, allowance, limit, 300, supporter, unlimited, quality, vpn, region]
+words: [flac, hi-res, hires, 24-bit, 192, 96, cd, lossless, tidal, qobuz, aac, opus, 320, kbps, bitrate, 44.1, 48 khz, sample rate, dac, filter, convert, via yt, waiting for lossless, allowance, limit, 300, supporter, unlimited, quality, vpn, region]
 related: [sound, downloads, add-ons, support]
 ---
 
@@ -16,13 +16,29 @@ Stash can stream and download lossless FLAC, up to 24-bit Hi-Res, when a source 
 | --- | --- | --- |
 | **Max** | FLAC up to 24-bit/192 kHz | about 140 MB for 4 minutes |
 | **Hi-Res** | FLAC up to 24-bit/96 kHz | about 70 MB for 4 minutes |
+| **Hi-Res 48** | FLAC up to 24-bit/48 kHz, for downloads only | about 40 MB for 4 minutes |
 | **CD** | FLAC 16-bit/44.1 kHz | about 28 MB for 4 minutes |
 | **AAC 320** | Compressed, very good | about 10 MB for 4 minutes |
 | **Opus** | The smallest, from YouTube | about 5 MB for 4 minutes |
 
-These are upper limits. You get the best version that exists of the song. The line under the title in the player shows what's really playing.
+You get the best version of the song that a source has, up to your choice. The line under the title in the player shows what's really playing.
 
-Choose for streaming and for downloads separately, in **Settings › Audio & Quality**.
+Choose for streaming and for downloads separately, in **Settings › Audio & Quality**. For downloads, the four FLAC choices are under **FLAC quality**.
+
+## Can a song come in higher than I picked?
+
+- **Downloads:** not once you've tapped a choice under **FLAC quality**. A song above it is converted on your phone after it downloads, so with **Hi-Res 48** a 96 kHz song becomes 48 kHz. If that fails, you keep the song as it came.
+- **Streaming:** yes. Tidal sends its best version, so with **Hi-Res** a song can still play at up to 192 kHz.
+
+Until you tap a choice yourself, even the one that's already marked, downloads have no limit. Songs you already have stay as they are.
+
+## Match downloads to my DAC
+
+Plug in the USB DAC and open **Settings › Audio & Quality › FLAC quality**. Above the choices, Stash names your DAC, the highest rate Android lists for it, and the choice that fits.
+
+## See which sample rate my songs have
+
+In **Library › Songs**, tap the sliders icon and choose **FLAC** under **Show only**. A row opens with the rates your songs have, such as 44.1, 48 or 96 kHz. Tap one to see only those. **Unknown** holds songs whose file Stash couldn't read a rate from yet.
 
 ## Where does lossless come from?
 

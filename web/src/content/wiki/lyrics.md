@@ -45,4 +45,6 @@ Downloads do this by themselves: the lyrics are saved as an `.lrc` file beside t
 
 ## Can Stash translate lyrics?
 
-Not yet. There's no translation and no romanization.
+Yes. Turn on **Translate lyrics** in the lyrics menu, or in **Settings › Playback**. A translation then shows under each line.
+
+It's made on your phone, so the lyrics aren't sent anywhere. Stash first asks before it downloads a language, usually 14 to 38 MB. Phones with little memory don't have the switch. There's no romanization yet.

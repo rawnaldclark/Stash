@@ -56,7 +56,9 @@ After a reinstall, Stash has to be told where the files are. Pick the same folde
 
 ## Can Stash make backups by itself?
 
-Not yet. Until then, a Stash account keeps your likes, playlists and history safe, and [Google Drive](/wiki/cloud#back-up-my-downloads-to-google-drive) can keep a copy of your downloads.
+Yes. Turn on **Automatic backups** in **Settings › Library & Storage**, choose every day or every week, and pick a folder. Stash keeps the newest seven there. They hold your library and settings, not your downloaded songs or your sign-ins.
+
+A folder on the phone is lost with the phone, so copy a backup somewhere else now and then. A Stash account also keeps your likes, playlists and history safe, and [Google Drive](/wiki/cloud#back-up-my-downloads-to-google-drive) can keep a copy of your downloads.
 
 ## Move from Android to iPhone, or back
 

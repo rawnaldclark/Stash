@@ -6,7 +6,7 @@ import { getCollection, render, type CollectionEntry } from 'astro:content';
 import type { IconName } from '../components/Icon.astro';
 
 /** What the pages were last checked against. Change it when you've gone through them for a new release. */
-export const CHECKED = { version: '0.9.129', date: 'December 24, 2026' } as const;
+export const CHECKED = { version: '0.9.130', date: 'January 1, 2027' } as const;
 
 /**
  * The parts of the menu, in order. `colour` is the group's sleeve on the wiki's first page and the top of its pages;
