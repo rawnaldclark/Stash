@@ -45,12 +45,13 @@ address and the week. A nightly run (`[triggers]` in `wrangler.toml`) deletes th
 - They can change a playlist too, with the same model. A change is not one of the week's playlists, but everything a
   listener asks for in a week may cost 3 cents for each of those playlists (`FREE_PLAYLIST_MICROS`; 21 cents for 7).
   A playlist takes about 1 cent, so there is room for changes; once it is gone, `left` is 0 until Monday.
-- No limit for each person until `AI_UNLIMITED_UNTIL` (January 1, 2027, 00:00 in New York), supporter or not. Both
+- No limit for each person, supporter or not, until `AI_UNLIMITED_UNTIL`. It is meant for good (the date is in 2100), so
+  the amounts for one person above only count if that setting is emptied or given an earlier date. Both
   "everyone together" amounts still hold, and so does the burst limit (12 requests a minute each, `PLAYLIST_RL`). The
   app shows no counter meanwhile, because `allowance` is null. When the moment passes the limits above return by
   themselves, with no deploy. What someone made without a limit does not count against them then: it is kept in
   `ai_usage` under a key of its own (`2026-12+` for a supporter, `2026-12-28w+` for a free listener). It does count for
-  everyone together. To end it sooner, empty the setting and deploy.
+  everyone together. To end it, empty the setting and deploy.
 - "N left" counts one playlist as 12.5 cents. Measured 2026-12-08 on Claude Opus 5.5: a first answer about 10 cents,
   a change or a top-up 4 to 5 cents.
 
