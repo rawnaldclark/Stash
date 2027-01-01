@@ -27,12 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import com.stash.core.ui.theme.SpaceGrotesk
 import androidx.compose.foundation.layout.PaddingValues
@@ -95,9 +90,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -1368,8 +1361,7 @@ private fun SupporterTicker(
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     // The station's lines wear the song's mood colour (owner, 2026-12-14): the theme's primary, the
     // song's text ink already held at 4.5:1 on the theme's surfaces, which changes once per album. Not
-    // the crossfading chrome ink: the tape is one styled string and would be rebuilt every frame of
-    // the fade. Nothing playing, Album colours on Neutral (both give the brand palette) or a cover
+    // the crossfading chrome ink: the whole tape would be drawn anew every frame of the fade. Nothing playing, Album colours on Neutral (both give the brand palette) or a cover
     // with no colour (a near-white grey there, louder than today): the muted colour, as before.
     val accent = LocalThemeAccent.current
     val announcementInk = if (accent.followsSong && accent.palette.kind == PaletteKind.COVER) {
@@ -1388,7 +1380,7 @@ private fun SupporterTicker(
         stringResource(R.string.home_ticker_announcement_1),
         stringResource(R.string.home_ticker_announcement_2),
     )
-    val line = remember(supporters, ink, dim, announcementInk, builtIn, remoteAnnouncements, remoteEvery) {
+    val pieces = remember(supporters, builtIn, remoteAnnouncements, remoteEvery) {
         val lines = resolveTickerLines(
             remote = remoteAnnouncements,
             remoteEvery = remoteEvery,
@@ -1400,33 +1392,9 @@ private fun SupporterTicker(
             announcements = lines.texts,
             every = lines.every,
         )
-        buildAnnotatedString {
-            segments.forEach { seg ->
-                when (seg) {
-                    is TickerSegment.Shoutout -> {
-                        withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold)) {
-                            append("${seg.name} · ${seg.amount}")
-                        }
-                        if (seg.message.isNotBlank()) {
-                            withStyle(SpanStyle(color = dim, fontStyle = FontStyle.Italic)) {
-                                append("  “${seg.message}”")
-                            }
-                        }
-                    }
-                    is TickerSegment.Announcement -> {
-                        // Station voice: regular weight (names are bold, quotes
-                        // italic), in the song's mood colour (see announcementInk).
-                        withStyle(SpanStyle(color = announcementInk)) {
-                            append(seg.text)
-                        }
-                    }
-                }
-                // Entry separator: the app's own interpunct, dimmed — no
-                // color pop, just a quiet beat of air between voices.
-                withStyle(SpanStyle(color = dim.copy(alpha = 0.5f))) { append("    ·    ") }
-            }
-        }
+        tickerPieces(segments)
     }
+    val tape = rememberTape(pieces, MaterialTheme.typography.labelMedium)
 
     // Wall-clock marquee: offset is a pure function of elapsed-since-epoch
     // (see marqueeOffsetPx), so the tape RESUMES mid-flow after the item
@@ -1451,7 +1419,6 @@ private fun SupporterTicker(
         }
     }
     val velocityPxPerSec = with(LocalDensity.current) { TickerSpeedPerSec.toPx() }
-    var tapeWidthPx by remember { mutableIntStateOf(0) }
 
     // Full-bleed strip: no card, no border, no leading icon — every pixel
     // of width belongs to the tape.
@@ -1471,28 +1438,20 @@ private fun SupporterTicker(
                 .padding(vertical = 10.dp)
                 .clipToBounds(),
         ) {
-            Row(
-                modifier = Modifier
-                    .wrapContentWidth(align = Alignment.Start, unbounded = true)
-                    .graphicsLayer {
-                        translationX = -marqueeOffsetPx(nowMs - epochMs, velocityPxPerSec, tapeWidthPx)
-                    },
-            ) {
-                Text(
-                    text = line,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.onSizeChanged { tapeWidthPx = it.width },
-                )
-                // Second copy of the tape for a seamless wrap.
-                Text(
-                    text = line,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
+            TapeLine(
+                tape = tape,
+                ink = { kind ->
+                    when (kind) {
+                        TickerInk.NAME -> ink
+                        TickerInk.MESSAGE -> dim
+                        // Station voice: regular weight (names are bold, quotes
+                        // italic), in the song's mood colour (see announcementInk).
+                        TickerInk.ANNOUNCEMENT -> announcementInk
+                        TickerInk.SEPARATOR -> dim.copy(alpha = 0.5f)
+                    }
+                },
+                offsetPx = { marqueeOffsetPx(nowMs - epochMs, velocityPxPerSec, tape.width) },
+            )
         }
     }
 }

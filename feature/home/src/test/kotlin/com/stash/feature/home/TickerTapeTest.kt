@@ -10,6 +10,24 @@ class TickerTapeTest {
         TickerSegment.Shoutout(name = "S$it", amount = "$$it", message = "m$it")
     }
 
+    @Test
+    fun `the tape reads name, amount, message, each voice followed by an interpunct`() {
+        val pieces = tickerPieces(
+            listOf(
+                TickerSegment.Shoutout("Ann", "$5", "Love it"),
+                TickerSegment.Shoutout("Bo", "$3", " "),
+                TickerSegment.Announcement("Buy music"),
+            ),
+        )
+        assertThat(pieces.joinToString("") { it.text })
+            .isEqualTo("Ann · $5  “Love it”    ·    Bo · $3    ·    Buy music    ·    ")
+        assertThat(pieces.map { it.ink }).containsExactly(
+            TickerInk.NAME, TickerInk.MESSAGE, TickerInk.SEPARATOR,
+            TickerInk.NAME, TickerInk.SEPARATOR,
+            TickerInk.ANNOUNCEMENT, TickerInk.SEPARATOR,
+        ).inOrder()
+    }
+
     private fun kinds(tape: List<TickerSegment>) =
         tape.map { if (it is TickerSegment.Announcement) it.text else "s" }
 
