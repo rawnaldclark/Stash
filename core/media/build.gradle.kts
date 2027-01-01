@@ -67,6 +67,7 @@ dependencies {
     implementation(project(":core:common"))
     // TrackActionsDelegate dependencies — shared preview+download surface.
     implementation(project(":core:data"))
+    implementation(project(":data:lyrics"))
     implementation(project(":core:auth"))
     implementation(project(":data:soundcloud"))
     implementation(project(":data:download"))

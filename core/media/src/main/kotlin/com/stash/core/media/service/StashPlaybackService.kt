@@ -100,6 +100,7 @@ class StashPlaybackService : MediaLibraryService() {
     @Inject lateinit var codecPreference: com.stash.core.data.prefs.BluetoothCodecPreference
     @Inject lateinit var codecController: dagger.Lazy<com.stash.core.media.bluetooth.BluetoothCodecController>
     @Inject lateinit var trackDao: TrackDao
+    @Inject lateinit var lyricsRepository: com.stash.data.lyrics.LyricsRepository
     @Inject lateinit var songEdits: com.stash.core.data.library.SongEdits
     @Inject lateinit var songTunings: com.stash.core.data.audio.SongTunings
     @Inject lateinit var streamingPreference: com.stash.core.data.prefs.StreamingPreference
@@ -306,6 +307,9 @@ class StashPlaybackService : MediaLibraryService() {
 
         /** Custom command action for leaving a Listen Together session from the notification. */
         const val COMMAND_LEAVE_SESSION = "com.stash.LEAVE_SESSION"
+
+        /** Turns the lyric line on the car's player on or off. */
+        const val COMMAND_TOGGLE_CAR_LYRICS = "com.stash.TOGGLE_CAR_LYRICS"
 
         /** Extra key for the track ID in MediaMetadata extras. */
         const val EXTRA_TRACK_ID = "stash_track_id"
@@ -663,6 +667,17 @@ class StashPlaybackService : MediaLibraryService() {
      * [crossfadeEngine].masterPlayer rather than a captured instance.
      */
     @OptIn(UnstableApi::class)
+    private val carLyrics by lazy {
+        CarLyrics(
+            context = this,
+            scope = serviceScope,
+            repository = lyricsRepository,
+            trackDao = trackDao,
+            master = { crossfadeEngine?.masterPlayer?.takeIf { !isCasting && !listenTogetherController.active.value } },
+            onLinesChanged = { count -> mediaSession?.notifyChildrenChanged(CarLyrics.BROWSE_ID, count, null) },
+        )
+    }
+
     private val playerListener = object : Player.Listener {
         // After every batch of events (a transition, a seek, play/pause, a speed or length change):
         // where the song is, for the next song's look-ahead.
@@ -674,7 +689,7 @@ class StashPlaybackService : MediaLibraryService() {
             // The same song now shown with other words (the keeper's write, or tags read from the file):
             // Discord is otherwise told only at a transition, a pause or a seek.
             if (events.contains(Player.EVENT_MEDIA_METADATA_CHANGED) &&
-                !events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) && !isCasting
+                !events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) && !isCasting && !carLyrics.writing
             ) {
                 updateDiscordPresence(player.currentMediaItem, player.isPlaying)
             }
@@ -2671,6 +2686,7 @@ class StashPlaybackService : MediaLibraryService() {
                 buttons.add(buildRepeatButton(player.repeatMode))
             }
         }
+        if (carLyrics.connected) buttons.add(buildCarLyricsButton())
         if (sleepTimerActive) buttons.add(buildStopSleepTimerButton())
         session.setCustomLayout(ImmutableList.copyOf(buttons))
     }
@@ -2680,6 +2696,13 @@ class StashPlaybackService : MediaLibraryService() {
         .setDisplayName(if (ends) "End session" else "Leave session")
         .setIconResId(R.drawable.ic_listen_leave)
         .setSessionCommand(SessionCommand(COMMAND_LEAVE_SESSION, android.os.Bundle.EMPTY))
+        .build()
+
+    @OptIn(UnstableApi::class)
+    private fun buildCarLyricsButton(): CommandButton = CommandButton.Builder()
+        .setDisplayName(if (carLyrics.enabled) "Hide lyrics" else "Show lyrics")
+        .setIconResId(R.drawable.ic_car_lyrics)
+        .setSessionCommand(SessionCommand(COMMAND_TOGGLE_CAR_LYRICS, android.os.Bundle.EMPTY))
         .build()
 
     @OptIn(UnstableApi::class)
@@ -3122,6 +3145,14 @@ class StashPlaybackService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            // A tapped lyric line seeks the current song; the queue is left as it is.
+            val lineId = mediaItems.singleOrNull()?.mediaId
+            if (lineId != null && lineId.startsWith(CarLyrics.LINE_PREFIX)) {
+                lineId.removePrefix(CarLyrics.LINE_PREFIX).substringBefore('_').toLongOrNull()?.let {
+                    mediaSession.player.seekTo(carLyrics.seekPositionFor(it))
+                }
+                return Futures.immediateFailedFuture(UnsupportedOperationException("lyric line"))
+            }
             crossfadeEngine?.cancelTransition()
             crossfadePreparedId = null
             // A queue set by another controller (the car, a media button) is not the app's big queue:
@@ -3505,7 +3536,20 @@ class StashPlaybackService : MediaLibraryService() {
                                     .build(),
                             )
                             .build()
-                        listOfNotNull(likedItem) + visible.filterNot { it.isLikedPlaylist() }.map(::playlistItem)
+                        listOfNotNull(carLyricsFolder(), likedItem) + visible.filterNot { it.isLikedPlaylist() }.map(::playlistItem)
+                    }
+                    CarLyrics.BROWSE_ID -> carLyrics.lines.mapIndexedNotNull { index, line ->
+                        if (line.text.isBlank()) return@mapIndexedNotNull null
+                        MediaItem.Builder()
+                            .setMediaId("${CarLyrics.LINE_PREFIX}${line.timestampMs}_$index")
+                            .setMediaMetadata(
+                                MediaMetadata.Builder()
+                                    .setTitle(line.text)
+                                    .setIsBrowsable(false)
+                                    .setIsPlayable(true)
+                                    .build(),
+                            )
+                            .build()
                     }
                     MIXES_ID -> mixesForAuto(playlistDao.getAllVisible(includeStreamable = false).first()).map(::playlistItem)
                     ALBUMS_ID -> {
@@ -3574,6 +3618,19 @@ class StashPlaybackService : MediaLibraryService() {
             }
         }
 
+        /** The "Lyrics" row at the top of Playlists: the root's four tabs are already taken. */
+        private fun carLyricsFolder(): MediaItem? = if (!carLyrics.connected) null else MediaItem.Builder()
+            .setMediaId(CarLyrics.BROWSE_ID)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle("Lyrics")
+                    .setSubtitle("Current song")
+                    .setIsBrowsable(true)
+                    .setIsPlayable(false)
+                    .build(),
+            )
+            .build()
+
         override fun onSearch(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
@@ -3621,6 +3678,10 @@ class StashPlaybackService : MediaLibraryService() {
 
         override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
             onControllerDisconnected(controller)
+            if (session.isAutoCompanionController(controller) || session.isAutomotiveController(controller)) {
+                carLyrics.onCarDisconnected(controller.packageName)
+                updateCustomLayout()
+            }
         }
 
         @OptIn(UnstableApi::class)
@@ -3640,6 +3701,12 @@ class StashPlaybackService : MediaLibraryService() {
                 session.isMediaNotificationController(controller) ||
                 session.isAutoCompanionController(controller) ||
                 session.isAutomotiveController(controller)
+            if (session.isAutoCompanionController(controller) || session.isAutomotiveController(controller)) {
+                serviceScope.launch {
+                    carLyrics.onCarConnected(controller.packageName)
+                    updateCustomLayout()
+                }
+            }
             val customCommands = grantedCustomActions(privileged, ownApp = controller.packageName == packageName).map {
                 SessionCommand(it, /* extras = */ android.os.Bundle.EMPTY)
             }
@@ -3723,6 +3790,10 @@ class StashPlaybackService : MediaLibraryService() {
             args: android.os.Bundle,
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
+                COMMAND_TOGGLE_CAR_LYRICS -> {
+                    carLyrics.enabled = !carLyrics.enabled
+                    updateCustomLayout()
+                }
                 COMMAND_STOP_SLEEP_TIMER -> {
                     sleepTimerController.cancel()
                 }
@@ -3950,6 +4021,7 @@ internal fun grantedCustomActions(privileged: Boolean, ownApp: Boolean = false):
     if (privileged) {
         add(StashPlaybackService.COMMAND_TOGGLE_LIKE)
         add(StashPlaybackService.COMMAND_LEAVE_SESSION)
+        add(StashPlaybackService.COMMAND_TOGGLE_CAR_LYRICS)
         add(StashPlaybackService.COMMAND_SET_SHUFFLE_ORDER)
     }
     if (ownApp) add(StashPlaybackService.COMMAND_PLAY_NEXT_SHUFFLED)
