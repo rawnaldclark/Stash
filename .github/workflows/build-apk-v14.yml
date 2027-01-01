@@ -1,0 +1,288 @@
+# ═══════════════════════════════════════════════════════════════════
+# COMPILAR LOS DOS APK (A/B) DE LA RAMA DE TRABAJO (Transicionesdecarátulas2) — v5
+#
+#   CÓMO USARLO:
+#     1. Se dispara SOLO con cada push a Transicionesdecarátulas2
+#        (y también a mano: pestaña Actions → "Build APK A/B (transiciones
+#        de carátulas 2 v5)" → "Run workflow", dejando esa misma rama).
+#     2. El build corre los tests unitarios de los módulos del sistema de
+#        carátulas y, si pasan, arma DOS APK debug (arm64-v8a) del MISMO
+#        código v5 — la variante A y la variante B — y los publica juntos
+#        como prerelease "transiciones-de-caratulas-2-v5" en este mismo
+#        repositorio, cada APK con su variante en el nombre y en el cuerpo.
+#
+#   LAS DOS VARIANTES (mismo código, mismo versionCode 170 — son
+#   ALTERNATIVAS, no actualizaciones una de la otra; elige una, y puedes
+#   instalar la otra encima para comparar):
+#     · APK A — Stash-transiciones-de-caratulas-2-v5-APK-A-sin-scrim.apk:
+#         -Pstash.blendSweepScrim=false  → el fondo encima del arte, con la
+#         MISMA animación que la carátula, SIN el scrim de contraste: nada
+#         sobre el fondo ni sobre los controles durante la transición.
+#     · APK B — Stash-transiciones-de-caratulas-2-v5-APK-B-con-scrim.apk:
+#         -Pstash.blendSweepScrim=true (el default) → lo mismo MÁS el scrim
+#         sutil de contraste (solo durante la transición, sesgado hacia los
+#         controles) que preserva la legibilidad del texto en el punto
+#         medio de la disolución.
+#
+#   DIAGNÓSTICO REMOTO: si algo falla, el log completo de Gradle (tests,
+#     assemble A y assemble B) queda guardado en la rama ci/build-logs,
+#     dentro de ci-logs/, para poder leer el error exacto sin abrir la
+#     pestaña Actions.
+#
+#   Nota: los pushes hechos con el GITHUB_TOKEN de la propia Actions (bots)
+#   NO disparan workflows; los pushes con tu cuenta, sí.
+#
+# QUÉ COMPILA (v5 — jerarquía Z-index en pantalla completa + la capa
+#   borrosa en EXACTAMENTE la misma animación):
+#   La punta de Transicionesdecarátulas2 tal cual: la base del original
+#   (upstream/master, release/january-1 PR #1188, 1-ene-2027) más TODO el
+#   sistema de carátulas de la rama — desacoplado del crossfade (dispara
+#   estrictamente al cambiar de pista, manual o automático, reproduciendo
+#   o en pausa, duración fija de 2 s bidireccional), unificado en un solo
+#   sistema, blinds sin costuras, Corner reveal con barrido completo e
+#   inversa fluida, la portada expandida en el mismo barrido, el Undo de
+#   sesión, el selector de 24 transiciones con vista previa, la migración
+#   única de 0.9.130 — MÁS toda la ronda v4 del fondo interpolado y sin
+#   saltos — MÁS esta ronda v5:
+#
+#   · JERARQUÍA Z-INDEX, SIN EXCEPCIÓN: la capa de fondo borrosa (la
+#     «Mezcla de portada completa»: Arte difuminado / Color sólido) pasa a
+#     ser la capa MÁS ALTA del arte en pantalla completa — por encima del
+#     canvas de la portada y por encima de las caras del barrido — borrada
+#     EXACTAMENTE donde la cobertura de la portada en reposo vive (el
+#     complemento de la fundición del pie, recorte a recorte y parada a
+#     parada). El resultado en reposo es la MISMA imagen de siempre, pero
+#     NINGUNA capa nítida puede volver a pintar sobre el fondo: una cara
+#     empujada, deslizante o girada pasa POR DEBAJO del blend y solo
+#     asoma dentro de los límites propios del arte — en reproducción
+#     normal, al avanzar o retroceder pistas y en transiciones
+#     automáticas, para siempre.
+#   · SINCRONIZACIÓN DE ANIMACIONES: los DOS lados del fondo — el stack
+#     que el canvas retiene (el fondo saliente) y la página entrante —
+#     montan la MISMA faceGeometry que las caras nítidas, sobre el MISMO
+#     progreso y la MISMA dirección que publica el box: un empuje empuja
+#     el fondo, un giro 3D lo gira, un fundido lo disuelve y un compuesto
+#     lo revela por las mismas ventanas (drawCompoundWindows). Una
+#     función, un reloj, una geometría — nada puede desfasarse.
+#   · Los lavados (el degradado del pie de Color sólido y el scrim del
+#     APK B) siguen montando su bump, cero en ambos extremos; la máscara
+#     de borrado va al FINAL, para que la animación del propio fondo se
+#     quede bajo la línea de fundición mientras juega.
+#
+# GATE DE TESTS: los tests unitarios de core:data, core:ui, feature:settings
+#   y feature:nowplaying corren ANTES de ensamblar nada; si alguno falla, no
+#   hay release. Los informes se suben como artefacto en cualquier caso.
+#
+# timeout-minutes es 240: una caché de Gradle fría en el runner tarda ~200
+# y esta ronda añade un segundo pase de R8 (el assemble del APK B).
+# ═══════════════════════════════════════════════════════════════════
+
+name: Build APK A/B (transiciones de carátulas 2 v5)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [Transicionesdecarátulas2]
+
+permissions:
+  contents: write
+
+jobs:
+  build-transiciones-2-v5:
+    name: Tests unitarios, luego los dos APK (A y B) y la prerelease v5
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Checkout de la rama de trabajo
+        uses: actions/checkout@v6
+        with:
+          ref: Transicionesdecarátulas2
+          fetch-depth: 0
+
+      - name: Configurar JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Caché de Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Permiso de ejecución para gradlew
+        run: chmod +x gradlew
+
+      # El motor de pitch de Tuning es código nativo (core/media/src/main/cpp): las mismas
+      # versiones de NDK y CMake que fija core/media/build.gradle.kts. Cambiarlas juntas.
+      - name: Instalar NDK y CMake
+        run: echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1" > /dev/null
+
+      # La puerta: los módulos donde vive el sistema de carátulas, antes de ensamblar nada.
+      # --continue para que un fallo no esconda los demás; el paso falla igual y la release de
+      # abajo nunca corre. set -o pipefail: sin él el estado del pipeline es el de tee (siempre
+      # 0) y una suite ROJA atraviesa el "gate" (la run del 31-dic publicó un APK con el test
+      # de timing roto). Con pipefail el gate es real: el fallo de gradle falla el paso.
+      - name: Tests unitarios (core:data, core:ui, feature:settings, feature:nowplaying)
+        run: |
+          set -o pipefail
+          ./gradlew :core:data:testDebugUnitTest :core:ui:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:nowplaying:testDebugUnitTest --continue --no-daemon 2>&1 | tee /tmp/gradle-tests.log
+
+      - name: Subir informes de tests
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: transiciones2-v5-unit-test-results
+          path: |
+            **/build/test-results/testDebugUnitTest/
+            **/build/reports/tests/testDebugUnitTest/
+
+      # Extensiones Mornye (core/mornye/rust): el original las lleva activas y el módulo
+      # necesita Rust con los objetivos de Android, cargo-ndk y libclang (rquickjs no trae
+      # bindings precompilados). Los mismos pasos del workflow de release upstream, para
+      # que el APK se parezca a lo que sería una release.
+      - name: Instalar Rust
+        uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: aarch64-linux-android
+
+      - name: Caché del build de Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core/mornye/rust
+
+      - name: Caché de cargo-ndk
+        id: cargo-ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-4.1.2-${{ runner.os }}
+
+      - name: Instalar cargo-ndk
+        if: steps.cargo-ndk-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: cargo install cargo-ndk --locked --version 4.1.2
+
+      - name: Instalar libclang
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libclang-dev
+          LIB="$(ls -d /usr/lib/llvm-*/lib | sort -V | tail -n1)"
+          echo "LIBCLANG_PATH=$LIB" >> "$GITHUB_ENV"
+          ls "$LIB" | grep -i libclang | head -3
+
+      # ── APK A: el fondo encima del arte y en la misma animación, SIN el scrim ──
+      # El APK se copa FUERA de outputs ANTES del siguiente assemble, porque el build
+      # del APK B reescribe app/build/outputs/apk/debug/app-debug.apk.
+      - name: Compilar el APK A (arm64-v8a, sin scrim del blend)
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebug -Pstash.mornye.abis=arm64-v8a -Pstash.blendSweepScrim=false --no-daemon "-Dorg.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -Dfile.encoding=UTF-8" 2>&1 | tee /tmp/gradle-apk-a.log
+
+      - name: Guardar el APK A
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/out/Stash-transiciones-de-caratulas-2-v5-APK-A-sin-scrim.apk"
+          ls -la "$RUNNER_TEMP/out"
+
+      # ── APK B: lo mismo MÁS el scrim de contraste (el default) ──
+      # El mismo código con -Pstash.blendSweepScrim=true: solo cambia el BuildConfig de
+      # feature:nowplaying, así que la caché de Gradle reutiliza casi todo; el R8 del app
+      # corre de nuevo (ese es el coste, ~10 min).
+      - name: Compilar el APK B (arm64-v8a, con scrim del blend)
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebug -Pstash.mornye.abis=arm64-v8a -Pstash.blendSweepScrim=true --no-daemon "-Dorg.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -Dfile.encoding=UTF-8" 2>&1 | tee /tmp/gradle-apk-b.log
+
+      - name: Guardar el APK B
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/out/Stash-transiciones-de-caratulas-2-v5-APK-B-con-scrim.apk"
+          ls -la "$RUNNER_TEMP/out"
+
+      # Diagnóstico remoto: si el build falló (tests o alguno de los dos assemble), el log
+      # completo de Gradle queda en la rama ci/build-logs, dentro de ci-logs/, legible sin
+      # sesión.
+      - name: Guardar el log de CI en el repo (si algo falló)
+        if: failure()
+        run: |
+          mkdir -p ci-logs
+          if [ -f /tmp/gradle-tests.log ]; then cp /tmp/gradle-tests.log ci-logs/tests-unitarios.log; fi
+          if [ -f /tmp/gradle-apk-a.log ]; then cp /tmp/gradle-apk-a.log ci-logs/assemble-apk-a.log; fi
+          if [ -f /tmp/gradle-apk-b.log ]; then cp /tmp/gradle-apk-b.log ci-logs/assemble-apk-b.log; fi
+          printf 'run=%s attempt=%s sha=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" > ci-logs/README.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ci/build-logs
+          git add ci-logs
+          git commit -q -m "ci: logs de la run fallida ${GITHUB_RUN_ID} (sha ${GITHUB_SHA})" || echo "sin cambios que registrar"
+          git push --force origin HEAD:refs/heads/ci/build-logs
+
+      # El tag de la prerelease SIEMPRE apunta al commit que el APK compiló.
+      # action-gh-release, sin target_commitish, crea el tag sobre la rama default
+      # (master) — el «Source code (zip/tar.gz)» del release mostraría un árbol SIN
+      # el sistema de carátulas. Y con el tag ya creado, la acción no lo mueve:
+      # cada push de la ronda dejaría assets del commit nuevo bajo un tag clavado
+      # en el viejo. Se fuerza el ref ANTES de publicar: si el tag no existe, nace
+      # en GITHUB_SHA; si existe, se mueve al commit recién compilado. Así el árbol
+      # del tag siempre es el del binario.
+      - name: Apuntar el tag v5 al commit compilado
+        if: success()
+        run: git push --force origin "${GITHUB_SHA}:refs/tags/transiciones-de-caratulas-2-v5"
+
+      - name: "Crear la prerelease v5 con los DOS APK (A sin scrim, B con scrim)"
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: transiciones-de-caratulas-2-v5
+          target_commitish: ${{ github.sha }}
+          name: "Stash transiciones de carátulas 2 (v5) — jerarquía Z-index en pantalla completa: el fondo borroso SIEMPRE encima de la carátula, y en EXACTAMENTE la misma animación"
+          draft: false
+          prerelease: true
+          fail_on_unmatched_files: true
+          body: |
+            **Transiciones de carátulas 2 — v5** — DOS APK de verificación de la rama [`Transicionesdecarátulas2`](https://github.com/japonxdantetodo1423/Stash/tree/Transicionesdecar%C3%A1tulas2), sobre la punta del original (upstream/master con el release de enero-1, PR #1188 del 1-ene-2027). Esta ronda fija la **jerarquía Z-index en pantalla completa** y pone la **capa de fondo borrosa en exactamente la misma animación que la capa nítida**, conservando TODAS las correcciones anteriores (v2, v3 y v4).
+
+            ## Los dos APK (mismo código, mismo versionCode — elige UNO; son alternativas, no actualizaciones)
+
+            | APK | Qué lleva | Para quién |
+            |---|---|---|
+            | `Stash-transiciones-de-caratulas-2-v5-APK-A-sin-scrim.apk` | El fondo SIEMPRE encima del arte y en la misma animación, **puro** — **sin** el scrim de contraste: nada sobre el fondo ni sobre los controles durante la transición. | Quien quiera ver solo la mezcla, sin ningún velo. |
+            | `Stash-transiciones-de-caratulas-2-v5-APK-B-con-scrim.apk` | Lo mismo **más** el scrim sutil de contraste (solo durante la transición, sesgado hacia los controles). | Quien priorice la legibilidad del texto y los controles en el punto medio de la disolución. |
+
+            Ambos son `com.stash.app.debug` (firma de depuración) con **versionCode 170** — uno encima del v4 publicado, así la actualización instala limpio; puedes instalar el otro ENCIMA para comparar, los datos se conservan.
+
+            ## Qué fija v5 — el fondo SIEMPRE encima, y en la MISMA animación
+
+            El defecto: en pantalla completa, las **caras del barrido** (la capa nítida que anima al cambiar de pista) se dibujaban POR ENCIMA de la capa de fondo borrosa — así, con un *Empuje*, una *Diapositiva* o un giro 3D, la portada nítida cruzaba la pantalla flotando **sobre** el fondo y sobre la zona de los controles (el rectángulo blanco nítido del video), y el fondo solo sabía disolverse, nunca ejecutaba la animación elegida.
+
+            1. **Jerarquía Z-index, sin excepción**: la capa de fondo (la «Mezcla de portada completa»: **Arte difuminado** y **Color sólido**) pasa a ser la capa **más alta** del arte en pantalla completa — por encima del canvas de la portada y por encima de las caras del barrido — y se borra **exactamente** donde la cobertura de la portada en reposo vive: el **complemento** de la fundición del pie que el canvas pintaba sobre ella, recorte a recorte (el mismo stage redondeado) y parada a parada (la misma línea de fundición). El reposo queda **idéntico pixel a pixel** a como siempre se vio — pero ya NINGUNA capa nítida puede pintar sobre el fondo: una cara empujada, deslizante o girada pasa **por debajo** del blend y solo asoma dentro de los límites propios del arte. En reproducción normal, al avanzar o retroceder pistas, y durante transiciones automáticas — la regla vive en el propio dibujo, no en un estado que se pueda olvidar.
+            2. **Sincronización de animaciones**: los DOS lados del fondo — el stack que el canvas retiene (el fondo saliente) y la página entrante — montan la **misma `faceGeometry`** que las caras nítidas, sobre el **mismo progreso y la misma dirección** que publica el box: un *Empuje* empuja el fondo, una *Diapositiva* lo desliza, un *Cubo*/*Volteo*/*Rotación 360* lo gira, un *Fundido* lo disuelve y los compuestos (*Mosaic*, *Corner reveal*, *Persiana*…) lo revelan por las **mismas ventanas** (`drawCompoundWindows`). Una función, un reloj, una geometría: la capa borrosa ejecuta **exactamente** la animación de la capa nítida, por construcción — la curva smoothstep propia del v4 queda plegada en la geometría compartida (los extremos siguen siendo exactos: 0 en 0.0, 1 en 1.0, sin salto en ningún borde).
+            3. **La línea de fundición, estable durante todo el barrido**: la máscara de borrado va al final, sobre la composición ya animada — la frontera entre la portada nítida y su fondo se queda clavada donde siempre estuvo mientras ambas capas juegan la misma transición debajo y encima de ella. Nada se despega, nada adelanta, nada deja un borde duro.
+            4. **El fondo nunca cambia de textura a mitad**: el blur de 28 dp del blend es del blend — los lados montan su geometría (alpha, traslación, rotación 3D con la misma cámara) pero conservan SU desenfoque, también cuando la transición elegida es el fundido con desenfoque.
+            5. **Los lavajes de siempre, en su curva de siempre**: el degradado del pie de *Color sólido* y el scrim de contraste (**solo APK B**) montan el mismo bump — cero en ambos extremos del barrido, ausentes en el reposo.
+
+            ## Todo lo demás, conservado (v2 + v3 + v4)
+
+            - **Desacoplamiento total del crossfade**: la transición dispara **estrictamente al cambiar de pista** — manual (Next/Prev) o automático — igual **reproduciendo o en pausa**; duración fija de 2 segundos, bidireccional.
+            - **El box longevo de la v4**: un solo `CaratulasTransitionBox` para toda la sesión del arte, `sweepTarget` (la canción más nueva con portada en mano), encadenado sin recomposición, retracción fluida, entrega a oscuras del retract a casa, y el canvas reteniendo la página de la última canción hasta que el barrido se asienta.
+            - **Los compuestos en lockstep** (v4): *Corner reveal* y *Mosaic* barren el fondo por las mismas ventanas exactas que la carátula — hacia adelante y en retracción, losa por losa.
+            - **Sin saltos en los extremos** (v4): el primer y el último fotograma del barrido son exactamente lo que la pantalla ya mostraba y lo que queda después.
+            - **Sin switches redundantes**: «Cover transitions in the app» y «Keep transitions without crossfade» no existen; **Cover animations** decide si, **Cover transition** decide cómo.
+            - **Venetian blinds sin costuras**; **Corner reveal con barrido completo e inversa**; **la portada expandida en el mismo barrido**; **Undo** en la hoja «Cover transition»; **selector de 24 transiciones** con vista previa; **migración única 0.9.130** (Cover animations apagada por defecto una sola vez, bandera `cover_animations_migrated_v0_9_130`, nunca sobrescrita).
+            - **Todos los ajustes de audio/reproducción, la biblioteca y la estructura general**, intactos.
+
+            ## Detalles
+
+            - **Arquitectura:** arm64-v8a · **Paquete:** `com.stash.app.debug` · **Versión:** 0.9.130 (versionCode 170 — uno encima del v4 publicado; A y B comparten el mismo versionCode: son alternativas).
+            - Solo para verificación; para el uso diario sigue con la app oficial.
+
+            ## Cómo verificar
+
+            1. **El fondo SIEMPRE encima (Empuje)**: activa Cover animations, elige *Empuje* (cualquier dirección) en Cover transition, expande la portada a pantalla completa y cambia de pista: la portada nítida se desliza **bajo** el fondo — solo asoma dentro de su propia área; el fondo se desliza con ella, al mismo ritmo, en la zona de los controles. **Ningún rectángulo nítido vuelve a flotar sobre el fondo** (el defecto del video).
+            2. **Lo mismo en 3D**: elige *Cubo*, *Volteo horizontal/vertical* o *Rotación 360* y cambia de pista en pantalla completa — el fondo gira **exactamente** con la carátula, mismo eje, mismo ritmo, mismo borde de fundición.
+            3. **Fundidos y compuestos**: *Fundido* disuelve el fondo al ritmo de la carátula; *Mosaic* / *Corner reveal* / *Persiana* lo revelan por las mismas ventanas, losa por losa, con la frontera de fundición clavada.
+            4. **Reproducción normal y retroceso**: sin cambiar de pista, el reposo es **idéntico** a siempre (portada nítida arriba, fondo debajo fundiéndose en el pie); al retroceder pistas, la animación retraca el fondo por el mismo camino.
+            5. **A vs B**: instala A, mira el punto medio de una disolución con *Arte difuminado*; instala B encima (mismo paquete, mismos datos) y repite — la única diferencia es el velo de contraste.
+            6. **Maestro apagado**: apaga Cover animations y cambia de pista con la portada expandida — el fondo cambia **directo**, sin animación, como siempre.
+          files: |
+            ${{ runner.temp }}/out/Stash-transiciones-de-caratulas-2-v5-APK-A-sin-scrim.apk
+            ${{ runner.temp }}/out/Stash-transiciones-de-caratulas-2-v5-APK-B-con-scrim.apk

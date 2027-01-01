@@ -198,13 +198,13 @@ android {
         applicationId = "com.stash.app"
         minSdk = 26
         targetSdk = 35
-        // 169 = one above the v0.9.130 build of the blend-integration round (rama
-        // «Transiciones de carátulas 2»), so updating installs cleanly over the published v3.
-        // The v4 round ships TWO APKs off this one code (A without the blend scrim,
-        // B with it — the stash.blendSweepScrim build flag); both carry this same versionCode,
-        // alternatives rather than successive updates. versionName stays 0.9.130 — the
-        // version whose one-time migration turns Cover animations off by default.
-        versionCode = 169
+        // 170 = one above the v4 round's 169 (rama «Transiciones de carátulas 2»), so the
+        // z-index + sync round installs cleanly over the published v4. The v5 round again
+        // ships TWO APKs off this one code (A without the blend scrim, B with it — the
+        // stash.blendSweepScrim build flag); both carry this same versionCode, alternatives
+        // rather than successive updates. versionName stays 0.9.130 — the version whose
+        // one-time migration turns Cover animations off by default.
+        versionCode = 170
         versionName = "0.9.130"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Cloud storage sign-in. OneDrive redirects to `${applicationId}://oauth/onedrive` (the

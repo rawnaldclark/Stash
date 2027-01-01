@@ -386,8 +386,18 @@ private const val CUBE_SWING_DEG = 90f
  * (the tween applies [FastOutSlowInEasing] before the layer reads it). [outgoing] is the settled
  * face leaving, `false` the arriving one taking over. [forward] mirrors the whole geometry for a
  * backward song change: every push, slide, swing and wipe retraces the way it came.
+ *
+ * Public because the fullscreen art's blend rides the very SAME geometry (the sync, rama
+ * «Transiciones de carátulas 2» v5): the background the expanded cover melts into — *Arte
+ * difuminado* and *Color sólido* — draws its two sides through THIS function, on the very
+ * progress and direction the box publishes, so whatever the selected animation does — a fade,
+ * a push, a slide, a 3D swing — the blurred layer executes EXACTLY the animation the sharp
+ * layer does, by construction: one function, one clock, one geometry, nothing to drift apart.
+ * The compuestos never route through here (they reveal through [drawCompoundWindows], which
+ * the blend rides the same way); and at [p] 0 the outgoing geometry is the identity on every
+ * family, so a side drawn through it at rest is exactly the resting picture.
  */
-private fun faceGeometry(
+fun faceGeometry(
     s: GraphicsLayerScope,
     type: CaratulasTransition,
     forward: Boolean,
