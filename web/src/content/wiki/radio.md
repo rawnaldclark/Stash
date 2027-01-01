@@ -3,7 +3,7 @@ title: Radio and autoplay
 description: Start an endless station from a song, an artist or a playlist, and choose what plays when the queue ends.
 group: listen
 order: 8
-words: [autoplay, endless, similar songs, station, keeps playing, stop, engine, same artist, random]
+words: [live radio, internet radio, fm, stations, autoplay, endless, similar songs, station, keeps playing, stop, engine, same artist, random]
 related: [player, mixes, search]
 ---
 
@@ -19,6 +19,12 @@ Choose **Start radio** in the menu of a song, an artist or a playlist, or tap th
 
 You see the first songs before you start.
 
+## Listen to live radio
+
+Open **Live radio** from its card on Home. It has real stations from around the world, by name, genre, country or language, and it needs **Online** mode. Tap the star to keep a station. When a station says what's playing, **Find song** looks it up, so you can save it.
+
+The stations come from Radio Browser, a free directory anyone can add to, so now and then one doesn't answer.
+
 ## Which engine should I choose?
 
 - **Stash** plays artists near your start, past the obvious ones, and nothing you heard lately. It needs no account.
@@ -32,6 +38,10 @@ Set the reach to **Mixed** or **Far out**, or try another engine. A very little-
 ## Skip the sheet
 
 Turn on **Settings › Playback › Start radio right away**. Hold the radio button when you want to choose after all.
+
+## Start a radio with a tap on a song
+
+Turn on **Settings › Playback › Start song radio on tap**. A song you tap in your library, on Home, in Search or in an artist's popular tracks then plays first, and similar songs follow it. Albums, playlists and Liked Songs keep their own order. When Stash can't stream, the list you tapped in plays on as before.
 
 ## Music keeps playing after my playlist ends
 

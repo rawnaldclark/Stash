@@ -20,6 +20,8 @@ If the card is empty or says **Building your Daily Discover…**, give it a minu
 
 Tap **Edit Home** at the bottom, or go to **Settings › Appearance › Home layout**. Drag the sections into your order, and turn off the ones you don't use. That includes the rows with new releases and top albums, Community and Your record.
 
+To change the order of the big cards at the top, Daily Discover and your mixes, hold one and tap **Reorder cards**.
+
 ## Put a playlist on Home
 
 Hold it in **Library › Playlists** and tap **Show on Home**. To take it off, hold it and tap **Remove from Home**.

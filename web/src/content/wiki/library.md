@@ -23,7 +23,7 @@ The magnifier searches inside your library. To find new music, use the **Search*
 
 ## See the newest songs first
 
-Open **Library › Songs**, tap the sliders icon and choose **Recently added**. An artist's page in your library can be sorted the same way. A playlist can't be sorted yet: it keeps the order it has on Spotify or YouTube Music, or [your own order](/wiki/playlists#change-the-order).
+Open **Library › Songs**, tap the sliders icon and choose **Recently added**. An artist's page in your library can be sorted the same way. So can the songs in a playlist: see [Sort a playlist](/wiki/playlists#sort-a-playlist).
 
 ## Why is an album missing from Albums?
 
@@ -53,7 +53,9 @@ If whole playlists show twice after you moved to a computer, update Stash on bot
 
 ## Can I edit a song's title, artist or cover?
 
-Not on the phone yet. Stash fills in a missing album, year, track number and genre by itself (**Settings › Audio & Quality › Fill in missing tags**). [Stash on your computer](/wiki/desktop) can edit tags. You can give a playlist its own cover: see [Playlists](/wiki/playlists#give-a-playlist-its-own-cover).
+Yes. Choose **Edit details** in the song's menu. You can change the title, artist, album and cover, and **Find other covers** looks for better ones. The downloaded file changes too, and **Put the original back** undoes it. Songs from your cloud storage don't have it.
+
+Stash fills in a missing album, year, track number and genre by itself (**Settings › Audio & Quality › Fill in missing tags**). [Stash on your computer](/wiki/desktop) can edit tags. You can give a playlist its own cover: see [Playlists](/wiki/playlists#give-a-playlist-its-own-cover).
 
 ## Why do many songs have no genre?
 
