@@ -65,6 +65,9 @@ internal class SwipeToSkip(val gesture: Modifier, val content: Modifier)
  * returns to place. Not [enabled] (a Listen Together listener), [gesture] only measures.
  *
  * Callers give the same actions to TalkBack (a button or a custom action): this is touch only.
+ *
+ * @param onHandOver True from a committed skip until the new content is in place: the swipe carries
+ *   it in, so nothing else may animate the change (Settings' Cover animation).
  */
 @Composable
 internal fun rememberSwipeToSkip(
@@ -74,6 +77,7 @@ internal fun rememberSwipeToSkip(
     canPrevious: Boolean,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    onHandOver: (Boolean) -> Unit = {},
 ): SwipeToSkip {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val reducedMotion = rememberNpReducedMotion()
@@ -92,6 +96,7 @@ internal fun rememberSwipeToSkip(
     val currentCanPrevious by rememberUpdatedState(canPrevious)
     val currentOnNext by rememberUpdatedState(onNext)
     val currentOnPrevious by rememberUpdatedState(onPrevious)
+    val currentOnHandOver by rememberUpdatedState(onHandOver)
 
     val springBack = spring<Float>(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
     val release: (Float) -> Unit = { velocity ->
@@ -120,20 +125,25 @@ internal fun rememberSwipeToSkip(
             if (!reducedMotion) {
                 animate(dragX, outTo, animationSpec = tween(SKIP_OUT_MS)) { v, _ -> dragX = v }
             }
-            if (outcome == SwipeSkip.NEXT) currentOnNext() else currentOnPrevious()
-            if (reducedMotion) {
-                dragX = 0f
-                return@launch
+            currentOnHandOver(true)
+            try {
+                if (outcome == SwipeSkip.NEXT) currentOnNext() else currentOnPrevious()
+                if (reducedMotion) {
+                    dragX = 0f
+                    return@launch
+                }
+                // Held off to the side until the next song is in, so the old song doesn't slide back
+                // into place first and then flip.
+                val changed = withTimeoutOrNull(SKIP_SETTLE_TIMEOUT_MS) {
+                    snapshotFlow { currentTrackKey }.first { it != keyBefore }
+                    true
+                } ?: false
+                // The new song comes in from the far side, the way a pager's next page does.
+                if (changed) dragX = -sign(outTo) * width * SKIP_ENTER_FRACTION
+                animate(dragX, 0f, animationSpec = springBack) { v, _ -> dragX = v }
+            } finally {
+                currentOnHandOver(false)
             }
-            // Held off to the side until the next song is in, so the old song doesn't slide back
-            // into place first and then flip.
-            val changed = withTimeoutOrNull(SKIP_SETTLE_TIMEOUT_MS) {
-                snapshotFlow { currentTrackKey }.first { it != keyBefore }
-                true
-            } ?: false
-            // The new song comes in from the far side, the way a pager's next page does.
-            if (changed) dragX = -sign(outTo) * width * SKIP_ENTER_FRACTION
-            animate(dragX, 0f, animationSpec = springBack) { v, _ -> dragX = v }
         }
     }
 

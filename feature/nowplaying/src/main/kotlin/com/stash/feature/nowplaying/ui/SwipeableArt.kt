@@ -99,6 +99,7 @@ private const val FLIP_CAMERA_DISTANCE = 12f
  * @param pageShown Whether the front face shows one of the album's other pages now, not its front.
  * @param onTurnToFront The page shown is being turned over to the front cover. Called with the back
  *   face up, in the same frame: put that page on the back face, and the front cover on the front one.
+ * @param onSwipeHandOver As [rememberSwipeToSkip]'s: the swipe is carrying the new song's cover in.
  * @param art The cover itself, drawn with the [Modifier] it is handed.
  */
 @Composable
@@ -119,6 +120,7 @@ internal fun SwipeableArt(
     onShowBackChange: (Boolean) -> Unit = {},
     pageShown: Boolean = false,
     onTurnToFront: () -> Unit = {},
+    onSwipeHandOver: (Boolean) -> Unit = {},
     art: @Composable (Modifier) -> Unit,
 ) {
     val reducedMotion = rememberNpReducedMotion()
@@ -149,6 +151,7 @@ internal fun SwipeableArt(
         canPrevious = canPrevious,
         onNext = onNext,
         onPrevious = onPrevious,
+        onHandOver = onSwipeHandOver,
     )
 
     // The turn, 0 (front) to 180 (back). A new album starts face up, without turning.

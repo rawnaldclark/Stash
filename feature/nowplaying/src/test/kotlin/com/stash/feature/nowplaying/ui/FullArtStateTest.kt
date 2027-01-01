@@ -558,4 +558,73 @@ class FullArtStateTest {
     private companion object {
         const val DISCOGS = "https://www.discogs.com/release/1"
     }
+
+    private val cube = ArtSweep(com.stash.core.model.CoverTransition.CUBE, on = true)
+
+    /** Showing [first]'s front, the next song [next]'s coming in with [cube] since 2_016. */
+    private fun sweeping(first: String, next: String): FullArtState {
+        val state = FullArtState()
+        state.show(listOf(page("front:$first")))
+        state.open(now = 1_000L, position = 0L, start = 0)
+        state.tick(1_016L, 0L, playing = true, failed = emptySet(), still = false)
+        state.show(listOf(page("front:$next")))
+        state.newSong(2_000L, cube)
+        state.tick(2_016L, 0L, playing = true, failed = emptySet(), still = false)
+        return state
+    }
+
+    @Test
+    fun `with a cover animation the front comes in over its second, and the last page is then let go`() {
+        val state = sweeping("a", "b")
+        assertEquals(cube, state.shown.last().sweep)
+        assertEquals(1_000L, state.shown.last().fadeMs)
+        // Paused, it still plays to its end.
+        assertTrue(state.tick(2_500L, 0L, playing = false, failed = emptySet(), still = false))
+        assertEquals(listOf("front:a", "front:b"), state.shown.map { it.page.key })
+        state.tick(3_050L, 0L, playing = false, failed = emptySet(), still = false)
+        assertEquals(listOf("front:b"), state.shown.map { it.page.key })
+    }
+
+    @Test
+    fun `another skip during the animation changes the cover, not the movement`() {
+        val state = sweeping("a", "b")
+        state.show(listOf(page("front:c")))
+        state.newSong(2_400L, cube)
+        state.tick(2_416L, 0L, playing = true, failed = emptySet(), still = false)
+        assertEquals(listOf("front:a", "front:c"), state.shown.map { it.page.key })
+        assertEquals(2_016L, state.shown.last().bornMs)
+    }
+
+    @Test
+    fun `back to the song before during the animation turns it round from where it is`() {
+        val state = sweeping("a", "b")
+        state.show(listOf(page("front:a")))
+        state.newSong(2_300L, cube.copy(on = false))
+        state.tick(2_316L, 0L, playing = true, failed = emptySet(), still = false)
+        assertEquals(listOf("front:b", "front:a"), state.shown.map { it.page.key })
+        val top = state.shown.last()
+        assertFalse(top.sweep!!.on)
+        // 300 ms of the second had gone by: as many are left.
+        assertEquals(2_316L - 700L, top.bornMs)
+    }
+
+    @Test
+    fun `with motion off, and for pages within a song, there is no cover animation`() {
+        val still = FullArtState()
+        still.show(listOf(page("front:a")))
+        still.open(now = 1_000L, position = 0L, start = 0)
+        still.tick(1_016L, 0L, playing = true, failed = emptySet(), still = true)
+        still.show(listOf(page("front:b")))
+        still.newSong(2_000L, cube)
+        still.tick(2_016L, 0L, playing = true, failed = emptySet(), still = true)
+        assertEquals(null, still.shown.last().sweep)
+
+        val turned = FullArtState()
+        turned.show(listOf(page("front:a"), page("back:a")))
+        turned.open(now = 1_000L, position = 0L, start = 0)
+        turned.tick(1_016L, 0L, playing = true, failed = emptySet(), still = false)
+        turned.turn(1)
+        turned.tick(1_032L, 0L, playing = true, failed = emptySet(), still = false)
+        assertEquals(null, turned.shown.last().sweep)
+    }
 }

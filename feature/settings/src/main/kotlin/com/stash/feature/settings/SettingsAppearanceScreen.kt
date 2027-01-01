@@ -93,6 +93,7 @@ fun SettingsAppearanceScreen(
     var draftScale by remember(uiScale, maxScale) { mutableFloatStateOf(minOf(uiScale, maxScale)) }
     val fullArtZoom by viewModel.fullArtZoom.collectAsStateWithLifecycle()
     val fullArtPan by viewModel.fullArtPan.collectAsStateWithLifecycle()
+    val coverTransition by viewModel.coverTransition.collectAsStateWithLifecycle()
     val discogsArt by viewModel.discogsArt.collectAsStateWithLifecycle()
     val titleAlign by viewModel.titleAlign.collectAsStateWithLifecycle()
     val titleButton by viewModel.titleButton.collectAsStateWithLifecycle()
@@ -103,6 +104,7 @@ fun SettingsAppearanceScreen(
     // The page's own scroll, so holding a dragged tab near the top or bottom can scroll it.
     val scrollState = rememberScrollState()
     var titleButtonSheet by rememberSaveable { mutableStateOf(false) }
+    var coverAnimationSheet by rememberSaveable { mutableStateOf(false) }
     // As the display size: the slider moves a draft, stored once on release.
     var draftZoom by remember(fullArtZoom) { mutableFloatStateOf(fullArtZoom) }
 
@@ -257,6 +259,15 @@ fun SettingsAppearanceScreen(
             )
         }
         nowPlaying += {
+            SettingsValueRow(
+                title = stringResource(R.string.settings_cover_animation_title),
+                modifier = Modifier.settingsTarget(SettingsKey.COVER_ANIMATION),
+                value = stringResource(coverTransition.labelRes),
+                subtitle = stringResource(R.string.settings_cover_animation_subtitle),
+                onClick = { coverAnimationSheet = true },
+            )
+        }
+        nowPlaying += {
             LabeledSegmented(
                 title = stringResource(R.string.settings_title_align_title),
                 subtitle = null,
@@ -326,6 +337,16 @@ fun SettingsAppearanceScreen(
             )
         }
         SettingsGroupCard(rows = fullArt)
+
+        if (coverAnimationSheet) {
+            val previewCovers by viewModel.previewCovers.collectAsStateWithLifecycle()
+            CoverAnimationSheet(
+                selected = coverTransition,
+                covers = previewCovers,
+                onSelect = viewModel::onCoverTransitionChanged,
+                onDismiss = { coverAnimationSheet = false },
+            )
+        }
 
         if (titleButtonSheet) {
             SettingsChoiceSheet(

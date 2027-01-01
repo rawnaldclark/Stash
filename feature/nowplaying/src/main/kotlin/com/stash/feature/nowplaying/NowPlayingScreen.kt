@@ -221,6 +221,7 @@ fun NowPlayingScreen(
     val fullArtZoom by viewModel.fullArtZoom.collectAsStateWithLifecycle()
     val fullArtPan by viewModel.fullArtPan.collectAsStateWithLifecycle()
     val fullArtBlend by viewModel.fullArtBlend.collectAsStateWithLifecycle()
+    val coverTransition by viewModel.coverTransition.collectAsStateWithLifecycle()
     val titleAlign by viewModel.titleAlign.collectAsStateWithLifecycle()
     val titleButton by viewModel.titleButton.collectAsStateWithLifecycle()
     // The text block's numbers (production values; a debug build's tuner overrides them live) and
@@ -596,6 +597,27 @@ fun NowPlayingScreen(
     val appleLyricsEnabled by viewModel.appleLyricsEnabled.collectAsStateWithLifecycle()
     val upgradingLyricsTrackId by viewModel.upgradingLyricsTrackId.collectAsStateWithLifecycle()
     val reading = lyricsMode && track != null
+    // Settings > Appearance > Cover animation: the square's front gives way to the next song's. Kept up here: another album
+    // rebuilds the art below halfway through. Not while a swipe carries the new cover in, nor for an art nobody sees; and a
+    // back or a page inside is not the cover that would leave, so from there the new front is simply shown.
+    val songPlace = uiState.queueSongsBefore + uiState.currentIndex
+    var swipeHandsOver by remember { mutableStateOf(false) }
+    val frontUp = remember { booleanArrayOf(true) }
+    val npReducedMotion = com.stash.feature.nowplaying.ui.rememberNpReducedMotion()
+    val npArtPx = com.stash.feature.nowplaying.ui.rememberNpArtDecodePx()
+    val artContext = androidx.compose.ui.platform.LocalContext.current
+    val coverSwap = com.stash.core.ui.covers.rememberCoverSwapState(
+        cover = track?.shownArt,
+        place = songPlace,
+        transition = coverTransition,
+        animate = frontUp[0] && !swipeHandsOver && !npReducedMotion && !fullArtDraws && !reading && npInSight,
+    ) { art ->
+        if (art != null) {
+            coil3.SingletonImageLoader.get(artContext).execute(com.stash.feature.nowplaying.ui.npArtRequest(artContext, art, npArtPx))
+        }
+    }
+    // After the swap has read it: what the square showed when the song changed.
+    androidx.compose.runtime.SideEffect { frontUp[0] = pageInView == 0 && !backUp }
     // The translation under the lyrics, while they are open and "Translate lyrics" is on.
     val lyricsTranslator: LyricsTranslationViewModel = hiltViewModel()
     val canTranslate by lyricsTranslator.available.collectAsStateWithLifecycle()
@@ -1163,6 +1185,8 @@ fun NowPlayingScreen(
                 startPage = if (cycleAlbumArt && pagesLineUp) cycleIndex else 0,
                 cycle = cycleAlbumArt,
                 trackKey = track?.let { it.id to uiState.currentIndex },
+                place = songPlace,
+                transition = coverTransition,
                 positionMs = { playerPosition.value },
                 durationMs = uiState.durationMs,
                 isPlaying = uiState.playWhenReady || uiState.isPlaying,
@@ -1412,12 +1436,15 @@ fun NowPlayingScreen(
                                                 cycleIndex = 0
                                                 cycleSnap++
                                             },
+                                            onSwipeHandOver = { swipeHandsOver = it },
                                         ) { faceModifier ->
                                             val front: @Composable (Modifier) -> Unit = { m ->
                                                 AlbumArtSection(
                                                     // One cover: the one shown for the audio playing (shownArt).
                                                     albumArtUrl = track?.shownArt,
                                                     albumArtPath = null,
+                                                    swap = coverSwap,
+                                                    transition = coverTransition,
                                                     zoom = pageZoom,
                                                     modifier = m,
                                                 )
@@ -2197,6 +2224,8 @@ private fun TitleActionButton(
 private fun AlbumArtSection(
     albumArtUrl: String?,
     albumArtPath: String?,
+    swap: com.stash.core.ui.covers.CoverSwapState,
+    transition: com.stash.core.model.CoverTransition?,
     zoom: com.stash.feature.nowplaying.ui.PageZoom,
     modifier: Modifier = Modifier,
 ) {
@@ -2223,16 +2252,21 @@ private fun AlbumArtSection(
     ) {
         ArtGlow()
 
-        AsyncImage(
-            model = artRequest,
-            contentDescription = albumArtLabel,
-            contentScale = ContentScale.Crop,
-            error = missingArt,
-            fallback = missingArt,
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(20.dp)),
-        )
+        com.stash.core.ui.covers.CoverSwap(
+            state = swap,
+            transition = transition,
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) { cover, coverModifier ->
+            AsyncImage(
+                model = com.stash.feature.nowplaying.ui.rememberNpArtRequest(cover),
+                contentDescription = albumArtLabel,
+                contentScale = ContentScale.Crop,
+                error = missingArt,
+                fallback = missingArt,
+                modifier = coverModifier,
+            )
+        }
     }
 }
 

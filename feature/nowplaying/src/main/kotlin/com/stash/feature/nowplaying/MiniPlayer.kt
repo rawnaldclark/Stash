@@ -1,5 +1,9 @@
 package com.stash.feature.nowplaying
 
+import androidx.compose.runtime.mutableStateOf
+import coil3.SingletonImageLoader
+import com.stash.core.ui.covers.rememberCoverSwapState
+import com.stash.core.ui.covers.CoverSwap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.fadeIn
@@ -230,6 +234,9 @@ fun MiniPlayer(
         val repeatAll = uiState.repeatMode == RepeatMode.ALL
         val canNext = room != null || hasNextInQueue(uiState.queueSongsBefore + uiState.queue.size + uiState.queueSongsAfter, uiState.queueSongsBefore + uiState.currentIndex, repeatAll)
         val canPrevious = room != null || hasPreviousInQueue(uiState.queueSongsBefore + uiState.queue.size + uiState.queueSongsAfter, uiState.queueSongsBefore + uiState.currentIndex, repeatAll)
+        val coverTransition by viewModel.coverTransition.collectAsStateWithLifecycle()
+        var swipeHandsOver by remember { mutableStateOf(false) }
+        val reducedMotion = com.stash.feature.nowplaying.ui.rememberNpReducedMotion()
         val swipe = rememberSwipeToSkip(
             trackKey = track?.let { it.id to uiState.currentIndex },
             enabled = track != null && !isListener,
@@ -237,7 +244,24 @@ fun MiniPlayer(
             canPrevious = canPrevious,
             onNext = viewModel::onSkipNext,
             onPrevious = viewModel::onSwipePrevious,
+            onHandOver = { swipeHandsOver = it },
         )
+        val miniArtPx = with(LocalDensity.current) { MiniArtSize.roundToPx() }
+        val artContext = LocalContext.current
+        val coverSwap = rememberCoverSwapState(
+            cover = track?.shownArt,
+            place = uiState.queueSongsBefore + uiState.currentIndex,
+            transition = coverTransition,
+            // Under Now Playing nobody sees it.
+            animate = !swipeHandsOver && !reducedMotion &&
+                sheet?.settledAnchor != com.stash.feature.nowplaying.sheet.PlayerSheetAnchor.FULL,
+        ) { art ->
+            if (art != null) {
+                SingletonImageLoader.get(artContext).execute(
+                    ImageRequest.Builder(artContext).data(art).memoryCacheKey(art as? String).size(miniArtPx).build(),
+                )
+            }
+        }
         if (sheet != null) {
             // Gone (no song, selection mode): the sheet falls back to where the card would be.
             DisposableEffect(sheet) { onDispose { sheet.miniCardRect = null } }
@@ -321,51 +345,20 @@ fun MiniPlayer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        val artModel = track?.shownArt
                         val coverShape = RoundedCornerShape(6.dp)
                         // Hidden while the sheet is open: the travelling cover is it, in flight.
                         val artLayer = if (sheet == null) Modifier else Modifier.graphicsLayer {
                             // Kept until the traveller has something to draw (a cold cache).
                             alpha = if (sheet.travellerReady) PlayerSheetMath.miniArtAlpha(sheet.progress) else 1f
                         }
-                        if (artModel != null) {
-                            // Remembered per cover: a fresh request each recomposition makes Coil treat
-                            // it as a new load.
-                            val context = LocalContext.current
-                            // Cached under the plain path/URL: the travelling cover (and Now Playing's
-                            // big one) show this bitmap as their placeholder while theirs decodes.
-                            val artRequest = remember(artModel) {
-                                ImageRequest.Builder(context)
-                                    .data(artModel)
-                                    .memoryCacheKey(artModel as? String)
-                                    .build()
-                            }
-                            AsyncImage(
-                                model = artRequest,
-                                contentDescription = stringResource(R.string.np_cd_album_art),
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(MiniArtSize)
-                                    .then(artLayer)
-                                    .clip(coverShape),
-                            )
-                        } else {
-                            Box(
-                                Modifier
-                                    .size(MiniArtSize)
-                                    .then(artLayer)
-                                    .clip(coverShape)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.MusicNote,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
+                        CoverSwap(
+                            state = coverSwap,
+                            transition = coverTransition,
+                            shape = coverShape,
+                            modifier = Modifier
+                                .size(MiniArtSize)
+                                .then(artLayer),
+                        ) { cover, coverModifier -> MiniCover(cover, coverModifier) }
 
                         // Title (600 14) and artist (400 12, --wp-text-2).
                         Column(
@@ -607,4 +600,40 @@ private fun MiniIconButton(onClick: () -> Unit, content: @Composable () -> Unit)
             ),
         contentAlignment = Alignment.Center,
     ) { content() }
+}
+
+/** One song's cover in the card, [modifier] giving its size and corners; a note on a quiet tile when it has none. */
+@Composable
+private fun MiniCover(artModel: Any?, modifier: Modifier) {
+    if (artModel != null) {
+        // Remembered per cover: a fresh request each recomposition makes Coil treat
+        // it as a new load.
+        val context = LocalContext.current
+        // Cached under the plain path/URL: the travelling cover (and Now Playing's
+        // big one) show this bitmap as their placeholder while theirs decodes.
+        val artRequest = remember(artModel) {
+            ImageRequest.Builder(context)
+                .data(artModel)
+                .memoryCacheKey(artModel as? String)
+                .build()
+        }
+        AsyncImage(
+            model = artRequest,
+            contentDescription = stringResource(R.string.np_cd_album_art),
+            contentScale = ContentScale.Crop,
+            modifier = modifier,
+        )
+    } else {
+        Box(
+            modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Default.MusicNote,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
